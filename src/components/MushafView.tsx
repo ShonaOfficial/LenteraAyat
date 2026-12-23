@@ -204,6 +204,7 @@ export function MushafView({
   const [recordingAyatNo, setRecordingAyatNo] = useState<number | null>(null);
   const [recordings, setRecordings] = useState<Record<number, string>>({});
   const myAudioRef = useRef<HTMLAudioElement | null>(null);
+  const fallbackAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Refs for rAF sync (avoids per-frame React re-renders)
   const spreadContainerRef = useRef<HTMLDivElement | null>(null);
@@ -236,8 +237,13 @@ export function MushafView({
 
   // Pause audio when requested by parent (e.g. opening Ruqyah or Quiz audio)
   useEffect(() => {
-    if (pauseSignal > 0 && audioRef.current && !audioRef.current.paused) {
-      audioRef.current.pause();
+    if (pauseSignal > 0) {
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+      if (fallbackAudioRef.current && !fallbackAudioRef.current.paused) {
+        fallbackAudioRef.current.pause();
+      }
     }
   }, [pauseSignal]);
 
@@ -600,6 +606,11 @@ export function MushafView({
       if (recorderRef.current && recorderRef.current.state !== 'inactive') {
         recorderRef.current.stop();
       }
+      if (fallbackAudioRef.current) {
+        fallbackAudioRef.current.pause();
+        fallbackAudioRef.current.removeAttribute('src');
+        fallbackAudioRef.current.load();
+      }
     };
   }, [stopRaf]);
 
@@ -610,6 +621,9 @@ export function MushafView({
       return;
     }
     wordStopMsRef.current = null;
+    if (fallbackAudioRef.current && !fallbackAudioRef.current.paused) {
+      fallbackAudioRef.current.pause();
+    }
     if (audio.paused) {
       setSinglePlayAyat({ active: false, ayatNo: null, stopAtMs: 0 });
       audio
@@ -632,9 +646,11 @@ export function MushafView({
         ayat.audio?.['01'] ||
         Object.values(ayat.audio || {})[0];
       if (fallbackUrl) {
-        const temp = new Audio(fallbackUrl);
-        temp.volume = clampedVolume;
-        temp.play().catch(() => {});
+        if (!fallbackAudioRef.current) fallbackAudioRef.current = new Audio();
+        fallbackAudioRef.current.pause();
+        fallbackAudioRef.current.src = fallbackUrl;
+        fallbackAudioRef.current.volume = clampedVolume;
+        fallbackAudioRef.current.play().catch(() => {});
         setActiveAyatNo(ayat.nomorAyat);
         onToast(`Memutar Ayat ${ayat.nomorAyat}`);
       } else {
@@ -643,6 +659,9 @@ export function MushafView({
       return;
     }
     wordStopMsRef.current = null;
+    if (fallbackAudioRef.current && !fallbackAudioRef.current.paused) {
+      fallbackAudioRef.current.pause();
+    }
     setActiveAyatNo(ayat.nomorAyat);
     setSinglePlayAyat({
       active: true,
