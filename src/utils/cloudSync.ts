@@ -1,5 +1,9 @@
 import { CLOUDFLARE_API_BASE } from '../data/constants';
 import type {
+  AdminOverviewData,
+  AppAnnouncement,
+  AppChangelog,
+  AppConfig,
   BookmarkItem,
   CloudUser,
   DzikirItem,
@@ -16,6 +20,7 @@ export function isWorkerConfigured(): boolean {
 
 export interface WorkerSyncPayload {
   ok?: boolean;
+  isAdmin?: boolean;
   progress?: {
     bookmarks?: Array<Partial<BookmarkItem> & { surah?: number; ayat?: number }>;
     lastRead?: (Partial<LastRead> & { surah?: number; ayat?: number }) | null;
@@ -236,4 +241,82 @@ export async function logoutWorker(token: string): Promise<void> {
   } catch {
     // Ignore logout errors
   }
+}
+
+export async function fetchAppConfig(): Promise<AppConfig | null> {
+  try {
+    const res = await fetchWithTimeout(
+      `${CLOUDFLARE_API_BASE}/api/config`,
+      { headers: { Accept: 'application/json' } },
+      6000
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<AppConfig> & { ok?: boolean };
+    if (!data || data.ok === false || !data.announcement || !data.changelog) return null;
+    return {
+      announcement: data.announcement,
+      changelog: data.changelog,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAdminOverview(token: string): Promise<AdminOverviewData> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/admin/overview`,
+    {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    },
+    10000
+  );
+  if (res.status === 403) {
+    throw new Error('FORBIDDEN');
+  }
+  const data = await parseJsonSafe<AdminOverviewData & { ok?: boolean }>(res);
+  if (!data || data.ok === false) {
+    throw new Error('ADMIN_LOAD_FAILED');
+  }
+  return {
+    globalStats: data.globalStats,
+    totalCustomDzikir: Number(data.totalCustomDzikir || 0),
+    users: Array.isArray(data.users) ? data.users : [],
+    announcement: data.announcement,
+    changelog: data.changelog,
+  };
+}
+
+export async function saveAdminSettings(
+  token: string,
+  payload: { announcement?: AppAnnouncement; changelog?: AppChangelog }
+): Promise<AppConfig> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/admin/settings`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    },
+    10000
+  );
+  if (res.status === 403) {
+    throw new Error('FORBIDDEN');
+  }
+  const data = await parseJsonSafe<AppConfig & { ok?: boolean }>(res);
+  if (!data || data.ok === false) {
+    throw new Error('ADMIN_SAVE_FAILED');
+  }
+  return {
+    announcement: data.announcement,
+    changelog: data.changelog,
+  };
 }

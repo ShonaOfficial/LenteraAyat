@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AdminPanelView } from './components/AdminPanelView';
 import { DashboardHomeView } from './components/DashboardHomeView';
 import { DzikirView } from './components/DzikirView';
 import { GuideView, RamadhanView } from './components/GuideView';
@@ -27,6 +28,7 @@ import {
   TASBIH_PRESETS,
 } from './data/constants';
 import type {
+  AppConfig,
   Ayat,
   BookmarkItem,
   ChapterAudioData,
@@ -50,6 +52,7 @@ import type {
 } from './types';
 import {
   authenticateWithWorker,
+  fetchAppConfig,
   fetchWorkerGlobalStats,
   fetchWorkerSync,
   logoutWorker,
@@ -117,7 +120,7 @@ export default function App() {
   const [coverDataReady, setCoverDataReady] = useState(false);
   const [coverReopened, setCoverReopened] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<TabId>('home');
+  const [activeTab, setActiveTab] = useState<TabId>('quran');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedCityId, setSelectedCityId] = useState<string>(() => {
@@ -198,6 +201,18 @@ export default function App() {
       totalUsers: 0,
     })
   );
+  const [appConfig, setAppConfig] = useState<AppConfig>({
+    announcement: {
+      enabled: true,
+      title: "Belajar Iqra' lebih interaktif cobain deh!",
+      message: 'Klik menu Iqra & tajwid -> Latihan Baca Iqra Jilid 1-6...',
+    },
+    changelog: {
+      version: '1.0.0',
+      items: [],
+    },
+  });
+  const isAdmin = Boolean(cloudAuth.user?.isAdmin);
 
   // Modals
   const [surahModalOpen, setSurahModalOpen] = useState(false);
@@ -414,6 +429,9 @@ export default function App() {
 
     fetchWorkerGlobalStats().then((stats) => {
       if (stats) setGlobalStats(stats);
+    });
+    fetchAppConfig().then((cfg) => {
+      if (cfg) setAppConfig(cfg);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -905,11 +923,19 @@ export default function App() {
             }));
           }
 
+          if (typeof remote.isAdmin === 'boolean') {
+            setCloudAuth((prev) =>
+              prev.user && prev.user.isAdmin !== remote.isAdmin
+                ? { ...prev, user: { ...prev.user, isAdmin: remote.isAdmin } }
+                : prev
+            );
+          }
+
           const timeStr = new Date().toLocaleTimeString('id-ID', {
             hour: '2-digit',
             minute: '2-digit',
           });
-          setSyncStatus(`Tersinkron ke Cloudflare • ${timeStr}`);
+          setSyncStatus(`Tersinkron ke server cloud • ${timeStr}`);
           if (shouldPushLocal) {
             window.setTimeout(() => {
               pushAllToCloud(token, false).catch(() => {});
@@ -924,7 +950,7 @@ export default function App() {
             setSyncStatus('Sesi Google habis, silakan masuk ulang');
             if (!silent) showToast('Sesi Google habis, silakan login ulang');
           } else {
-            setSyncStatus('Tersimpan lokal • Server Cloudflare belum merespons');
+            setSyncStatus('Tersimpan lokal • Server cloud belum merespons');
           }
           return false;
         })
@@ -958,7 +984,7 @@ export default function App() {
             hour: '2-digit',
             minute: '2-digit',
           });
-          setSyncStatus(`Tersinkron ke Cloudflare • ${timeStr}`);
+          setSyncStatus(`Tersinkron ke server cloud • ${timeStr}`);
         })
         .catch((err) => {
           const msg = err instanceof Error ? err.message : '';
@@ -996,7 +1022,7 @@ export default function App() {
   const handleSyncNow = useCallback(async () => {
     if (!cloudAuth.token) return;
     setSyncing(true);
-    setSyncStatus('Menyinkronkan semua data ke Cloudflare...');
+    setSyncStatus('Menyinkronkan semua data ke server cloud...');
     try {
       let activeToken = cloudAuth.token;
       if (activeToken.split('.').length === 3) {
@@ -1012,7 +1038,7 @@ export default function App() {
       }
       await pushAllToCloud(activeToken, false);
       await applyRemoteSync(activeToken, false, false);
-      showToast('Semua data tersinkron ke Cloudflare');
+      showToast('Semua data tersinkron ke server cloud');
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg === 'TOKEN_EXPIRED') {
@@ -1020,21 +1046,19 @@ export default function App() {
         setSyncStatus('Sesi Google habis, silakan masuk ulang');
         showToast('Sesi Google habis, silakan login ulang');
       } else if (msg.includes('DB_NOT_BOUND') || msg.includes('HTTP_503')) {
-        const text =
-          'Database D1 (binding DB) belum dihubungkan di Cloudflare Workers → Settings → Bindings.';
+        const text = 'Layanan database cloud belum terhubung pada server.';
         setSyncStatus(text);
-        showToast('Binding D1 "DB" belum dipasang di Cloudflare');
+        showToast('Database cloud belum tersedia');
       } else if (msg.includes('HTTP_404')) {
-        const text =
-          'Endpoint /api belum aktif di domain ini (pastikan membuka domain Cloudflare Worker Anda).';
+        const text = 'Layanan sinkronisasi belum aktif pada domain ini.';
         setSyncStatus(text);
-        showToast('Endpoint /api tidak ditemukan di domain ini');
+        showToast('Layanan sinkronisasi tidak ditemukan');
       } else if (msg) {
         setSyncStatus(`Sinkronisasi gagal (${msg}) • Data tetap tersimpan lokal`);
-        showToast('Sinkronisasi Cloudflare gagal');
+        showToast('Sinkronisasi cloud gagal');
       } else {
         setSyncStatus('Sinkronisasi gagal • Data tetap tersimpan lokal');
-        showToast('Sinkronisasi Cloudflare gagal');
+        showToast('Sinkronisasi cloud gagal');
       }
     } finally {
       setSyncing(false);
@@ -1052,7 +1076,7 @@ export default function App() {
           }
         : { email: '', name: 'Pengguna Google' };
 
-      setSyncStatus('Membuat sesi Cloudflare 180 hari...');
+      setSyncStatus('Menyiapkan sesi akun...');
       hasBootPulledRef.current = true;
       let authErrMsg = '';
       try {
@@ -1064,8 +1088,8 @@ export default function App() {
             user: nextUser,
             expiresAt: res.expiresAt,
           });
-          setSyncStatus('Sesi Cloudflare 180 hari aktif');
-          showToast(`Masuk sebagai ${nextUser.name} · Sinkron Cloudflare`);
+          setSyncStatus('Sesi cloud aktif (180 hari)');
+          showToast(`Masuk sebagai ${nextUser.name} · Sinkron Cloud`);
           await applyRemoteSync(res.token, true, true);
           return;
         }
@@ -1076,12 +1100,12 @@ export default function App() {
       setCloudAuth({ token: credential, user: fallbackUser });
       if (authErrMsg.includes('DB_NOT_BOUND') || authErrMsg.includes('HTTP_503')) {
         setSyncStatus(
-          'Masuk Google lokal • Hubungkan D1 binding "DB" di Cloudflare untuk sinkron cloud.'
+          'Masuk Google lokal • Layanan database cloud belum tersedia.'
         );
       } else if (authErrMsg) {
         setSyncStatus(`Masuk Google lokal • Gagal membuat sesi cloud (${authErrMsg})`);
       } else {
-        setSyncStatus('Masuk Google • Menyinkronkan ke Cloudflare...');
+        setSyncStatus('Masuk Google • Menyinkronkan ke server cloud...');
       }
       showToast(`Masuk sebagai ${fallbackUser.name}`);
       await applyRemoteSync(credential, true, true);
@@ -1239,6 +1263,8 @@ export default function App() {
           onOpenChangelog={handleOpenChangelog}
           onInstallApp={handleInstallApp}
           cloudAuth={cloudAuth}
+          isAdmin={isAdmin}
+          appVersion={appConfig.changelog.version}
           onOpenAccount={() => setActiveTab('settings')}
         />
       )}
@@ -1253,6 +1279,7 @@ export default function App() {
             cloudAuth={cloudAuth}
             lastRead={lastRead}
             khatam={khatam}
+            announcement={appConfig.announcement}
             onSelectTab={setActiveTab}
             onOpenSusunAyat={handleOpenSusunAyat}
             onOpenQuiz={handleOpenQuiz}
@@ -1260,6 +1287,17 @@ export default function App() {
             onOpenSupport={handleOpenSupport}
             onOpenComingSoon={handleOpenComingSoon}
             onOpenAccount={() => setActiveTab('settings')}
+          />
+        )}
+
+        {activeTab === 'admin' && (
+          <AdminPanelView
+            cloudAuth={cloudAuth}
+            isAdmin={isAdmin}
+            onConfigUpdated={setAppConfig}
+            onBack={() => setActiveTab('quran')}
+            onOpenAccount={() => setActiveTab('settings')}
+            onToast={showToast}
           />
         )}
 
@@ -1458,6 +1496,8 @@ export default function App() {
             tasbih={tasbih}
             customDzikirCount={customDzikir.length}
             globalStats={globalStats}
+            isAdmin={isAdmin}
+            onOpenAdmin={() => setActiveTab('admin')}
             onRefreshGlobalStats={handleRefreshGlobalStats}
             onReopenCover={() => {
               setCoverReopened(true);
@@ -1519,6 +1559,7 @@ export default function App() {
         open={infoModal.open}
         mode={infoModal.mode}
         comingSoonTitle={infoModal.comingSoonTitle}
+        changelog={appConfig.changelog}
         onClose={() => setInfoModal((p) => ({ ...p, open: false }))}
         onReopenCover={() => {
           setCoverReopened(true);

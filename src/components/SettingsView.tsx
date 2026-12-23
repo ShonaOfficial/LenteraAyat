@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
-  Check,
-  ChevronDown,
   Cloud,
-  Copy,
   LogOut,
   Moon,
   RefreshCw,
+  Shield,
   Sun,
   Sunset,
 } from 'lucide-react';
@@ -63,6 +61,8 @@ interface SettingsViewProps {
   tasbih: TasbihState;
   customDzikirCount: number;
   globalStats: GlobalStats;
+  isAdmin?: boolean;
+  onOpenAdmin?: () => void;
   onRefreshGlobalStats: () => void;
   onReopenCover: () => void;
 }
@@ -82,6 +82,8 @@ export function SettingsView({
   tasbih,
   customDzikirCount,
   globalStats,
+  isAdmin,
+  onOpenAdmin,
   onRefreshGlobalStats,
   onReopenCover,
 }: SettingsViewProps) {
@@ -89,25 +91,6 @@ export function SettingsView({
   const [dateTick, setDateTick] = useState(() => new Date().toDateString());
   const [gsiStatus, setGsiStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [gsiRetryTick, setGsiRetryTick] = useState(0);
-  const [showOriginHelp, setShowOriginHelp] = useState(false);
-  const [copiedOrigin, setCopiedOrigin] = useState<string | null>(null);
-
-  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
-  const sharedOrigin = useMemo(() => {
-    if (!currentOrigin.includes('://ais-dev-')) return '';
-    return currentOrigin.replace('://ais-dev-', '://ais-pre-');
-  }, [currentOrigin]);
-
-  const handleCopyOrigin = (value: string) => {
-    if (!value) return;
-    navigator.clipboard?.writeText(value).then(
-      () => {
-        setCopiedOrigin(value);
-        window.setTimeout(() => setCopiedOrigin(null), 1800);
-      },
-      () => {}
-    );
-  };
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -258,7 +241,7 @@ export function SettingsView({
           </div>
         </section>
 
-        {/* Google Login + Cloudflare Full Sync */}
+        {/* Google Login + Cloud Sync */}
         <section
           className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 space-y-3"
           style={{ boxShadow: 'var(--shadow-soft)' }}
@@ -267,7 +250,7 @@ export function SettingsView({
             <div className="flex items-center gap-2">
               <Cloud className="w-4 h-4 text-[var(--primary-ink)]" />
               <h2 className="text-[14px] font-bold text-[var(--ink)]">
-                Login Google · Sinkron Cloudflare
+                Akun Google &amp; Sinkronisasi Cloud
               </h2>
             </div>
             <span className="text-[11px] font-bold text-[var(--ink-muted)]">
@@ -320,13 +303,28 @@ export function SettingsView({
                 </div>
               </div>
               <p className="text-[11px] font-medium text-[var(--ink-muted)]">
-                {syncStatus || 'Semua data (penanda, terakhir dibaca, tasbih, murottal, khatam, dzikir & preferensi) tersinkronisasi ke Cloudflare.'}
+                {syncStatus || 'Seluruh data bacaan, penanda, khatam, tasbih, murottal, dzikir, dan preferensi tersinkronisasi otomatis ke server cloud.'}
               </p>
+              {isAdmin && onOpenAdmin && (
+                <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
+                  <span className="text-[11.5px] font-semibold text-[var(--ink-muted)]">
+                    Akun Anda memiliki akses pengelola aplikasi.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenAdmin}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-goldLight px-3.5 py-1.5 text-xs font-bold cursor-pointer transition shrink-0"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    Admin Panel
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
               <p className="text-[12px] text-[var(--ink-muted)] leading-relaxed">
-                Masuk dengan akun Google untuk menyinkronkan semua data bacaan, penanda, khatam, tasbih, murottal, dzikir kustom, dan pengaturan otomatis ke Cloudflare Workers (sesi 180 hari).
+                Masuk dengan akun Google untuk menyinkronkan data bacaan, penanda, khatam, tasbih, murottal, dzikir kustom, dan pengaturan secara otomatis di berbagai perangkat.
               </p>
 
               <div className="flex flex-wrap items-center gap-2.5 min-h-[40px]">
@@ -345,59 +343,6 @@ export function SettingsView({
                     <RefreshCw className="w-3.5 h-3.5" />
                     Muat Ulang Tombol Google
                   </button>
-                )}
-              </div>
-
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setShowOriginHelp((v) => !v)}
-                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[11.5px] font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
-                >
-                  <span>Panduan izin domain Google Login</span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 shrink-0 transition-transform ${
-                      showOriginHelp ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-                {showOriginHelp && (
-                  <div className="px-3.5 pb-3.5 pt-2 space-y-2 text-[11.5px] text-[var(--ink-muted)] leading-relaxed border-t border-[var(--border-subtle)]">
-                    <p>
-                      Backend sinkronisasi berjalan langsung di domain aplikasi ini (
-                      <code className="text-[10.5px] text-[var(--ink)]">/api/*</code> · Cloudflare Worker + D1 SQL).
-                    </p>
-                    <p>
-                      Jika tombol Google menampilkan <em>origin_mismatch</em>, tambahkan URL berikut ke{' '}
-                      <strong className="text-[var(--ink)]">Authorized JavaScript origins</strong>{' '}
-                      pada OAuth 2.0 Client ID Anda di Google Cloud Console:
-                    </p>
-                    {[currentOrigin, sharedOrigin].filter(Boolean).map((url) => (
-                      <div
-                        key={url}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-1.5"
-                      >
-                        <code className="text-[10.5px] text-[var(--ink)] truncate">
-                          {url}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyOrigin(url)}
-                          className="inline-flex items-center gap-1 shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] cursor-pointer"
-                        >
-                          {copiedOrigin === url ? (
-                            <>
-                              <Check className="w-3 h-3" /> Disalin
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" /> Salin
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
                 )}
               </div>
             </div>

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { BookOpen, Heart, Lightbulb, Sparkles, X } from 'lucide-react';
 import { MEMORIAL_INFO } from '../data/constants';
+import type { AppChangelog } from '../types';
 import { getMemorialStats } from '../utils/helpers';
 
 export type InfoModalMode = 'support' | 'changelog' | 'coming_soon';
@@ -9,6 +10,7 @@ interface SupportModalProps {
   open: boolean;
   mode: InfoModalMode;
   comingSoonTitle?: string;
+  changelog?: AppChangelog;
   onClose: () => void;
   onReopenCover: () => void;
 }
@@ -17,10 +19,13 @@ export function SupportModal({
   open,
   mode,
   comingSoonTitle,
+  changelog,
   onClose,
   onReopenCover,
 }: SupportModalProps) {
   const memorial = useMemo(() => getMemorialStats(new Date()), []);
+  const activeVersion = changelog?.version || '1.0.0';
+  const logItems = changelog?.items || [];
 
   if (!open) return null;
 
@@ -54,7 +59,7 @@ export function SupportModal({
               {mode === 'support'
                 ? 'Dukung LenteraAyat'
                 : mode === 'changelog'
-                  ? 'Apa yang Baru · Versi 1.0.0'
+                  ? `Apa yang Baru · Versi ${activeVersion}`
                   : comingSoonTitle || 'Segera Hadir'}
             </h2>
           </div>
@@ -108,16 +113,31 @@ export function SupportModal({
             </>
           )}
 
-          {mode === 'changelog' && (
-            <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] p-5 text-center space-y-1.5">
-              <p className="text-sm font-bold text-[var(--primary-ink)]">
-                Versi 1.0.0
-              </p>
-              <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-                Riwayat pembaruan telah direset. Catatan perubahan berikutnya akan tampil di sini.
-              </p>
-            </div>
-          )}
+          {mode === 'changelog' &&
+            (logItems.length > 0 ? (
+              <ul className="space-y-2.5 text-xs sm:text-[13px] text-[var(--arti-ink)]">
+                {logItems.map((item, idx) => (
+                  <li
+                    key={`${item.title}-${idx}`}
+                    className="rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] p-3.5"
+                  >
+                    <strong className="text-[var(--primary-ink)] block mb-0.5">
+                      {item.title}
+                    </strong>
+                    {item.desc}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] p-5 text-center space-y-1.5">
+                <p className="text-sm font-bold text-[var(--primary-ink)]">
+                  Versi {activeVersion}
+                </p>
+                <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                  Riwayat pembaruan telah direset. Catatan perubahan berikutnya akan tampil di sini.
+                </p>
+              </div>
+            ))}
 
           {mode === 'coming_soon' && (
             <div className="text-center py-4 space-y-2.5">

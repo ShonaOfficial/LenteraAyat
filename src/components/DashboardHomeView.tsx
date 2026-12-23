@@ -26,7 +26,7 @@ import {
   INDONESIAN_CITIES,
   PRAYER_METHODS,
 } from '../data/learningContent';
-import type { CloudAuth, KhatamState, LastRead, TabId } from '../types';
+import type { AppAnnouncement, CloudAuth, KhatamState, LastRead, TabId } from '../types';
 import { fetchWithTimeout } from '../utils/helpers';
 import { BrandLogo } from './BrandLogo';
 
@@ -71,6 +71,7 @@ interface DashboardHomeViewProps {
   cloudAuth: CloudAuth;
   lastRead: LastRead | null;
   khatam: KhatamState;
+  announcement?: AppAnnouncement;
   onSelectTab: (tab: TabId) => void;
   onOpenSusunAyat: () => void;
   onOpenQuiz: () => void;
@@ -85,6 +86,7 @@ export function DashboardHomeView({
   onChangeCity,
   cloudAuth,
   khatam,
+  announcement,
   onSelectTab,
   onOpenSusunAyat,
   onOpenQuiz,
@@ -312,25 +314,27 @@ export function DashboardHomeView({
   return (
     <div className="h-full overflow-y-auto">
       <div className="p-4 sm:p-6 lg:p-7 max-w-[1220px] mx-auto w-full space-y-5">
-        {/* Top Mint Info Banner */}
-        <button
-          type="button"
-          onClick={() => onSelectTab('iqra')}
-          className="w-full text-left cursor-pointer bg-mintBanner hover:bg-[#dcf3ea] dark:bg-emerald-950/60 dark:border-emerald-800/60 border border-[#b9e6d5] rounded-2xl px-4 py-3 flex items-center gap-3 transition"
-          style={{ boxShadow: 'var(--shadow-card)' }}
-        >
-          <span className="w-7 h-7 rounded-full border border-emerald-500/40 bg-white dark:bg-emerald-900 text-emerald-700 dark:text-emerald-200 flex items-center justify-center shrink-0">
-            <Info className="w-3.5 h-3.5" />
-          </span>
-          <div className="text-xs sm:text-[13px] min-w-0">
-            <div className="font-extrabold text-emeraldDeep dark:text-emerald-200 uppercase tracking-wide">
-              Belajar Iqra&apos; lebih interaktif cobain deh!
+        {/* Top Mint Info Banner (admin-managed) */}
+        {(announcement?.enabled ?? true) && (
+          <button
+            type="button"
+            onClick={() => onSelectTab('iqra')}
+            className="w-full text-left cursor-pointer bg-mintBanner hover:bg-[#dcf3ea] dark:bg-emerald-950/60 dark:border-emerald-800/60 border border-[#b9e6d5] rounded-2xl px-4 py-3 flex items-center gap-3 transition"
+            style={{ boxShadow: 'var(--shadow-card)' }}
+          >
+            <span className="w-7 h-7 rounded-full border border-emerald-500/40 bg-white dark:bg-emerald-900 text-emerald-700 dark:text-emerald-200 flex items-center justify-center shrink-0">
+              <Info className="w-3.5 h-3.5" />
+            </span>
+            <div className="text-xs sm:text-[13px] min-w-0">
+              <div className="font-extrabold text-emeraldDeep dark:text-emerald-200 uppercase tracking-wide">
+                {announcement?.title || "Belajar Iqra' lebih interaktif cobain deh!"}
+              </div>
+              <div className="text-emerald-900/80 dark:text-emerald-100/80 text-[11.5px] sm:text-xs truncate">
+                {announcement?.message || 'Klik menu Iqra & tajwid -> Latihan Baca Iqra Jilid 1-6...'}
+              </div>
             </div>
-            <div className="text-emerald-900/80 dark:text-emerald-100/80 text-[11.5px] sm:text-xs truncate">
-              Klik menu Iqra &amp; tajwid -&gt; Latihan Baca Iqra Jilid 1-6...
-            </div>
-          </div>
-        </button>
+          </button>
+        )}
 
         {/* Emerald Hero Card: Greeting + Live Clock + Real Prayer Times */}
         <section

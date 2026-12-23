@@ -13,7 +13,8 @@ export type TabId =
   | 'umroh'
   | 'sholat'
   | 'jenazah'
-  | 'settings';
+  | 'settings'
+  | 'admin';
 
 export type ThemeMode = 'default' | 'theme-sepia' | 'theme-night';
 export type FontLevel = 'font-sm' | 'font-md' | 'font-lg';
@@ -147,6 +148,7 @@ export interface CloudUser {
   email: string;
   name: string;
   picture?: string;
+  isAdmin?: boolean;
 }
 
 export interface CloudAuth {
@@ -238,4 +240,45 @@ export interface UserPrefs {
   speedRate: number;
   ruqyahQari: string;
   volume?: number;
+}
+
+export interface AppAnnouncement {
+  enabled: boolean;
+  title: string;
+  message: string;
+}
+
+export interface AppChangelogItem {
+  title: string;
+  desc: string;
+}
+
+export interface AppChangelog {
+  version: string;
+  items: AppChangelogItem[];
+}
+
+export interface AppConfig {
+  announcement: AppAnnouncement;
+  changelog: AppChangelog;
+}
+
+export interface AdminUserRow {
+  id: string;
+  email: string;
+  name: string;
+  picture: string;
+  createdAt: number;
+  lastActiveAt: number;
+  bookmarkCount: number;
+  totalDzikir: number;
+  murotalSeconds: number;
+}
+
+export interface AdminOverviewData {
+  globalStats: GlobalStats;
+  totalCustomDzikir: number;
+  users: AdminUserRow[];
+  announcement: AppAnnouncement;
+  changelog: AppChangelog;
 }

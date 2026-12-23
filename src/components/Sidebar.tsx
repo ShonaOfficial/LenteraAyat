@@ -15,6 +15,7 @@ import {
   Moon,
   ScrollText,
   Settings,
+  Shield,
   ShieldCheck,
   User,
   X,
@@ -35,6 +36,8 @@ interface SidebarProps {
   onOpenChangelog: () => void;
   onInstallApp: () => void;
   cloudAuth: CloudAuth;
+  isAdmin?: boolean;
+  appVersion?: string;
   onOpenAccount: () => void;
 }
 
@@ -107,6 +110,8 @@ export function Sidebar({
   onOpenChangelog,
   onInstallApp,
   cloudAuth,
+  isAdmin,
+  appVersion = '1.0.0',
   onOpenAccount,
 }: SidebarProps) {
   const handlePick = (action: () => void) => {
@@ -200,6 +205,17 @@ export function Sidebar({
               icon={<Home className="w-4 h-4" />}
               onClick={() => handlePick(() => onSelectTab('home'))}
             />
+            {isAdmin && (
+              <div className="mt-1">
+                <NavRow
+                  active={activeTab === 'admin'}
+                  title="Admin Panel"
+                  subtitle="Pengguna & konten"
+                  icon={<Shield className="w-4 h-4" />}
+                  onClick={() => handlePick(() => onSelectTab('admin'))}
+                />
+              </div>
+            )}
           </div>
 
           {/* AL-QUR'AN & HAFALAN */}
@@ -367,7 +383,7 @@ export function Sidebar({
                 <div className="text-[11px] font-bold text-[var(--ink)] leading-tight">
                   Apa yang Baru
                 </div>
-                <div className="text-[9.5px] text-[var(--ink-muted)]">Versi 1.0.0</div>
+                <div className="text-[9.5px] text-[var(--ink-muted)]">Versi {appVersion}</div>
               </div>
             </div>
             <span className="text-[10px] font-semibold text-[var(--ink-muted)]">Log</span>

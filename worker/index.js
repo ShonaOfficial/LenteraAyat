@@ -1,24 +1,51 @@
-// Unified Cloudflare Worker for Lentera Ayat
-// - Serves /api/* backed by Cloudflare D1 (binding: DB) + Google Cloud Console OAuth (GOOGLE_CLIENT_ID)
-// - Uses dedicated la_* table names so it never collides with legacy D1 tables
+// Unified Backend Worker for Lentera Ayat
+// - Serves /api/* backed by D1 database (binding: DB) + Google OAuth (GOOGLE_CLIENT_ID)
+// - Enforces server-side session and admin email verification on /api/admin/*
 // - Serves static frontend assets from ./dist via env.ASSETS
 
 const SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 const DEFAULT_GOOGLE_CLIENT_ID =
   '938183458027-m5ne4u5m711igcd791mukbbmgmg132ij.apps.googleusercontent.com';
+const DEFAULT_ADMIN_EMAIL = 'shonatujuhbelasofficial@gmail.com';
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept',
+const DEFAULT_ANNOUNCEMENT = {
+  enabled: true,
+  title: "Belajar Iqra' lebih interaktif cobain deh!",
+  message: 'Klik menu Iqra & tajwid -> Latihan Baca Iqra Jilid 1-6...',
 };
 
-function jsonResponse(data, status = 200) {
+const DEFAULT_CHANGELOG = {
+  version: '1.0.0',
+  items: [],
+};
+
+function getCorsHeaders(request) {
+  const origin = request.headers.get('Origin') || '';
+  const reqUrl = new URL(request.url);
+  const headers = {
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept',
+    Vary: 'Origin',
+  };
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host;
+      if (originHost === reqUrl.host) {
+        headers['Access-Control-Allow-Origin'] = origin;
+      }
+    } catch {
+      // Ignore malformed Origin header
+    }
+  }
+  return headers;
+}
+
+function jsonResponse(request, data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      ...CORS_HEADERS,
+      ...getCorsHeaders(request),
     },
   });
 }
@@ -41,12 +68,21 @@ function safeJsonParse(raw, fallback) {
   }
 }
 
-function missingDbResponse() {
+function getAdminEmail(env) {
+  return String(env?.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL).trim().toLowerCase();
+}
+
+function isAdminEmail(email, env) {
+  return Boolean(email) && String(email).trim().toLowerCase() === getAdminEmail(env);
+}
+
+function missingDbResponse(request) {
   return jsonResponse(
+    request,
     {
       ok: false,
       error: 'DB_NOT_BOUND',
-      detail: 'Database Cloudflare D1 dengan binding DB belum dihubungkan.',
+      detail: 'Layanan database cloud belum terhubung.',
     },
     503
   );
@@ -102,6 +138,11 @@ async function ensureSchema(db) {
       id INTEGER PRIMARY KEY CHECK (id = 1),
       total_dzikir INTEGER NOT NULL DEFAULT 0,
       total_murotal_seconds INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS la_app_settings (
+      key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL DEFAULT 0
     )`,
     `INSERT OR IGNORE INTO la_global_stats (id, total_dzikir, total_murotal_seconds) VALUES (1, 0, 0)`,
   ];
@@ -195,29 +236,75 @@ async function readGlobalStats(db) {
   };
 }
 
-async function handleApi(request, env, path) {
-  if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: CORS_HEADERS });
+async function readAppConfig(db) {
+  const rows = await db
+    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?)')
+    .bind('announcement', 'changelog')
+    .all();
+
+  const map = new Map();
+  for (const r of rows.results || []) {
+    map.set(r.key, safeJsonParse(r.value_json, null));
   }
 
-  if (!env?.DB) return missingDbResponse();
+  const rawAnn = map.get('announcement');
+  const announcement =
+    rawAnn && typeof rawAnn === 'object'
+      ? {
+          enabled: rawAnn.enabled !== false,
+          title: String(rawAnn.title || DEFAULT_ANNOUNCEMENT.title).slice(0, 140),
+          message: String(rawAnn.message || DEFAULT_ANNOUNCEMENT.message).slice(0, 280),
+        }
+      : { ...DEFAULT_ANNOUNCEMENT };
+
+  const rawLog = map.get('changelog');
+  const changelog =
+    rawLog && typeof rawLog === 'object'
+      ? {
+          version: String(rawLog.version || DEFAULT_CHANGELOG.version).slice(0, 24),
+          items: Array.isArray(rawLog.items)
+            ? rawLog.items
+                .slice(0, 20)
+                .map((it) => ({
+                  title: String(it?.title || '').trim().slice(0, 120),
+                  desc: String(it?.desc || '').trim().slice(0, 320),
+                }))
+                .filter((it) => it.title)
+            : [],
+        }
+      : { ...DEFAULT_CHANGELOG };
+
+  return { announcement, changelog };
+}
+
+async function handleApi(request, env, path) {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: getCorsHeaders(request) });
+  }
+
+  if (!env?.DB) return missingDbResponse(request);
   await ensureSchema(env.DB);
 
   if (path === '/api/stats' && request.method === 'GET') {
     const stats = await readGlobalStats(env.DB);
-    return jsonResponse({ ok: true, ...stats });
+    return jsonResponse(request, { ok: true, ...stats });
+  }
+
+  if (path === '/api/config' && request.method === 'GET') {
+    const config = await readAppConfig(env.DB);
+    return jsonResponse(request, { ok: true, ...config });
   }
 
   if (path === '/api/auth/google' && request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const idToken = String(body.idToken || body.credential || '').trim();
     if (!idToken) {
-      return jsonResponse({ ok: false, error: 'MISSING_ID_TOKEN' }, 400);
+      return jsonResponse(request, { ok: false, error: 'MISSING_ID_TOKEN' }, 400);
     }
 
     const googleUser = await verifyGoogleIdToken(idToken, env.GOOGLE_CLIENT_ID);
     if (!googleUser) {
-      return jsonResponse({ ok: false, error: 'INVALID_GOOGLE_TOKEN' }, 401);
+      return jsonResponse(request, { ok: false, error: 'INVALID_GOOGLE_TOKEN' }, 401);
     }
 
     const now = Date.now();
@@ -245,6 +332,7 @@ async function handleApi(request, env, path) {
         email: googleUser.email,
         name: googleUser.name,
         picture: googleUser.picture,
+        isAdmin: isAdminEmail(googleUser.email, env),
       };
     } else {
       const newId = crypto.randomUUID();
@@ -266,11 +354,12 @@ async function handleApi(request, env, path) {
         email: googleUser.email,
         name: googleUser.name,
         picture: googleUser.picture,
+        isAdmin: isAdminEmail(googleUser.email, env),
       };
     }
 
     const { sessionToken, expiresAt } = await createSession(env.DB, user.id);
-    return jsonResponse({ ok: true, sessionToken, expiresAt, user });
+    return jsonResponse(request, { ok: true, sessionToken, expiresAt, user });
   }
 
   if (path === '/api/auth/logout' && request.method === 'POST') {
@@ -280,12 +369,12 @@ async function handleApi(request, env, path) {
         .bind(session.token_hash)
         .run();
     }
-    return jsonResponse({ ok: true });
+    return jsonResponse(request, { ok: true });
   }
 
   if (path === '/api/sync' && request.method === 'GET') {
     const session = await requireSession(request, env.DB);
-    if (!session) return jsonResponse({ ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
 
     const row = await env.DB.prepare(
       'SELECT bookmarks_json, last_read_json, tasbih_json, murotal_json, prefs_json, murotal_seconds FROM la_user_progress WHERE user_id = ?'
@@ -300,8 +389,9 @@ async function handleApi(request, env, path) {
       .all();
 
     const globalStats = await readGlobalStats(env.DB);
-    return jsonResponse({
+    return jsonResponse(request, {
       ok: true,
+      isAdmin: isAdminEmail(session.email, env),
       progress: {
         bookmarks: safeJsonParse(row?.bookmarks_json, []),
         lastRead: safeJsonParse(row?.last_read_json, null),
@@ -326,7 +416,7 @@ async function handleApi(request, env, path) {
 
   if (path === '/api/progress' && request.method === 'POST') {
     const session = await requireSession(request, env.DB);
-    if (!session) return jsonResponse({ ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
 
     const body = await request.json().catch(() => ({}));
     const now = Date.now();
@@ -370,24 +460,24 @@ async function handleApi(request, env, path) {
     }
 
     const globalStats = await readGlobalStats(env.DB);
-    return jsonResponse({ ok: true, globalStats });
+    return jsonResponse(request, { ok: true, globalStats });
   }
 
   if (path === '/api/dzikir' && request.method === 'POST') {
     const session = await requireSession(request, env.DB);
-    if (!session) return jsonResponse({ ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
 
     const body = await request.json().catch(() => ({}));
     if (body.action === 'delete' && body.id) {
       await env.DB.prepare('DELETE FROM la_custom_dzikir WHERE user_id = ? AND id = ?')
         .bind(session.user_id, String(body.id))
         .run();
-      return jsonResponse({ ok: true });
+      return jsonResponse(request, { ok: true });
     }
 
     const item = body.item || body;
     if (!item || !item.id || !item.title || !item.arab) {
-      return jsonResponse({ ok: false, error: 'INVALID_DZIKIR_ITEM' }, 400);
+      return jsonResponse(request, { ok: false, error: 'INVALID_DZIKIR_ITEM' }, 400);
     }
 
     await env.DB.prepare(
@@ -412,10 +502,113 @@ async function handleApi(request, env, path) {
       )
       .run();
 
-    return jsonResponse({ ok: true });
+    return jsonResponse(request, { ok: true });
   }
 
-  return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
+  // Protected Admin Endpoints
+  if (path.startsWith('/api/admin/')) {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    if (!isAdminEmail(session.email, env)) {
+      return jsonResponse(request, { ok: false, error: 'FORBIDDEN' }, 403);
+    }
+
+    if (path === '/api/admin/overview' && request.method === 'GET') {
+      const globalStats = await readGlobalStats(env.DB);
+      const dzikirRow = await env.DB.prepare(
+        'SELECT COUNT(*) AS cnt FROM la_custom_dzikir'
+      ).first();
+      const usersRes = await env.DB.prepare(
+        `SELECT u.id, u.email, u.name, u.picture, u.created_at, u.updated_at,
+                p.bookmarks_json, p.tasbih_json, p.murotal_seconds, p.updated_at AS progress_updated_at
+         FROM la_users u
+         LEFT JOIN la_user_progress p ON p.user_id = u.id
+         ORDER BY COALESCE(p.updated_at, u.updated_at) DESC
+         LIMIT 200`
+      ).all();
+
+      const users = (usersRes.results || []).map((r) => {
+        const bookmarks = safeJsonParse(r.bookmarks_json, []);
+        const tasbih = safeJsonParse(r.tasbih_json, null);
+        return {
+          id: String(r.id),
+          email: String(r.email || ''),
+          name: String(r.name || ''),
+          picture: String(r.picture || ''),
+          createdAt: Number(r.created_at || 0),
+          lastActiveAt: Number(r.progress_updated_at || r.updated_at || 0),
+          bookmarkCount: Array.isArray(bookmarks) ? bookmarks.length : 0,
+          totalDzikir: Number(tasbih?.lifetimeTotal || 0),
+          murotalSeconds: Number(r.murotal_seconds || 0),
+        };
+      });
+
+      const config = await readAppConfig(env.DB);
+      return jsonResponse(request, {
+        ok: true,
+        globalStats,
+        totalCustomDzikir: Number(dzikirRow?.cnt || 0),
+        users,
+        ...config,
+      });
+    }
+
+    if (path === '/api/admin/settings' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const now = Date.now();
+      const statements = [];
+
+      if (body.announcement && typeof body.announcement === 'object') {
+        const cleanAnn = {
+          enabled: Boolean(body.announcement.enabled),
+          title: String(body.announcement.title || '').trim().slice(0, 140),
+          message: String(body.announcement.message || '').trim().slice(0, 280),
+        };
+        if (cleanAnn.enabled && !cleanAnn.title) {
+          return jsonResponse(request, { ok: false, error: 'INVALID_ANNOUNCEMENT' }, 400);
+        }
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind('announcement', JSON.stringify(cleanAnn), now)
+        );
+      }
+
+      if (body.changelog && typeof body.changelog === 'object') {
+        const version = String(body.changelog.version || '1.0.0').trim().slice(0, 24) || '1.0.0';
+        const rawItems = Array.isArray(body.changelog.items) ? body.changelog.items : [];
+        const items = rawItems
+          .slice(0, 20)
+          .map((it) => ({
+            title: String(it?.title || '').trim().slice(0, 120),
+            desc: String(it?.desc || '').trim().slice(0, 320),
+          }))
+          .filter((it) => it.title);
+        const cleanLog = { version, items };
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind('changelog', JSON.stringify(cleanLog), now)
+        );
+      }
+
+      if (statements.length === 0) {
+        return jsonResponse(request, { ok: false, error: 'NOTHING_TO_UPDATE' }, 400);
+      }
+
+      await env.DB.batch(statements);
+      const config = await readAppConfig(env.DB);
+      return jsonResponse(request, { ok: true, ...config });
+    }
+
+    return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+  }
+
+  return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
 }
 
 export default {
@@ -427,10 +620,11 @@ export default {
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
         return jsonResponse(
+          request,
           {
             ok: false,
             error: 'SERVER_ERROR',
-            detail: msg ? msg.slice(0, 180) : 'Terjadi kesalahan pada server Cloudflare.',
+            detail: msg ? msg.slice(0, 180) : 'Terjadi gangguan pada server.',
           },
           500
         );
