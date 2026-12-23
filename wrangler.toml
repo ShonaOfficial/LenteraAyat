@@ -1,6 +1,12 @@
 name = "lentera-ayat"
+main = "worker/index.js"
 compatibility_date = "2026-01-01"
-pages_build_output_dir = "dist"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
 
 [vars]
 GOOGLE_CLIENT_ID = "938183458027-m5ne4u5m711igcd791mukbbmgmg132ij.apps.googleusercontent.com"

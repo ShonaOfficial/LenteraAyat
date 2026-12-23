@@ -365,7 +365,7 @@ export function SettingsView({
                   <div className="px-3.5 pb-3.5 pt-2 space-y-2 text-[11.5px] text-[var(--ink-muted)] leading-relaxed border-t border-[var(--border-subtle)]">
                     <p>
                       Backend sinkronisasi berjalan langsung di domain aplikasi ini (
-                      <code className="text-[10.5px] text-[var(--ink)]">/api/*</code> · Cloudflare Pages Functions + D1). Worker lama tidak diperlukan lagi.
+                      <code className="text-[10.5px] text-[var(--ink)]">/api/*</code> · Cloudflare Worker + D1 SQL).
                     </p>
                     <p>
                       Jika tombol Google menampilkan <em>origin_mismatch</em>, tambahkan URL berikut ke{' '}
