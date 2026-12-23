@@ -266,16 +266,23 @@ export function Sidebar({
                 Ibadah &amp; Wawasan
               </div>
               <NavRow
-                active={activeTab === 'dzikir'}
+                active={activeTab === 'doa'}
                 title="Doa-Doa"
-                subtitle="Kumpulan doa harian"
+                subtitle="Kumpulan & doa kustom"
                 icon={<Heart className="w-4 h-4" />}
+                onClick={() => handlePick(() => onSelectTab('doa'))}
+              />
+              <NavRow
+                active={activeTab === 'dzikir'}
+                title="Dzikir & Wirid"
+                subtitle="Wirid & dzikir kustom"
+                icon={<Sparkles className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('dzikir'))}
               />
               <NavRow
                 active={activeTab === 'tasbih'}
-                title="Dzikir & Wirid"
-                subtitle="Pagi, petang & tasbih"
+                title="Tasbih Digital"
+                subtitle="Hitung tasbih interaktif"
                 icon={<CircleDot className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('tasbih'))}
               />

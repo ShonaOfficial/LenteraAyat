@@ -24,12 +24,13 @@ import {
   AL_FATIHAH_FALLBACK,
   DEFAULT_MENU_ORDER,
   DEFAULT_SUPPORT_CONFIG,
+  DOA_PRESETS,
+  DZIKIR_PRESETS,
   EQURAN_API,
   MEMORIAL_INFO,
   QURAN_COM_API,
   SPEED_RATES,
   STORAGE_KEYS,
-  TASBIH_PRESETS,
 } from './data/constants';
 import type {
   AppConfig,
@@ -85,9 +86,9 @@ const DEFAULT_PREFS: UserPrefs = {
 };
 
 const DEFAULT_TASBIH: TasbihState = {
-  presetId: 'preset_0',
+  presetId: 'preset_1',
   count: 0,
-  target: 100,
+  target: 33,
   countsMap: {},
   targetsMap: {},
   lifetimeTotal: 0,
@@ -259,7 +260,7 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // Combined Dzikir items (presets + admin-curated doa + user custom)
+  // Combined Doa & Dzikir items (presets + admin-curated + user custom)
   const adminDoaMeta = useMemo(() => {
     const map: Record<string, string> = {};
     for (const d of appConfig.doaList || []) {
@@ -268,17 +269,37 @@ export default function App() {
     return map;
   }, [appConfig.doaList]);
 
-  const allDzikirItems = useMemo(() => {
-    const adminItems: DzikirItem[] = (appConfig.doaList || []).map((d) => ({
-      id: d.id,
-      title: d.title,
-      arab: d.arab,
-      latin: d.latin,
-      arti: d.arti,
-      target: d.target,
-      isCustom: false,
-    }));
-    return [...TASBIH_PRESETS, ...adminItems, ...customDzikir];
+  const { doaItems, dzikirItems } = useMemo(() => {
+    const adminDoa: DzikirItem[] = [];
+    const adminDzikir: DzikirItem[] = [];
+    for (const d of appConfig.doaList || []) {
+      const catText = (d.category || '').toLowerCase();
+      const isDzikirCat = catText.includes('dzikir') || catText.includes('wirid');
+      const item: DzikirItem = {
+        id: d.id,
+        title: d.title,
+        arab: d.arab,
+        latin: d.latin,
+        arti: d.arti,
+        target: d.target,
+        isCustom: false,
+        kind: isDzikirCat ? 'dzikir' : 'doa',
+      };
+      if (isDzikirCat) adminDzikir.push(item);
+      else adminDoa.push(item);
+    }
+
+    const customDoa = customDzikir
+      .filter((item) => item.kind === 'doa' || item.id.startsWith('custom_doa_'))
+      .map((item) => ({ ...item, kind: 'doa' as const, isCustom: true }));
+    const customDzk = customDzikir
+      .filter((item) => !(item.kind === 'doa' || item.id.startsWith('custom_doa_')))
+      .map((item) => ({ ...item, kind: 'dzikir' as const, isCustom: true }));
+
+    return {
+      doaItems: [...DOA_PRESETS, ...adminDoa, ...customDoa],
+      dzikirItems: [...DZIKIR_PRESETS, ...adminDzikir, ...customDzk],
+    };
   }, [appConfig.doaList, customDzikir]);
 
   // Apply theme & font level classes on <html>
@@ -1169,18 +1190,19 @@ export default function App() {
     showToast('Keluar dari akun Google');
   }, [cloudAuth.token, showToast]);
 
-  // Tasbih handlers
+  // Tasbih handlers (Dzikir only)
   const handleSelectTasbihPreset = useCallback(
     (id: string) => {
-      const found = allDzikirItems.find((i) => i.id === id);
+      const found = dzikirItems.find((i) => i.id === id);
+      if (!found) return;
       setTasbih((prev) => ({
         ...prev,
         presetId: id,
         count: prev.countsMap[id] || 0,
-        target: prev.targetsMap[id] || found?.target || 33,
+        target: prev.targetsMap[id] || found.target || 33,
       }));
     },
-    [allDzikirItems]
+    [dzikirItems]
   );
 
   const handleTasbihIncrement = useCallback(() => {
@@ -1212,16 +1234,18 @@ export default function App() {
 
   const handleAddCustomDzikir = useCallback(
     (data: Omit<DzikirItem, 'id' | 'isCustom'>) => {
+      const kind = data.kind === 'doa' ? 'doa' : 'dzikir';
       const item: DzikirItem = {
         ...data,
-        id: `custom_${Date.now()}`,
+        kind,
+        id: `custom_${kind}_${Date.now()}`,
         isCustom: true,
       };
       setCustomDzikir((prev) => [item, ...prev]);
       if (cloudAuth.token) {
         syncWorkerCustomDzikir(cloudAuth.token, item, 'upsert');
       }
-      showToast(`"${item.title}" ditambahkan`);
+      showToast(`"${item.title}" ditambahkan ke ${kind === 'doa' ? 'Doa-Doa' : 'Dzikir & Wirid'}`);
     },
     [cloudAuth.token, showToast]
   );
@@ -1233,7 +1257,11 @@ export default function App() {
       if (found && cloudAuth.token) {
         syncWorkerCustomDzikir(cloudAuth.token, found, 'delete');
       }
-      showToast('Dzikir kustom dihapus');
+      showToast(
+        found?.kind === 'doa' || id.startsWith('custom_doa_')
+          ? 'Doa kustom dihapus'
+          : 'Dzikir kustom dihapus'
+      );
     },
     [customDzikir, cloudAuth.token, showToast]
   );
@@ -1521,7 +1549,7 @@ export default function App() {
 
         {activeTab === 'tasbih' && (
           <TasbihView
-            items={allDzikirItems}
+            items={dzikirItems}
             tasbih={tasbih}
             themeMode={prefs.themeMode}
             active={activeTab === 'tasbih'}
@@ -1548,16 +1576,26 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'dzikir' && (
+        {(activeTab === 'doa' || activeTab === 'dzikir') && (
           <DzikirView
-            items={allDzikirItems}
+            key={activeTab}
+            mode={activeTab}
+            items={activeTab === 'doa' ? doaItems : dzikirItems}
             adminDoaMeta={adminDoaMeta}
             onAddCustom={handleAddCustomDzikir}
             onDeleteCustom={handleDeleteCustomDzikir}
-            onOpenInTasbih={(id) => {
-              handleSelectTasbihPreset(id);
-              setActiveTab('tasbih');
-            }}
+            onOpenInTasbih={
+              activeTab === 'dzikir'
+                ? (id) => {
+                    handleSelectTasbihPreset(id);
+                    setActiveTab('tasbih');
+                  }
+                : undefined
+            }
+            onOpenTasbihPage={
+              activeTab === 'dzikir' ? () => setActiveTab('tasbih') : undefined
+            }
+            onSwitchMode={(nextMode) => setActiveTab(nextMode)}
             onToast={showToast}
           />
         )}
