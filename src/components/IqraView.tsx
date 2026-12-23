@@ -194,10 +194,10 @@ export function IqraView({ onBack }: IqraViewProps) {
                 className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-7 gap-2.5"
               >
                 {HIJAIYAH_LETTERS.map((item) => {
-                  const active = selectedLetter.name === item.name;
+                  const active = selectedLetter.letter === item.letter;
                   return (
                     <button
-                      key={item.name}
+                      key={item.letter}
                       type="button"
                       onClick={() => setSelectedLetter(item)}
                       className={`rounded-2xl border p-3 flex flex-col items-center justify-center transition cursor-pointer ${

@@ -6,6 +6,7 @@ import {
   Download,
   FileQuestion,
   Heart,
+  HelpCircle,
   Home,
   LayoutGrid,
   Lightbulb,
@@ -14,17 +15,21 @@ import {
   Moon,
   ScrollText,
   Settings,
+  ShieldCheck,
   User,
   X,
 } from 'lucide-react';
-import type { CloudAuth, TabId } from '../types';
+import type { CloudAuth, QuizMode, TabId } from '../types';
 
 interface SidebarProps {
   activeTab: TabId;
+  quizInitialMode?: QuizMode;
   mobileOpen: boolean;
   onToggleMobile: () => void;
   onSelectTab: (tab: TabId) => void;
   onOpenSusunKalam: () => void;
+  onOpenQuiz: () => void;
+  onOpenRuqyah: () => void;
   onOpenSupport: () => void;
   onOpenChangelog: () => void;
   onInstallApp: () => void;
@@ -90,10 +95,13 @@ function NavRow({ active, title, subtitle, badge, icon, onClick }: NavRowProps) 
 
 export function Sidebar({
   activeTab,
+  quizInitialMode,
   mobileOpen,
   onToggleMobile,
   onSelectTab,
   onOpenSusunKalam,
+  onOpenQuiz,
+  onOpenRuqyah,
   onOpenSupport,
   onOpenChangelog,
   onInstallApp,
@@ -203,6 +211,7 @@ export function Sidebar({
               AL-QUR&apos;AN &amp; HAFALAN
             </div>
             <NavRow
+              active={activeTab === 'kuis' && quizInitialMode === 'puzzle'}
               title="Susun Kalam"
               subtitle="Game hafalan ayat"
               icon={<LayoutGrid className="w-4 h-4" />}
@@ -221,6 +230,13 @@ export function Sidebar({
               subtitle="Hijaiyah, jilid & kuis"
               icon={<BookText className="w-4 h-4" />}
               onClick={() => handlePick(() => onSelectTab('iqra'))}
+            />
+            <NavRow
+              active={activeTab === 'kuis' && quizInitialMode !== 'puzzle'}
+              title="Kuis Ayat"
+              subtitle="Tebak ayat & arti"
+              icon={<HelpCircle className="w-4 h-4" />}
+              onClick={() => handlePick(onOpenQuiz)}
             />
           </div>
 
@@ -242,6 +258,13 @@ export function Sidebar({
               subtitle="Pagi, petang & tasbih"
               icon={<CircleDot className="w-4 h-4" />}
               onClick={() => handlePick(() => onSelectTab('tasbih'))}
+            />
+            <NavRow
+              active={activeTab === 'ruqyah'}
+              title="Ruqyah"
+              subtitle="Audio & ayat syifa'"
+              icon={<ShieldCheck className="w-4 h-4" />}
+              onClick={() => handlePick(onOpenRuqyah)}
             />
             <NavRow
               active={activeTab === 'hadits'}

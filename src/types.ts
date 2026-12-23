@@ -5,6 +5,8 @@ export type TabId =
   | 'jadwal'
   | 'tasbih'
   | 'dzikir'
+  | 'ruqyah'
+  | 'kuis'
   | 'hadits'
   | 'ramadhan'
   | 'kiblat'

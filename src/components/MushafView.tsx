@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-  HelpCircle,
   Maximize2,
   Mic,
   Minimize2,
@@ -17,9 +16,9 @@ import {
   Play,
   Repeat,
   Search,
-  ShieldCheck,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Square,
   Sun,
   Sunset,
@@ -98,8 +97,6 @@ interface MushafViewProps {
   onOpenSearchModal: () => void;
   onOpenBookmarksModal: () => void;
   onOpenTafsir: (ayat: Ayat) => void;
-  onOpenQuiz: () => void;
-  onOpenRuqyah: () => void;
   // Listening stats
   onMurottalTick: (secondsDelta: number) => void;
   onToast: (msg: string) => void;
@@ -117,12 +114,6 @@ const FONT_LABELS: Record<FontLevel, string> = {
   'font-sm': 'A-',
   'font-md': 'A',
   'font-lg': 'A+',
-};
-
-const THEME_LABELS: Record<ThemeMode, string> = {
-  default: 'Biru',
-  'theme-sepia': 'Sepia',
-  'theme-night': 'Malam',
 };
 
 export function MushafView({
@@ -163,8 +154,6 @@ export function MushafView({
   onOpenSearchModal,
   onOpenBookmarksModal,
   onOpenTafsir,
-  onOpenQuiz,
-  onOpenRuqyah,
   onMurottalTick,
   onToast,
   pauseSignal,
@@ -176,11 +165,10 @@ export function MushafView({
   const [jumpInput, setJumpInput] = useState('');
   const [hifzMode, setHifzMode] = useState(false);
   const [revealedAyat, setRevealedAyat] = useState<Record<number, boolean>>({});
-  const [showInlineSearch, setShowInlineSearch] = useState(false);
+  const [showToolsDrawer, setShowToolsDrawer] = useState(false);
+  const [activeTajwidRule, setActiveTajwidRule] = useState<string | null>(null);
   const [inlineQuery, setInlineQuery] = useState('');
   const [inlineMatchIdx, setInlineMatchIdx] = useState(0);
-  const [showMurajaah, setShowMurajaah] = useState(false);
-  const [activeTajwidRule, setActiveTajwidRule] = useState<string | null>(null);
   const [activeWordPopup, setActiveWordPopup] = useState<{
     ayatNo: number;
     word: WordData;
@@ -923,10 +911,10 @@ export function MushafView({
     return (
       <div className="flex flex-col h-full min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--paper-frame)] p-3 sm:p-4 overflow-hidden">
         {/* Page Header */}
-        <div className="shrink-0 flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-[var(--border-subtle)] text-[11.5px] font-extrabold text-[var(--primary-ink)]">
+        <div className="shrink-0 flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--border-subtle)] text-[11px] font-bold text-[var(--primary-ink)]">
           <span className="truncate">{surah.namaLatin}</span>
-          <span className="shrink-0 font-extrabold text-[var(--primary-ink)]">
-            Mushaf Liquid Glass
+          <span className="shrink-0 text-[var(--ink-muted)] tabular-nums">
+            Juz {juzNo} &bull; Hal {madinahPage || pageNum}
           </span>
         </div>
 
@@ -935,19 +923,14 @@ export function MushafView({
           {pageNum === 1 && (
             <>
               <div
-                className="rounded-2xl px-4 py-4 text-center text-white mb-2 shadow-[0_8px_20px_rgba(14,165,233,0.22)]"
-                style={{
-                  background:
-                    themeMode === 'theme-sepia'
-                      ? 'linear-gradient(135deg, #d97706 0%, #92400e 100%)'
-                      : 'linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%)',
-                }}
+                className="hero-pattern rounded-2xl px-4 py-3.5 text-center text-white mb-2 border border-[#1d5e4c]"
+                style={{ boxShadow: 'var(--shadow-card)' }}
               >
-                <h2 className="font-amiri text-[24px] font-bold leading-snug tracking-tight">
-                  {surah.nama} • {surah.namaLatin}
+                <h2 className="font-amiri text-[22px] sm:text-[24px] font-bold leading-snug tracking-tight text-goldLight">
+                  {surah.nama} &bull; {surah.namaLatin}
                 </h2>
-                <p className="text-[11.5px] font-semibold text-white/95 mt-1">
-                  {surah.arti} • {surah.tempatTurun} • {surah.jumlahAyat} Ayat
+                <p className="text-[11px] font-semibold text-emerald-100/90 mt-0.5">
+                  {surah.arti} &bull; {surah.tempatTurun} &bull; {surah.jumlahAyat} Ayat
                 </p>
               </div>
               {surah.nomor !== 1 && surah.nomor !== 9 && (
@@ -1234,106 +1217,265 @@ export function MushafView({
         <button
           type="button"
           onClick={onToggleFullscreen}
-          className="fixed top-3 right-3 z-50 inline-flex items-center gap-1.5 rounded-full bg-slate-900/90 text-sky-300 border border-sky-400/40 px-3.5 py-2 text-xs font-bold shadow-lg cursor-pointer backdrop-blur-md"
+          className="fixed top-3 right-3 z-50 inline-flex items-center gap-1.5 rounded-full bg-emeraldDeep text-goldLight border border-goldAccent/50 px-3.5 py-2 text-xs font-bold shadow-lg cursor-pointer backdrop-blur-md"
         >
           <Minimize2 className="w-3.5 h-3.5" />
           Keluar Fullscreen
         </button>
       )}
 
-      {/* Top Liquid Glass Toolbar */}
+      {/* Compact Single Top Header Bar */}
       {!isFullscreen && (
-        <header className="shrink-0 bg-[var(--surface-strong)] backdrop-blur-xl border-b border-[var(--border-subtle)] px-2.5 sm:px-4 pt-2 pb-2 z-30 shadow-[0_4px_18px_rgba(3,105,161,0.05)]">
-          <div className="max-w-[1280px] mx-auto space-y-1.5 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-2">
-            {/* Row 1: Surah Dropdown + Quick Jump */}
-            <div className="flex items-center gap-1.5 min-w-0">
-              <button
-                type="button"
-                onClick={onOpenSurahModal}
-                className="flex-1 lg:flex-initial inline-flex items-center justify-between gap-2 rounded-full bg-[var(--primary-soft)] border border-[var(--border-strong)] px-3.5 py-1.5 text-[13px] font-extrabold text-[var(--primary-ink)] hover:bg-[var(--primary)] hover:text-white transition-colors cursor-pointer min-w-0 lg:max-w-[230px]"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">
+        <header className="shrink-0 bg-[var(--surface-strong)] border-b border-[var(--border-subtle)] px-3 sm:px-4 py-2 z-30">
+          <div className="max-w-[1280px] mx-auto flex items-center justify-between gap-2">
+            {/* Surah Selector */}
+            <button
+              type="button"
+              onClick={onOpenSurahModal}
+              className="flex-1 sm:flex-initial min-w-0 inline-flex items-center justify-between gap-2 rounded-xl bg-[var(--surface)] border border-[var(--border-subtle)] hover:border-[var(--primary)] px-3 py-1.5 text-left transition cursor-pointer sm:min-w-[210px]"
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <span className="w-7 h-7 rounded-lg bg-emeraldDeep text-goldLight flex items-center justify-center shrink-0">
+                  <BookOpen className="w-3.5 h-3.5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-extrabold text-[var(--primary-ink)] truncate leading-tight">
                     {surah ? `${surah.nomor}. ${surah.namaLatin}` : '1. Al-Fatihah'}
                   </span>
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-75" />
-              </button>
-
-              {surah && (
-                <form
-                  onSubmit={handleJumpSubmit}
-                  className="shrink-0 inline-flex items-center rounded-full border border-[var(--border-strong)] bg-[var(--surface)] pl-3 pr-1 py-0.5 gap-1"
-                >
-                  <input
-                    type="number"
-                    min={1}
-                    max={surah.jumlahAyat}
-                    value={jumpInput}
-                    onChange={(e) => setJumpInput(e.target.value)}
-                    placeholder="Ayat..."
-                    className="w-[46px] bg-transparent text-[12px] font-bold text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)] tabular-nums"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-full bg-gradient-to-br from-[#0ea5e9] to-[#0369a1] text-white px-2.5 py-1 text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
-                  >
-                    Go
-                  </button>
-                </form>
-              )}
-            </div>
-
-            {/* Tool Pill Grid (4 / 4 / 3 on mobile, compact wrapping row on desktop) */}
-            <div className="space-y-1.5 lg:space-y-0 lg:flex lg:items-center lg:gap-1 lg:flex-wrap lg:justify-end">
-              {/* Row 2: Cari | Kuis ABCD | Ruqyah | Penanda */}
-              <div className="grid grid-cols-4 gap-1.5 lg:contents">
-                <button
-                  type="button"
-                  onClick={onOpenSearchModal}
-                  className="inline-flex items-center justify-center gap-1 rounded-full px-2 py-1.5 text-[11px] font-bold border bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer whitespace-nowrap"
-                >
-                  <Search className="w-3.5 h-3.5 shrink-0" />
-                  <span>Cari</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenQuiz}
-                  className="inline-flex items-center justify-center gap-1 rounded-full px-2 py-1.5 text-[11px] font-bold border bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer whitespace-nowrap"
-                >
-                  <HelpCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>Kuis ABCD</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenRuqyah}
-                  className="inline-flex items-center justify-center gap-1 rounded-full px-2 py-1.5 text-[11px] font-bold border bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer whitespace-nowrap"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span>Ruqyah</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenBookmarksModal}
-                  className="inline-flex items-center justify-center gap-1 rounded-full px-2 py-1.5 text-[11px] font-bold border bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer whitespace-nowrap"
-                >
-                  <Bookmark className="w-3.5 h-3.5 shrink-0" />
-                  <span>Penanda</span>
-                  <span className="inline-flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded-full bg-[#f59e0b] text-white text-[9.5px] font-extrabold tabular-nums">
-                    {bookmarks.length}
+                  <span className="block text-[10px] font-semibold text-[var(--ink-muted)] truncate tabular-nums">
+                    Juz {activeJuz} &bull; Hal {activeMadinahPage || clampedPageIndex + 1}
+                    {surah ? ` • ${surah.jumlahAyat} Ayat` : ''}
                   </span>
-                </button>
-              </div>
+                </span>
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[var(--ink-muted)]" />
+            </button>
 
-              {/* Row 3: Tartil | Hafalan | Tajwid | Arti+Latin */}
-              <div className="grid grid-cols-4 gap-1.5 lg:contents">
+            {/* Right Action Icons */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Desktop quick toggles */}
+              <div className="hidden lg:flex items-center gap-1 mr-1">
+                <button
+                  type="button"
+                  onClick={onToggleTajwid}
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold border transition cursor-pointer ${
+                    tajwidOn
+                      ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                      : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)]'
+                  }`}
+                >
+                  Tajwid
+                </button>
                 <button
                   type="button"
                   onClick={onToggleTartilSync}
-                  className={`inline-flex items-center justify-center rounded-full px-2.5 py-1.5 text-[11px] font-extrabold border cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold border transition cursor-pointer ${
                     tartilSyncMode
-                      ? 'bg-gradient-to-br from-[#0284c7] to-[#0369a1] text-white border-transparent shadow-sm'
+                      ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                      : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)]'
+                  }`}
+                >
+                  Tartil
+                </button>
+                <button
+                  type="button"
+                  onClick={onCycleTrans}
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold border transition cursor-pointer ${
+                    transMode !== 'trans-none'
+                      ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                      : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)]'
+                  }`}
+                >
+                  {TRANS_LABELS[transMode]}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={onOpenSearchModal}
+                className="w-9 h-9 rounded-xl bg-[var(--surface)] border border-[var(--border-subtle)] text-[var(--primary-ink)] hover:border-[var(--primary)] flex items-center justify-center cursor-pointer transition"
+                aria-label="Cari di Al-Qur'an"
+                title="Cari di Al-Qur'an"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenBookmarksModal}
+                className="relative w-9 h-9 rounded-xl bg-[var(--surface)] border border-[var(--border-subtle)] text-[var(--primary-ink)] hover:border-[var(--primary)] flex items-center justify-center cursor-pointer transition"
+                aria-label="Penanda Ayat"
+                title="Penanda & Target Khatam"
+              >
+                <Bookmark className="w-4 h-4" />
+                {bookmarks.length > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-goldAccent text-emeraldDark text-[9px] font-extrabold flex items-center justify-center tabular-nums">
+                    {bookmarks.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowToolsDrawer((v) => !v)}
+                className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border text-[11.5px] font-bold transition cursor-pointer ${
+                  showToolsDrawer
+                    ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                    : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--primary-ink)] hover:border-[var(--primary)]'
+                }`}
+                aria-expanded={showToolsDrawer}
+                aria-label="Opsi Bacaan"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Opsi</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Active loop or inline search indicator (only when active and drawer closed) */}
+          {!showToolsDrawer && (loopConfig.active || inlineQuery.trim().length >= 2) && (
+            <div className="max-w-[1280px] mx-auto mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+              {loopConfig.active && (
+                <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/12 border border-emerald-600/30 px-2.5 py-1 font-bold text-[var(--primary-ink)]">
+                  <Repeat className="w-3 h-3" />
+                  <span>
+                    Muraja&apos;ah {loopConfig.from}–{loopConfig.to} (
+                    {loopConfig.maxRepeats === 0
+                      ? '∞'
+                      : `${loopConfig.currentCount + 1}/${loopConfig.maxRepeats}x`}
+                    )
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleLoopMurajaah}
+                    className="ml-1 rounded bg-rose-600 text-white px-1.5 py-0.5 text-[10px] cursor-pointer"
+                  >
+                    Stop
+                  </button>
+                </div>
+              )}
+              {inlineQuery.trim().length >= 2 && (
+                <div className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 border border-amber-500/35 px-2.5 py-1 font-bold text-[var(--ink)]">
+                  <span>
+                    &ldquo;{inlineQuery}&rdquo;: {inlineMatches.length} hasil
+                  </span>
+                  {inlineMatches.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => stepInlineMatch(-1)}
+                        className="p-0.5 rounded bg-emeraldDeep text-white cursor-pointer"
+                        aria-label="Sebelumnya"
+                      >
+                        <ChevronLeft className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stepInlineMatch(1)}
+                        className="p-0.5 rounded bg-emeraldDeep text-white cursor-pointer"
+                        aria-label="Berikutnya"
+                      >
+                        <ChevronRight className="w-3 h-3" />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setInlineQuery('')}
+                    className="ml-0.5 text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                    aria-label="Hapus pencarian"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Collapsible Opsi & Fitur Drawer */}
+          {showToolsDrawer && (
+            <div className="max-w-[1280px] mx-auto mt-2.5 pt-2.5 border-t border-[var(--border-subtle)] space-y-2.5 animate-modal-rise">
+              {/* Row A: Jump Ayat + Inline Search */}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex-1 flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5">
+                  <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0" />
+                  <input
+                    type="text"
+                    value={inlineQuery}
+                    onChange={(e) => {
+                      setInlineQuery(e.target.value);
+                      setInlineMatchIdx(0);
+                    }}
+                    placeholder="Cari arti / latin dalam surat ini..."
+                    className="flex-1 min-w-0 bg-transparent text-xs font-medium text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)]"
+                  />
+                  {inlineQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setInlineQuery('')}
+                      className="text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                      aria-label="Hapus"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {inlineQuery.trim().length >= 2 && inlineMatches.length > 0 && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-[10.5px] font-bold text-[var(--primary-ink)] tabular-nums">
+                        {inlineMatchIdx + 1}/{inlineMatches.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => stepInlineMatch(-1)}
+                        className="p-0.5 rounded bg-emeraldDeep text-white cursor-pointer"
+                        aria-label="Sebelumnya"
+                      >
+                        <ChevronLeft className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stepInlineMatch(1)}
+                        className="p-0.5 rounded bg-emeraldDeep text-white cursor-pointer"
+                        aria-label="Berikutnya"
+                      >
+                        <ChevronRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {surah && (
+                  <form
+                    onSubmit={handleJumpSubmit}
+                    className="shrink-0 inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] pl-3 pr-1 py-1 gap-1.5"
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      max={surah.jumlahAyat}
+                      value={jumpInput}
+                      onChange={(e) => setJumpInput(e.target.value)}
+                      placeholder="Lompat ayat..."
+                      className="w-[92px] bg-transparent text-xs font-bold text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)] tabular-nums"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-emeraldDeep hover:bg-emeraldDark text-white px-3 py-1 text-[11px] font-bold cursor-pointer"
+                    >
+                      Go
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Row B: Reading Toggles */}
+              <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                <button
+                  type="button"
+                  onClick={onToggleTartilSync}
+                  className={`rounded-lg px-2 py-1.5 text-[11px] font-bold border cursor-pointer transition ${
+                    tartilSyncMode
+                      ? 'bg-emeraldDeep text-white border-emeraldDeep'
                       : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)]'
                   }`}
                 >
@@ -1345,9 +1487,9 @@ export function MushafView({
                     setHifzMode((v) => !v);
                     setRevealedAyat({});
                   }}
-                  className={`inline-flex items-center justify-center rounded-full px-2.5 py-1.5 text-[11px] font-extrabold border cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`rounded-lg px-2 py-1.5 text-[11px] font-bold border cursor-pointer transition ${
                     hifzMode
-                      ? 'bg-violet-600 text-white border-transparent shadow-sm'
+                      ? 'bg-amber-600 text-white border-amber-600'
                       : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)]'
                   }`}
                 >
@@ -1356,9 +1498,9 @@ export function MushafView({
                 <button
                   type="button"
                   onClick={onToggleTajwid}
-                  className={`inline-flex items-center justify-center rounded-full px-2.5 py-1.5 text-[11px] font-extrabold border cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`rounded-lg px-2 py-1.5 text-[11px] font-bold border cursor-pointer transition ${
                     tajwidOn
-                      ? 'bg-gradient-to-br from-[#0284c7] to-[#0369a1] text-white border-transparent shadow-sm'
+                      ? 'bg-emeraldDeep text-white border-emeraldDeep'
                       : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)]'
                   }`}
                 >
@@ -1367,22 +1509,18 @@ export function MushafView({
                 <button
                   type="button"
                   onClick={onCycleTrans}
-                  className={`inline-flex items-center justify-center rounded-full px-2 py-1.5 text-[11px] font-extrabold border cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`rounded-lg px-2 py-1.5 text-[11px] font-bold border cursor-pointer transition ${
                     transMode !== 'trans-none'
-                      ? 'bg-gradient-to-br from-[#0284c7] to-[#0369a1] text-white border-transparent shadow-sm'
+                      ? 'bg-emeraldDeep text-white border-emeraldDeep'
                       : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)]'
                   }`}
                 >
                   {TRANS_LABELS[transMode]}
                 </button>
-              </div>
-
-              {/* Row 4: Cerah | A+ | Fullscreen */}
-              <div className="grid grid-cols-3 gap-1.5 lg:contents">
                 <button
                   type="button"
                   onClick={onCycleTheme}
-                  className="inline-flex items-center justify-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold border bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold border bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] cursor-pointer"
                 >
                   <ThemeIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>{activeThemeLabel}</span>
@@ -1390,185 +1528,114 @@ export function MushafView({
                 <button
                   type="button"
                   onClick={onCycleFont}
-                  className="inline-flex items-center justify-center rounded-full px-2.5 py-1.5 text-[11px] font-extrabold border bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer whitespace-nowrap"
+                  className="rounded-lg px-2 py-1.5 text-[11px] font-extrabold border bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] cursor-pointer"
                 >
-                  {FONT_LABELS[fontLevel]}
+                  Huruf {FONT_LABELS[fontLevel]}
                 </button>
                 <button
                   type="button"
                   onClick={onToggleFullscreen}
-                  className="inline-flex items-center justify-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold border bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer whitespace-nowrap"
+                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold border bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] cursor-pointer"
                 >
-                  <Maximize2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>Fullscreen</span>
+                  <Maximize2 className="w-3 h-3 shrink-0" />
+                  <span>Layar Penuh</span>
                 </button>
               </div>
-            </div>
-          </div>
-        </header>
-      )}
 
-      {/* Tajwid Dots + Juz/Streak Pills + Muraja'ah Strip */}
-      {!isFullscreen && (
-        <div className="shrink-0 bg-[var(--surface)] backdrop-blur-md border-b border-[var(--border-subtle)] px-2.5 sm:px-4 py-1.5 space-y-1.5 z-20">
-          <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-1.5">
-            {/* Tajwid Legend Dots */}
-            {tajwidOn && (
-              <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-[10.5px] font-bold text-[var(--ink)]">
-                {[
-                  { key: 'tj-ghunnah', label: 'Ghunnah', color: '#16a34a' },
-                  { key: 'tj-ikhfa', label: 'Ikhfa', color: '#ea580c' },
-                  { key: 'tj-iqlab', label: 'Iqlab', color: '#2563eb' },
-                  { key: 'tj-qalqalah', label: 'Qalqalah', color: '#dc2626' },
-                  { key: 'tj-mad', label: 'Mad', color: '#9333ea' },
-                  { key: 'tj-idgham', label: 'Idgham', color: '#94a3b8' },
-                ].map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => setActiveTajwidRule(item.key)}
-                    className="inline-flex items-center gap-1 cursor-pointer hover:opacity-80"
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: item.color }}
+              {/* Row C: Streak + Muraja'ah */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--surface-soft)] px-2.5 py-1 text-[10.5px] font-bold text-[var(--primary-ink)] tabular-nums">
+                  Streak {khatam.streak || 1} Hari &bull; {khatam.todayCount}/{khatam.dailyTarget}
+                </span>
+
+                {surah && (
+                  <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] pl-2.5 pr-1 py-1 text-[10.5px] font-bold">
+                    <Repeat className="w-3 h-3 text-[var(--primary-ink)] shrink-0" />
+                    <span className="text-[var(--ink-muted)]">Ulang:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={surah.jumlahAyat}
+                      value={loopConfig.from}
+                      onChange={(e) =>
+                        setLoopConfig((p) => ({
+                          ...p,
+                          from: Math.max(1, Number(e.target.value) || 1),
+                        }))
+                      }
+                      className="w-9 rounded border border-[var(--border-subtle)] bg-[var(--surface-strong)] py-0.5 text-center text-[var(--ink)] tabular-nums outline-none"
                     />
-                    <span>{item.label}</span>
-                  </button>
-                ))}
+                    <span className="text-[var(--ink-muted)]">-</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={surah.jumlahAyat}
+                      value={loopConfig.to}
+                      onChange={(e) =>
+                        setLoopConfig((p) => ({
+                          ...p,
+                          to: Math.max(1, Number(e.target.value) || 1),
+                        }))
+                      }
+                      className="w-9 rounded border border-[var(--border-subtle)] bg-[var(--surface-strong)] py-0.5 text-center text-[var(--ink)] tabular-nums outline-none"
+                    />
+                    <select
+                      value={loopConfig.maxRepeats}
+                      onChange={(e) =>
+                        setLoopConfig((p) => ({
+                          ...p,
+                          maxRepeats: Number(e.target.value),
+                        }))
+                      }
+                      className="rounded border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-1 py-0.5 text-[var(--ink)] outline-none cursor-pointer"
+                    >
+                      <option value={3}>3x</option>
+                      <option value={5}>5x</option>
+                      <option value={10}>10x</option>
+                      <option value={0}>∞</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={toggleLoopMurajaah}
+                      className={`rounded-md px-2.5 py-0.5 text-white cursor-pointer ${
+                        loopConfig.active ? 'bg-rose-600' : 'bg-[#0d7c49]'
+                      }`}
+                    >
+                      {loopConfig.active ? 'Stop' : 'Mulai'}
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
 
-            {/* Juz/Page + Streak Pills & Muraja'ah Bar */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center rounded-full bg-[var(--primary-soft)] border border-[var(--border-strong)] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[var(--primary-ink)] tabular-nums">
-                Juz {activeJuz} • Hal Mushaf {activeMadinahPage || clampedPageIndex + 1}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--primary-soft)] border border-[var(--border-strong)] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[var(--primary-ink)] tabular-nums">
-                <span aria-hidden="true">🔥</span>
-                {khatam.streak || 1} Hari • {khatam.todayCount}/{khatam.dailyTarget} Ayat
-              </span>
-
-              {surah && (
-                <div className="inline-flex items-center gap-1 rounded-full bg-[var(--primary-soft)] border border-[var(--border-strong)] pl-2.5 pr-1 py-0.5 text-[10.5px] font-bold">
-                  <Repeat className="w-3 h-3 text-[var(--ink)] shrink-0" />
-                  <span className="text-[var(--ink)]">Muraja&apos;ah:</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={surah.jumlahAyat}
-                    value={loopConfig.from}
-                    onChange={(e) =>
-                      setLoopConfig((p) => ({
-                        ...p,
-                        from: Math.max(1, Number(e.target.value) || 1),
-                      }))
-                    }
-                    className="w-9 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-strong)] py-0.5 text-center font-extrabold text-[var(--ink)] tabular-nums outline-none"
-                  />
-                  <span className="text-[var(--ink-muted)]">-</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={surah.jumlahAyat}
-                    value={loopConfig.to}
-                    onChange={(e) =>
-                      setLoopConfig((p) => ({
-                        ...p,
-                        to: Math.max(1, Number(e.target.value) || 1),
-                      }))
-                    }
-                    className="w-9 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-strong)] py-0.5 text-center font-extrabold text-[var(--ink)] tabular-nums outline-none"
-                  />
-                  <select
-                    value={loopConfig.maxRepeats}
-                    onChange={(e) =>
-                      setLoopConfig((p) => ({
-                        ...p,
-                        maxRepeats: Number(e.target.value),
-                      }))
-                    }
-                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-1 py-0.5 font-extrabold text-[var(--ink)] outline-none cursor-pointer"
-                  >
-                    <option value={3}>3x</option>
-                    <option value={5}>5x</option>
-                    <option value={10}>10x</option>
-                    <option value={0}>∞</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={toggleLoopMurajaah}
-                    className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold text-white cursor-pointer whitespace-nowrap ${
-                      loopConfig.active ? 'bg-rose-600' : 'bg-[#0d9488]'
-                    }`}
-                  >
-                    {loopConfig.active ? 'Stop' : 'Mulai'}
-                  </button>
+              {/* Row D: Tajwid Color Legend */}
+              {tajwidOn && (
+                <div className="flex items-center flex-wrap gap-x-3 gap-y-1 pt-1 text-[10.5px] font-bold text-[var(--ink-muted)]">
+                  {[
+                    { key: 'tj-ghunnah', label: 'Ghunnah', color: '#16a34a' },
+                    { key: 'tj-ikhfa', label: 'Ikhfa', color: '#ea580c' },
+                    { key: 'tj-iqlab', label: 'Iqlab', color: '#2563eb' },
+                    { key: 'tj-qalqalah', label: 'Qalqalah', color: '#dc2626' },
+                    { key: 'tj-mad', label: 'Mad', color: '#9333ea' },
+                    { key: 'tj-idgham', label: 'Idgham', color: '#94a3b8' },
+                  ].map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setActiveTajwidRule(item.key)}
+                      className="inline-flex items-center gap-1 cursor-pointer hover:text-[var(--ink)]"
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Always-Visible Inline Search Bar */}
-      {!isFullscreen && (
-        <div className="shrink-0 bg-[var(--surface)] border-b border-[var(--border-subtle)] px-2.5 sm:px-4 py-1.5 z-20">
-          <div className="max-w-[1280px] mx-auto flex items-center gap-2">
-            <div className="flex-1 flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--surface-strong)] px-3 py-1.5">
-              <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0" />
-              <input
-                type="text"
-                value={inlineQuery}
-                onChange={(e) => {
-                  setInlineQuery(e.target.value);
-                  setInlineMatchIdx(0);
-                }}
-                placeholder="Cari arti terjemahan / latin di dalam surat ini (misal: rahmat, ...)"
-                className="flex-1 min-w-0 bg-transparent text-[12px] font-medium text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)]"
-              />
-              {inlineQuery && (
-                <button
-                  type="button"
-                  onClick={() => setInlineQuery('')}
-                  className="text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
-                  aria-label="Hapus pencarian"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            {inlineQuery.trim().length >= 2 && (
-              <div className="flex items-center gap-1 shrink-0">
-                <span className="text-[11px] font-bold text-[var(--primary-ink)] tabular-nums whitespace-nowrap">
-                  {inlineMatches.length > 0
-                    ? `${inlineMatchIdx + 1}/${inlineMatches.length}`
-                    : '0'}
-                </span>
-                {inlineMatches.length > 0 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => stepInlineMatch(-1)}
-                      className="rounded-md bg-[var(--primary)] text-white p-1 cursor-pointer"
-                      aria-label="Hasil sebelumnya"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => stepInlineMatch(1)}
-                      className="rounded-md bg-[var(--primary)] text-white p-1 cursor-pointer"
-                      aria-label="Hasil berikutnya"
-                    >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+          )}
+        </header>
       )}
 
       {/* Main Open Mushaf Stage */}
@@ -1701,67 +1768,53 @@ export function MushafView({
         </div>
       </div>
 
-      {/* Bottom Stacked Audio Player + Pagination Bar (matches screenshot on mobile, inline on desktop) */}
-      <div className="shrink-0 bg-[var(--surface-strong)] backdrop-blur-xl border-t border-[var(--border-subtle)] px-2.5 sm:px-4 py-2 z-30">
-        <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
-          {/* Desktop Prev */}
-          <button
-            type="button"
-            disabled={!canPrevPage}
-            onClick={() => setPageIndex((p) => Math.max(0, p - stepSize))}
-            className="hidden lg:inline-flex items-center gap-1 rounded-full bg-gradient-to-br from-[#0ea5e9] to-[#0369a1] text-white px-4 py-2 text-[12px] font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <ChevronLeft className="w-4 h-4" />
-            Sebelumnya
-          </button>
+      {/* Slim Bottom Audio Player + Pagination Dock */}
+      <div className="shrink-0 bg-[var(--surface-strong)] border-t border-[var(--border-subtle)] px-3 sm:px-4 pt-1.5 pb-2 z-30 space-y-1.5">
+        <div className="max-w-[1280px] mx-auto flex flex-col gap-1.5">
+          {/* Thin Seek Bar Row */}
+          <div className="flex items-center gap-2">
+            <span className="text-[10.5px] font-bold text-[var(--ink-muted)] tabular-nums shrink-0">
+              {fmtTime(currentTime)}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={duration || 100}
+              step={0.1}
+              value={currentTime}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setCurrentTime(val);
+                if (audioRef.current) audioRef.current.currentTime = val;
+              }}
+              className="lentera-range flex-1 min-w-[48px] h-1 cursor-pointer"
+              aria-label="Posisi audio murottal"
+            />
+            <span className="text-[10.5px] font-bold text-[var(--ink-muted)] tabular-nums shrink-0">
+              {fmtTime(duration)}
+            </span>
+          </div>
 
-          {/* Liquid Glass Audio Card */}
-          <div className="flex-1 min-w-0 lg:max-w-[760px] rounded-2xl bg-[var(--primary-soft)] border border-[var(--border-strong)] p-2.5 lg:py-1.5 lg:px-3 flex flex-col lg:flex-row lg:items-center gap-2">
-            {/* Qari Dropdown (full width on mobile) */}
-            <select
-              value={qariId}
-              onChange={(e) => onChangeQari(e.target.value)}
-              aria-label="Pilih Qari"
-              className="w-full lg:w-auto lg:max-w-[142px] rounded-full bg-[var(--surface-strong)] border border-[var(--border-subtle)] text-[var(--primary-ink)] px-3 py-1.5 lg:py-1 text-[12px] lg:text-[11px] font-extrabold outline-none cursor-pointer shrink-0"
+          {/* Controls Row */}
+          <div className="flex items-center justify-between gap-2">
+            {/* Desktop Prev */}
+            <button
+              type="button"
+              disabled={!canPrevPage}
+              onClick={() => setPageIndex((p) => Math.max(0, p - stepSize))}
+              className="hidden lg:inline-flex items-center gap-1 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-3.5 py-2 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0 transition"
             >
-              {QARI_OPTIONS.map((q) => (
-                <option key={q.id} value={q.id}>
-                  {q.name}
-                </option>
-              ))}
-            </select>
+              <ChevronLeft className="w-4 h-4" />
+              Sebelumnya
+            </button>
 
-            {/* Seek Bar Row */}
-            <div className="flex items-center gap-2 lg:flex-1 lg:order-2 min-w-0">
-              <span className="text-[11px] font-bold text-[var(--ink-muted)] tabular-nums shrink-0">
-                {fmtTime(currentTime)}
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={duration || 100}
-                step={0.1}
-                value={currentTime}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setCurrentTime(val);
-                  if (audioRef.current) audioRef.current.currentTime = val;
-                }}
-                className="lentera-range flex-1 min-w-[48px] h-1.5 cursor-pointer"
-                aria-label="Posisi audio murottal"
-              />
-              <span className="text-[11px] font-bold text-[var(--ink-muted)] tabular-nums shrink-0">
-                {fmtTime(duration)}
-              </span>
-            </div>
-
-            {/* Transport + Extras Row */}
-            <div className="flex items-center justify-between gap-2 lg:contents">
-              <div className="flex items-center gap-1.5 shrink-0 lg:order-1">
+            {/* Center Audio Transport */}
+            <div className="flex-1 min-w-0 flex items-center justify-between lg:justify-center gap-2">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => stepAyatAudio(-1)}
-                  className="w-8 h-8 lg:w-7 lg:h-7 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-strong)] flex items-center justify-center text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer"
+                  className="w-8 h-8 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] flex items-center justify-center text-[var(--primary-ink)] hover:border-[var(--primary)] cursor-pointer"
                   title="Ayat sebelumnya"
                 >
                   <SkipBack className="w-3.5 h-3.5 fill-current" />
@@ -1769,7 +1822,7 @@ export function MushafView({
                 <button
                   type="button"
                   onClick={togglePlay}
-                  className="w-10 h-10 lg:w-8 lg:h-8 rounded-full bg-gradient-to-br from-[#0ea5e9] to-[#0369a1] text-white flex items-center justify-center shadow-md cursor-pointer active:scale-95 transition-transform"
+                  className="w-9 h-9 rounded-full bg-emeraldDeep hover:bg-emeraldDark text-goldLight flex items-center justify-center shadow-sm cursor-pointer active:scale-95 transition"
                   title={isPlaying ? 'Jeda murottal' : 'Putar murottal'}
                 >
                   {isPlaying ? (
@@ -1781,21 +1834,34 @@ export function MushafView({
                 <button
                   type="button"
                   onClick={() => stepAyatAudio(1)}
-                  className="w-8 h-8 lg:w-7 lg:h-7 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-strong)] flex items-center justify-center text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer"
+                  className="w-8 h-8 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] flex items-center justify-center text-[var(--primary-ink)] hover:border-[var(--primary)] cursor-pointer"
                   title="Ayat berikutnya"
                 >
                   <SkipForward className="w-3.5 h-3.5 fill-current" />
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0 lg:order-3">
+              <select
+                value={qariId}
+                onChange={(e) => onChangeQari(e.target.value)}
+                aria-label="Pilih Qari"
+                className="flex-1 lg:flex-initial min-w-0 max-w-[165px] rounded-xl bg-[var(--surface)] border border-[var(--border-subtle)] text-[var(--primary-ink)] px-2.5 py-1.5 text-[11px] font-bold outline-none cursor-pointer truncate"
+              >
+                {QARI_OPTIONS.map((q) => (
+                  <option key={q.id} value={q.id}>
+                    {q.name}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={onToggleAutoNext}
-                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 lg:py-1 text-[11px] font-extrabold border cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`hidden sm:inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold border cursor-pointer whitespace-nowrap transition ${
                     autoNextSurah
-                      ? 'bg-gradient-to-br from-[#0ea5e9] to-[#0369a1] border-transparent text-white shadow-sm'
-                      : 'bg-[var(--surface-strong)] border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                      ? 'bg-[#0d7c49] border-[#0d7c49] text-white'
+                      : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink-muted)]'
                   }`}
                   title="Putar surat berikutnya otomatis"
                 >
@@ -1805,7 +1871,7 @@ export function MushafView({
                 <button
                   type="button"
                   onClick={onCycleSpeed}
-                  className="rounded-full px-2.5 py-1.5 lg:py-1 text-[11px] font-extrabold border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--primary-ink)] cursor-pointer tabular-nums"
+                  className="rounded-xl px-2 py-1.5 text-[11px] font-bold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--primary-ink)] cursor-pointer tabular-nums"
                   title={`Kecepatan (${SPEED_RATES.join('x / ')}x)`}
                 >
                   {speedRate}x
@@ -1813,7 +1879,7 @@ export function MushafView({
                 <button
                   type="button"
                   onClick={() => setIsMuted((m) => !m)}
-                  className="w-8 h-8 lg:w-7 lg:h-7 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-strong)] flex items-center justify-center text-[var(--ink)] cursor-pointer"
+                  className="w-8 h-8 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] flex items-center justify-center text-[var(--primary-ink)] cursor-pointer"
                   title={isMuted ? 'Nyalakan suara' : 'Bisukan'}
                 >
                   {isMuted ? (
@@ -1824,43 +1890,43 @@ export function MushafView({
                 </button>
               </div>
             </div>
-          </div>
 
-          {/* Mobile Prev / Hal X/Y / Next Row */}
-          <div className="flex lg:hidden items-center justify-between gap-2">
-            <button
-              type="button"
-              disabled={!canPrevPage}
-              onClick={() => setPageIndex((p) => Math.max(0, p - stepSize))}
-              className="flex-1 inline-flex items-center justify-center gap-1 rounded-full bg-gradient-to-br from-[#0ea5e9] to-[#0369a1] text-white py-2 text-[12px] font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              Sebelumnya
-            </button>
-            <span className="shrink-0 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 text-[11.5px] font-extrabold text-[var(--ink)] tabular-nums">
-              Hal {clampedPageIndex + 1} / {Math.max(1, totalPages)}
-            </span>
+            {/* Desktop Next */}
             <button
               type="button"
               disabled={!canNextPage}
               onClick={() => setPageIndex((p) => p + stepSize)}
-              className="flex-1 inline-flex items-center justify-center gap-1 rounded-full bg-gradient-to-br from-[#0ea5e9] to-[#0369a1] text-white py-2 text-[12px] font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+              className="hidden lg:inline-flex items-center gap-1 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-3.5 py-2 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0 transition"
             >
               Berikutnya
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Desktop Next */}
-          <button
-            type="button"
-            disabled={!canNextPage}
-            onClick={() => setPageIndex((p) => p + stepSize)}
-            className="hidden lg:inline-flex items-center gap-1 rounded-full bg-gradient-to-br from-[#0ea5e9] to-[#0369a1] text-white px-4 py-2 text-[12px] font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0"
-          >
-            Berikutnya
-            <ChevronRight className="w-4 h-4" />
-          </button>
+          {/* Slim Mobile Prev / Hal / Next Row */}
+          <div className="flex lg:hidden items-center justify-between gap-2 pt-0.5">
+            <button
+              type="button"
+              disabled={!canPrevPage}
+              onClick={() => setPageIndex((p) => Math.max(0, p - stepSize))}
+              className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-emeraldDeep text-white py-1.5 text-[11.5px] font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              Sebelumnya
+            </button>
+            <span className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-bold text-[var(--primary-ink)] tabular-nums">
+              Hal {clampedPageIndex + 1}/{Math.max(1, totalPages)}
+            </span>
+            <button
+              type="button"
+              disabled={!canNextPage}
+              onClick={() => setPageIndex((p) => p + stepSize)}
+              className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-emeraldDeep text-white py-1.5 text-[11.5px] font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+            >
+              Berikutnya
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
     </div>

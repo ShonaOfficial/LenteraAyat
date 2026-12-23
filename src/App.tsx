@@ -6,13 +6,13 @@ import { HadithQuizView } from './components/HadithQuizView';
 import { IqraView } from './components/IqraView';
 import { JadwalView } from './components/JadwalView';
 import { BookmarksModal } from './components/modals/BookmarksModal';
-import { QuizModal } from './components/modals/QuizModal';
-import { RuqyahModal } from './components/modals/RuqyahModal';
 import { SearchModal } from './components/modals/SearchModal';
 import { SurahModal } from './components/modals/SurahModal';
 import { TafsirModal } from './components/modals/TafsirModal';
 import { MushafView } from './components/MushafView';
 import { QiblaView } from './components/QiblaView';
+import { QuranQuizView } from './components/QuranQuizView';
+import { RuqyahView } from './components/RuqyahView';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { SplashCover } from './components/SplashCover';
@@ -202,9 +202,7 @@ export default function App() {
   const [surahModalOpen, setSurahModalOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [bookmarksModalOpen, setBookmarksModalOpen] = useState(false);
-  const [quizModalOpen, setQuizModalOpen] = useState(false);
   const [quizInitialMode, setQuizInitialMode] = useState<QuizMode>('mix');
-  const [ruqyahModalOpen, setRuqyahModalOpen] = useState(false);
   const [infoModal, setInfoModal] = useState<{
     open: boolean;
     mode: InfoModalMode;
@@ -1183,7 +1181,16 @@ export default function App() {
 
   const handleOpenSusunKalam = useCallback(() => {
     setQuizInitialMode('puzzle');
-    setQuizModalOpen(true);
+    setActiveTab('kuis');
+  }, []);
+
+  const handleOpenQuiz = useCallback(() => {
+    setQuizInitialMode('mix');
+    setActiveTab('kuis');
+  }, []);
+
+  const handleOpenRuqyah = useCallback(() => {
+    setActiveTab('ruqyah');
   }, []);
 
   const handleOpenSupport = useCallback(() => {
@@ -1213,10 +1220,13 @@ export default function App() {
       {!isFullscreen && !showCover && (
         <Sidebar
           activeTab={activeTab}
+          quizInitialMode={quizInitialMode}
           mobileOpen={mobileSidebarOpen}
           onToggleMobile={() => setMobileSidebarOpen((v) => !v)}
           onSelectTab={setActiveTab}
           onOpenSusunKalam={handleOpenSusunKalam}
+          onOpenQuiz={handleOpenQuiz}
+          onOpenRuqyah={handleOpenRuqyah}
           onOpenSupport={handleOpenSupport}
           onOpenChangelog={handleOpenChangelog}
           onInstallApp={handleInstallApp}
@@ -1237,6 +1247,8 @@ export default function App() {
             khatam={khatam}
             onSelectTab={setActiveTab}
             onOpenSusunKalam={handleOpenSusunKalam}
+            onOpenQuiz={handleOpenQuiz}
+            onOpenRuqyah={handleOpenRuqyah}
             onOpenSupport={handleOpenSupport}
             onOpenComingSoon={handleOpenComingSoon}
             onOpenAccount={() => setActiveTab('settings')}
@@ -1244,6 +1256,25 @@ export default function App() {
         )}
 
         {activeTab === 'iqra' && <IqraView onBack={() => setActiveTab('home')} />}
+
+        {activeTab === 'ruqyah' && (
+          <RuqyahView
+            qari={prefs.ruqyahQari}
+            onChangeQari={(ruqyahQari) => setPrefs((p) => ({ ...p, ruqyahQari }))}
+            onBack={() => setActiveTab('home')}
+            onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
+          />
+        )}
+
+        {activeTab === 'kuis' && (
+          <QuranQuizView
+            currentSurah={currentSurah}
+            initialMode={quizInitialMode}
+            onBack={() => setActiveTab('home')}
+            onJumpToAyat={(sNo, aNo) => loadSurah(sNo, aNo, false)}
+            onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
+          />
+        )}
 
         {activeTab === 'hadits' && <HadithQuizView onBack={() => setActiveTab('home')} />}
 
@@ -1345,11 +1376,6 @@ export default function App() {
             onOpenSearchModal={() => setSearchModalOpen(true)}
             onOpenBookmarksModal={() => setBookmarksModalOpen(true)}
             onOpenTafsir={handleOpenTafsir}
-            onOpenQuiz={() => {
-              setQuizInitialMode('mix');
-              setQuizModalOpen(true);
-            }}
-            onOpenRuqyah={() => setRuqyahModalOpen(true)}
             onMurottalTick={handleMurottalTick}
             onToast={showToast}
             pauseSignal={pauseMurottalSignal}
@@ -1473,23 +1499,6 @@ export default function App() {
         tafsirText={tafsirModal.text}
         loading={tafsirModal.loading}
         onClose={() => setTafsirModal((p) => ({ ...p, open: false }))}
-      />
-
-      <QuizModal
-        open={quizModalOpen}
-        currentSurah={currentSurah}
-        initialMode={quizInitialMode}
-        onClose={() => setQuizModalOpen(false)}
-        onJumpToAyat={(sNo, aNo) => loadSurah(sNo, aNo, false)}
-        onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
-      />
-
-      <RuqyahModal
-        open={ruqyahModalOpen}
-        qari={prefs.ruqyahQari}
-        onChangeQari={(ruqyahQari) => setPrefs((p) => ({ ...p, ruqyahQari }))}
-        onClose={() => setRuqyahModalOpen(false)}
-        onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
       />
 
       <SupportModal

@@ -9,6 +9,7 @@ import {
   Compass,
   FileQuestion,
   Heart,
+  HelpCircle,
   Info,
   Landmark,
   LayoutGrid,
@@ -17,6 +18,7 @@ import {
   MapPin,
   Moon,
   ScrollText,
+  ShieldCheck,
   User,
 } from 'lucide-react';
 import {
@@ -70,6 +72,8 @@ interface DashboardHomeViewProps {
   khatam: KhatamState;
   onSelectTab: (tab: TabId) => void;
   onOpenSusunKalam: () => void;
+  onOpenQuiz: () => void;
+  onOpenRuqyah: () => void;
   onOpenSupport: () => void;
   onOpenComingSoon: (title: string) => void;
   onOpenAccount: () => void;
@@ -82,6 +86,8 @@ export function DashboardHomeView({
   khatam,
   onSelectTab,
   onOpenSusunKalam,
+  onOpenQuiz,
+  onOpenRuqyah,
   onOpenSupport,
   onOpenComingSoon,
   onOpenAccount,
@@ -225,6 +231,18 @@ export function DashboardHomeView({
       subtitle: 'Pagi, petang & tasbih',
       icon: <CircleDot className="w-8 h-8" strokeWidth={1.6} />,
       onClick: () => onSelectTab('tasbih'),
+    },
+    {
+      title: 'Kuis Ayat',
+      subtitle: 'Tebak ayat & arti',
+      icon: <HelpCircle className="w-8 h-8" strokeWidth={1.6} />,
+      onClick: onOpenQuiz,
+    },
+    {
+      title: 'Ruqyah',
+      subtitle: 'Audio & ayat syifa\'',
+      icon: <ShieldCheck className="w-8 h-8" strokeWidth={1.6} />,
+      onClick: onOpenRuqyah,
     },
     {
       title: 'Kuis Hadits',
