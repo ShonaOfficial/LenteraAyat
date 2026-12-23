@@ -6,6 +6,7 @@ import type {
   AppConfig,
   AppDoaItem,
   AppMemorialConfig,
+  AppMenuItemConfig,
   AppSupportConfig,
   BookmarkItem,
   CloudUser,
@@ -262,6 +263,7 @@ export async function fetchAppConfig(): Promise<AppConfig | null> {
       doaList: Array.isArray(data.doaList) ? data.doaList : [],
       support: data.support as AppSupportConfig,
       memorial: data.memorial as AppMemorialConfig,
+      menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
     };
   } catch {
     return null;
@@ -296,6 +298,7 @@ export async function fetchAdminOverview(token: string): Promise<AdminOverviewDa
     doaList: Array.isArray(data.doaList) ? data.doaList : [],
     support: data.support,
     memorial: data.memorial,
+    menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
   };
 }
 
@@ -307,6 +310,7 @@ export async function saveAdminSettings(
     doaList?: AppDoaItem[];
     support?: AppSupportConfig;
     memorial?: AppMemorialConfig;
+    menuOrder?: AppMenuItemConfig[];
   }
 ): Promise<AppConfig> {
   if (!token) throw new Error('TOKEN_EXPIRED');
@@ -336,5 +340,6 @@ export async function saveAdminSettings(
     doaList: Array.isArray(data.doaList) ? data.doaList : [],
     support: data.support,
     memorial: data.memorial,
+    menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
   };
 }

@@ -62,6 +62,30 @@ export const DEFAULT_SUPPORT_CONFIG = {
   qrisImageUrl: '',
 };
 
+export const DEFAULT_MENU_ITEMS = [
+  { id: 'susun_ayat', label: 'Susun Ayat', subtitle: 'Game hafalan ayat' },
+  { id: 'quran', label: "Al-Qur'an", subtitle: 'Mushaf & Tajwid' },
+  { id: 'iqra', label: 'Iqra & Tajwid', subtitle: 'Hijaiyah & Kuis' },
+  { id: 'doa', label: 'Doa-Doa', subtitle: 'Kumpulan doa harian' },
+  { id: 'dzikir', label: 'Dzikir & Wirid', subtitle: 'Pagi, petang & tasbih' },
+  { id: 'kuis_ayat', label: 'Kuis Ayat', subtitle: 'Tebak ayat & arti' },
+  { id: 'ruqyah', label: 'Ruqyah', subtitle: "Audio & ayat syifa'" },
+  { id: 'kuis_hadits', label: 'Kuis Hadits', subtitle: 'Uji wawasan' },
+  { id: 'ramadhan', label: 'Ramadhan', subtitle: 'Imsakiyah & Khatam' },
+  { id: 'kiblat', label: 'Arah Kiblat', subtitle: "Kompas & derajat Ka'bah" },
+  { id: 'umroh', label: 'Panduan Umroh', subtitle: 'Manasik & Thawaf' },
+  { id: 'sholat', label: 'Panduan Sholat', subtitle: 'Panduan lengkap' },
+  { id: 'jenazah', label: 'Panduan Jenazah', subtitle: 'Mandikan s/d Kuburkan' },
+  { id: 'support', label: 'Support', subtitle: 'Dukung aplikasi' },
+  { id: 'kisah_nabi', label: 'Kisah Nabi', subtitle: 'Coming Soon' },
+  { id: 'kisah_sahabat', label: 'Kisah Sahabat', subtitle: 'Coming Soon' },
+] as const;
+
+export const DEFAULT_MENU_ORDER = DEFAULT_MENU_ITEMS.map((item) => ({
+  id: item.id as string,
+  enabled: true,
+}));
+
 export const QARI_OPTIONS = [
   { id: '7', name: 'Misyari Al-Afasy' },
   { id: '3', name: 'As-Sudais' },

@@ -7,6 +7,7 @@ import { HadithQuizView } from './components/HadithQuizView';
 import { IqraView } from './components/IqraView';
 import { JadwalView } from './components/JadwalView';
 import { BookmarksModal } from './components/modals/BookmarksModal';
+import { LoginModal } from './components/modals/LoginModal';
 import { SearchModal } from './components/modals/SearchModal';
 import { SurahModal } from './components/modals/SurahModal';
 import { TafsirModal } from './components/modals/TafsirModal';
@@ -21,6 +22,7 @@ import { SupportModal, type InfoModalMode } from './components/SupportModal';
 import { TasbihView } from './components/TasbihView';
 import {
   AL_FATIHAH_FALLBACK,
+  DEFAULT_MENU_ORDER,
   DEFAULT_SUPPORT_CONFIG,
   EQURAN_API,
   MEMORIAL_INFO,
@@ -225,10 +227,12 @@ export default function App() {
       prayer: MEMORIAL_INFO.prayer,
       fatihah: MEMORIAL_INFO.fatihah,
     },
+    menuOrder: DEFAULT_MENU_ORDER.map((item) => ({ ...item })),
   });
   const isAdmin = Boolean(cloudAuth.user?.isAdmin);
 
   // Modals
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [surahModalOpen, setSurahModalOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [bookmarksModalOpen, setBookmarksModalOpen] = useState(false);
@@ -280,9 +284,15 @@ export default function App() {
   // Apply theme & font level classes on <html>
   useEffect(() => {
     const html = document.documentElement;
-    html.classList.remove('theme-sepia', 'dark');
-    if (prefs.themeMode === 'theme-sepia') html.classList.add('theme-sepia');
-    if (prefs.themeMode === 'theme-night') html.classList.add('dark');
+    html.classList.remove('theme-sepia', 'theme-night', 'dark');
+    if (prefs.themeMode === 'theme-sepia') {
+      html.classList.add('theme-sepia');
+    } else if (prefs.themeMode === 'theme-night') {
+      html.classList.add('theme-night', 'dark');
+    } else {
+      // Default Glass Neu Dark Emerald theme
+      html.classList.add('dark');
+    }
 
     html.classList.remove('font-sm', 'font-md', 'font-lg');
     html.classList.add(prefs.fontLevel);
@@ -1268,7 +1278,38 @@ export default function App() {
   }, []);
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col lg:flex-row overflow-hidden relative bg-[var(--bg-canvas)]">
+    <div
+      className={`h-[100dvh] w-full flex flex-col lg:flex-row overflow-hidden relative ${
+        !isFullscreen && !showCover ? 'lg:p-4 lg:gap-4' : ''
+      }`}
+    >
+      {/* Glass Neu Ambient Background Layers */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0"
+        style={{ background: 'var(--bg-grad)' }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 bg-islamic-pattern opacity-80"
+      />
+      {prefs.themeMode !== 'theme-sepia' && (
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed -top-28 -left-24 z-0 h-96 w-96 rounded-full bg-teal-400/18 blur-[110px]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed top-16 right-10 z-0 h-[28rem] w-[28rem] rounded-full bg-emerald-400/14 blur-[125px]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed -bottom-32 left-1/3 z-0 h-96 w-96 rounded-full bg-amber-400/10 blur-[130px]"
+          />
+        </>
+      )}
+
       {/* Splash Cover */}
       <SplashCover
         visible={showCover}
@@ -1297,12 +1338,13 @@ export default function App() {
           isAdmin={isAdmin}
           appVersion={appConfig.changelog.version}
           onOpenAccount={() => setActiveTab('settings')}
+          onOpenLogin={() => setLoginModalOpen(true)}
         />
       )}
 
       {/* Main Active View */}
       {!showCover && (
-      <main className="flex-1 min-w-0 min-h-0 overflow-hidden relative">
+      <main className="flex-1 min-w-0 min-h-0 overflow-hidden relative z-10">
         {activeTab === 'home' && (
           <DashboardHomeView
             selectedCityId={selectedCityId}
@@ -1311,6 +1353,7 @@ export default function App() {
             lastRead={lastRead}
             khatam={khatam}
             announcement={appConfig.announcement}
+            menuOrder={appConfig.menuOrder}
             onSelectTab={setActiveTab}
             onOpenSusunAyat={handleOpenSusunAyat}
             onOpenQuiz={handleOpenQuiz}
@@ -1318,6 +1361,7 @@ export default function App() {
             onOpenSupport={handleOpenSupport}
             onOpenComingSoon={handleOpenComingSoon}
             onOpenAccount={() => setActiveTab('settings')}
+            onOpenLogin={() => setLoginModalOpen(true)}
           />
         )}
 
@@ -1327,7 +1371,9 @@ export default function App() {
             isAdmin={isAdmin}
             onConfigUpdated={setAppConfig}
             onBack={() => setActiveTab('quran')}
-            onOpenAccount={() => setActiveTab('settings')}
+            onOpenAccount={() =>
+              cloudAuth.user ? setActiveTab('settings') : setLoginModalOpen(true)
+            }
             onToast={showToast}
           />
         )}
@@ -1601,6 +1647,16 @@ export default function App() {
           setShowCover(true);
         }}
         onToast={showToast}
+      />
+
+      <LoginModal
+        open={loginModalOpen}
+        themeMode={prefs.themeMode}
+        cloudAuth={cloudAuth}
+        syncing={syncing}
+        syncStatus={syncStatus}
+        onGoogleCredential={handleGoogleCredential}
+        onClose={() => setLoginModalOpen(false)}
       />
 
       {/* Toast Notification */}
