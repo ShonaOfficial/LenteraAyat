@@ -24,9 +24,9 @@ import {
   Sunset,
   Trash2,
   Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
+import { VolumeControl } from './VolumeControl';
 import {
   QARI_OPTIONS,
   SPEED_RATES,
@@ -83,6 +83,8 @@ interface MushafViewProps {
   qariId: string;
   onChangeQari: (qariId: string) => void;
   speedRate: number;
+  volume: number;
+  onChangeVolume: (volume: number) => void;
   onCycleSpeed: () => void;
   // Reading state
   bookmarks: BookmarkItem[];
@@ -142,6 +144,8 @@ export function MushafView({
   qariId,
   onChangeQari,
   speedRate,
+  volume,
+  onChangeVolume,
   onCycleSpeed,
   bookmarks,
   lastRead,
@@ -179,7 +183,7 @@ export function MushafView({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [isMuted, setIsMuted] = useState(false);
+  const clampedVolume = Math.max(0, Math.min(1, volume));
   const [activeAyatNo, setActiveAyatNo] = useState<number | null>(null);
   const [singlePlayAyat, setSinglePlayAyat] = useState<{
     active: boolean;
@@ -629,6 +633,7 @@ export function MushafView({
         Object.values(ayat.audio || {})[0];
       if (fallbackUrl) {
         const temp = new Audio(fallbackUrl);
+        temp.volume = clampedVolume;
         temp.play().catch(() => {});
         setActiveAyatNo(ayat.nomorAyat);
         onToast(`Memutar Ayat ${ayat.nomorAyat}`);
@@ -759,6 +764,7 @@ export function MushafView({
     if (!url) return;
     if (audioRef.current && !audioRef.current.paused) audioRef.current.pause();
     if (!myAudioRef.current) myAudioRef.current = new Audio();
+    myAudioRef.current.volume = clampedVolume;
     myAudioRef.current.src = url;
     myAudioRef.current.play().catch(() => {});
   };
@@ -1181,8 +1187,9 @@ export function MushafView({
       <audio
         ref={audioRef}
         preload="metadata"
-        muted={isMuted}
+        muted={clampedVolume === 0}
         onPlay={() => {
+          if (audioRef.current) audioRef.current.volume = clampedVolume;
           setIsPlaying(true);
           lastStatTickRef.current = Date.now();
           stopRaf();
@@ -1876,18 +1883,15 @@ export function MushafView({
                 >
                   {speedRate}x
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setIsMuted((m) => !m)}
-                  className="w-8 h-8 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] flex items-center justify-center text-[var(--primary-ink)] cursor-pointer"
-                  title={isMuted ? 'Nyalakan suara' : 'Bisukan'}
-                >
-                  {isMuted ? (
-                    <VolumeX className="w-3.5 h-3.5" />
-                  ) : (
-                    <Volume2 className="w-3.5 h-3.5" />
-                  )}
-                </button>
+                <VolumeControl
+                  volume={clampedVolume}
+                  onChangeVolume={(next) => {
+                    onChangeVolume(next);
+                    if (audioRef.current) audioRef.current.volume = next;
+                    if (myAudioRef.current) myAudioRef.current.volume = next;
+                  }}
+                  compactOnMobile
+                />
               </div>
             </div>
 

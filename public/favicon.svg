@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#195947"/>
+      <stop offset="100%" stop-color="#0b3228"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="42%" r="36%">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#d99e32" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#d99e32" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="20" y1="8" x2="44" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8dfa0"/>
+      <stop offset="55%" stop-color="#e2a93f"/>
+      <stop offset="100%" stop-color="#b87e1b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Badge background -->
+  <rect width="64" height="64" rx="16" fill="url(#bg)"/>
+  <rect x="2.25" y="2.25" width="59.5" height="59.5" rx="13.75" stroke="#d99e32" stroke-opacity="0.45" stroke-width="1.5"/>
+
+  <!-- Warm lantern glow -->
+  <circle cx="32" cy="27" r="21" fill="url(#glow)"/>
+
+  <!-- Lantern hanging ring & dome -->
+  <circle cx="32" cy="10.2" r="2" stroke="url(#gold)" stroke-width="1.6"/>
+  <path d="M27.5 16.5C27.5 13.7 29.5 12 32 12C34.5 12 36.5 13.7 36.5 16.5" fill="url(#gold)"/>
+  <rect x="24" y="16.2" width="16" height="2.4" rx="1.2" fill="url(#gold)"/>
+
+  <!-- Lantern body -->
+  <path d="M24.8 18.6H39.2L41.4 30.8C41.6 32.1 40.6 33.4 39.2 33.4H24.8C23.4 33.4 22.4 32.1 22.6 30.8L24.8 18.6Z" fill="#0f3d31" stroke="url(#gold)" stroke-width="1.8" stroke-linejoin="round"/>
+  <!-- Inner glowing glass & flame -->
+  <path d="M27.2 20.6H36.8L38.2 30.6C38.3 31.1 37.9 31.5 37.4 31.5H26.6C26.1 31.5 25.7 31.1 25.8 30.6L27.2 20.6Z" fill="#fde68a" fill-opacity="0.28"/>
+  <path d="M32 21.6C33.7 23.6 34.4 25.3 34.4 26.8C34.4 28.4 33.3 29.6 32 29.6C30.7 29.6 29.6 28.4 29.6 26.8C29.6 25.3 30.3 23.6 32 21.6Z" fill="#fef08a"/>
+  <path d="M32 24.4C32.9 25.4 33.2 26.2 33.2 27C33.2 27.8 32.7 28.4 32 28.4C31.3 28.4 30.8 27.8 30.8 27C30.8 26.2 31.1 25.4 32 24.4Z" fill="#f59e0b"/>
+  <!-- Lantern mullion & base -->
+  <rect x="25.5" y="33.4" width="13" height="2.4" rx="1.2" fill="url(#gold)"/>
+
+  <!-- Open Mushaf / Ayat book cradling the lantern -->
+  <path d="M32 43.2C27.2 39.2 19.6 38.6 13.5 40.2V51.4C19.6 49.8 27.2 50.4 32 54.4Z" fill="#fdfbf6" stroke="url(#gold)" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M32 43.2C36.8 39.2 44.4 38.6 50.5 40.2V51.4C44.4 49.8 36.8 50.4 32 54.4Z" fill="#f7f1e1" stroke="url(#gold)" stroke-width="1.5" stroke-linejoin="round"/>
+
+  <!-- Subtle verse lines on both open pages -->
+  <path d="M17.5 43.4C21.2 42.6 25.2 43 28.4 44.8" stroke="#c8942a" stroke-width="1.1" stroke-linecap="round"/>
+  <path d="M17.5 46.8C21.2 46 25.2 46.4 28.4 48.2" stroke="#c8942a" stroke-width="1.1" stroke-linecap="round" stroke-opacity="0.72"/>
+  <path d="M46.5 43.4C42.8 42.6 38.8 43 35.6 44.8" stroke="#c8942a" stroke-width="1.1" stroke-linecap="round"/>
+  <path d="M46.5 46.8C42.8 46 38.8 46.4 35.6 48.2" stroke="#c8942a" stroke-width="1.1" stroke-linecap="round" stroke-opacity="0.72"/>
+
+  <!-- Center spine accent -->
+  <path d="M32 42.8V54.8" stroke="url(#gold)" stroke-width="1.6" stroke-linecap="round"/>
+</svg>

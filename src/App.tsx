@@ -74,6 +74,7 @@ const DEFAULT_PREFS: UserPrefs = {
   qariId: '7',
   speedRate: 1,
   ruqyahQari: '05',
+  volume: 1,
 };
 
 const DEFAULT_TASBIH: TasbihState = {
@@ -627,6 +628,7 @@ export default function App() {
             qariId: snap.prefs.qariId,
             speedRate: snap.prefs.speedRate,
             ruqyahQari: snap.prefs.ruqyahQari,
+            volume: snap.prefs.volume ?? 1,
             murotalSeconds: snap.murottalStats.totalSec,
             khatam: snap.khatam,
           },
@@ -868,6 +870,12 @@ export default function App() {
                 typeof remotePrefs.ruqyahQari === 'string' && remotePrefs.ruqyahQari
                   ? remotePrefs.ruqyahQari
                   : prev.ruqyahQari,
+              volume:
+                typeof remotePrefs.volume === 'number' &&
+                remotePrefs.volume >= 0 &&
+                remotePrefs.volume <= 1
+                  ? remotePrefs.volume
+                  : prev.volume ?? 1,
             }));
           }
 
@@ -1179,7 +1187,7 @@ export default function App() {
     showToast('Buka menu browser lalu pilih "Tambahkan ke layar utama"');
   }, [showToast]);
 
-  const handleOpenSusunKalam = useCallback(() => {
+  const handleOpenSusunAyat = useCallback(() => {
     setQuizInitialMode('puzzle');
     setActiveTab('kuis');
   }, []);
@@ -1224,7 +1232,7 @@ export default function App() {
           mobileOpen={mobileSidebarOpen}
           onToggleMobile={() => setMobileSidebarOpen((v) => !v)}
           onSelectTab={setActiveTab}
-          onOpenSusunKalam={handleOpenSusunKalam}
+          onOpenSusunAyat={handleOpenSusunAyat}
           onOpenQuiz={handleOpenQuiz}
           onOpenRuqyah={handleOpenRuqyah}
           onOpenSupport={handleOpenSupport}
@@ -1246,7 +1254,7 @@ export default function App() {
             lastRead={lastRead}
             khatam={khatam}
             onSelectTab={setActiveTab}
-            onOpenSusunKalam={handleOpenSusunKalam}
+            onOpenSusunAyat={handleOpenSusunAyat}
             onOpenQuiz={handleOpenQuiz}
             onOpenRuqyah={handleOpenRuqyah}
             onOpenSupport={handleOpenSupport}
@@ -1261,6 +1269,8 @@ export default function App() {
           <RuqyahView
             qari={prefs.ruqyahQari}
             onChangeQari={(ruqyahQari) => setPrefs((p) => ({ ...p, ruqyahQari }))}
+            volume={prefs.volume ?? 1}
+            onChangeVolume={(volume) => setPrefs((p) => ({ ...p, volume }))}
             onBack={() => setActiveTab('home')}
             onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
           />
@@ -1270,6 +1280,8 @@ export default function App() {
           <QuranQuizView
             currentSurah={currentSurah}
             initialMode={quizInitialMode}
+            volume={prefs.volume ?? 1}
+            onChangeVolume={(volume) => setPrefs((p) => ({ ...p, volume }))}
             onBack={() => setActiveTab('home')}
             onJumpToAyat={(sNo, aNo) => loadSurah(sNo, aNo, false)}
             onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
@@ -1359,6 +1371,8 @@ export default function App() {
             qariId={prefs.qariId}
             onChangeQari={(qariId) => setPrefs((p) => ({ ...p, qariId }))}
             speedRate={prefs.speedRate}
+            volume={prefs.volume ?? 1}
+            onChangeVolume={(volume) => setPrefs((p) => ({ ...p, volume }))}
             onCycleSpeed={() =>
               setPrefs((p) => {
                 const idx = SPEED_RATES.indexOf(p.speedRate as (typeof SPEED_RATES)[number]);

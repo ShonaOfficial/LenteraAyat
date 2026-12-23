@@ -28,6 +28,7 @@ import {
 } from '../data/learningContent';
 import type { CloudAuth, KhatamState, LastRead, TabId } from '../types';
 import { fetchWithTimeout } from '../utils/helpers';
+import { BrandLogo } from './BrandLogo';
 
 interface PrayerTimings {
   Fajr: string;
@@ -71,7 +72,7 @@ interface DashboardHomeViewProps {
   lastRead: LastRead | null;
   khatam: KhatamState;
   onSelectTab: (tab: TabId) => void;
-  onOpenSusunKalam: () => void;
+  onOpenSusunAyat: () => void;
   onOpenQuiz: () => void;
   onOpenRuqyah: () => void;
   onOpenSupport: () => void;
@@ -85,7 +86,7 @@ export function DashboardHomeView({
   cloudAuth,
   khatam,
   onSelectTab,
-  onOpenSusunKalam,
+  onOpenSusunAyat,
   onOpenQuiz,
   onOpenRuqyah,
   onOpenSupport,
@@ -203,10 +204,10 @@ export function DashboardHomeView({
     onClick: () => void;
   }> = [
     {
-      title: 'Susun Kalam',
+      title: 'Susun Ayat',
       subtitle: `${surahReadCount}/114 surah`,
       icon: <LayoutGrid className="w-8 h-8" strokeWidth={1.6} />,
-      onClick: onOpenSusunKalam,
+      onClick: onOpenSusunAyat,
     },
     {
       title: "Al-Qur'an",
@@ -539,9 +540,7 @@ export function DashboardHomeView({
           style={{ boxShadow: 'var(--shadow-card)' }}
         >
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-emeraldDeep text-goldLight font-amiri font-bold text-2xl flex items-center justify-center shrink-0 shadow-sm">
-              رك
-            </div>
+            <BrandLogo className="w-12 h-12 rounded-2xl shadow-sm" />
             <div>
               <h3 className="font-extrabold text-sm sm:text-base text-[var(--primary-ink)]">
                 Gratis Tanpa Iklan &amp; Langganan

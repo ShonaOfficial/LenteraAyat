@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { MEMORIAL_INFO } from '../data/constants';
 import { getMemorialStats } from '../utils/helpers';
+import { BrandLogo } from './BrandLogo';
 
 import type { ThemeMode } from '../types';
 
@@ -164,12 +165,7 @@ export function SplashCover({
                 strokeWidth="1.1"
               />
             </svg>
-            <span
-              className="relative z-10 font-arabic text-[26px] sm:text-[30px] leading-none text-[#f3d082]"
-              style={{ textShadow: '0 2px 10px rgba(0,0,0,0.55)' }}
-            >
-              اقْرَأْ
-            </span>
+            <BrandLogo variant="mark" className="relative z-10 w-9 h-9 sm:w-10 sm:h-10 drop-shadow-md" />
           </div>
 
           <p

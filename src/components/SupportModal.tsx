@@ -54,7 +54,7 @@ export function SupportModal({
               {mode === 'support'
                 ? 'Dukung LenteraAyat'
                 : mode === 'changelog'
-                  ? 'Apa yang Baru · Versi 1.7.5'
+                  ? 'Apa yang Baru · Versi 1.0.0'
                   : comingSoonTitle || 'Segera Hadir'}
             </h2>
           </div>
@@ -109,26 +109,14 @@ export function SupportModal({
           )}
 
           {mode === 'changelog' && (
-            <ul className="space-y-3 text-xs sm:text-[13px] text-[var(--arti-ink)]">
-              <li className="rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] p-3.5">
-                <strong className="text-[var(--primary-ink)] block mb-0.5">
-                  Tampilan Baru Dashboard Belajar
-                </strong>
-                Sidebar navigasi modern bernuansa krem hangat, zamrud tua, dan aksen emas dengan jadwal sholat langsung.
-              </li>
-              <li className="rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] p-3.5">
-                <strong className="text-[var(--primary-ink)] block mb-0.5">
-                  Iqra &amp; Tajwid, Arah Kiblat, Panduan Ibadah
-                </strong>
-                Tambahan latihan Hijaiyah, Iqra Jilid 1–6, Kuis Hadits, Ramadhan, Kompas Kiblat, serta Panduan Umroh, Sholat &amp; Jenazah.
-              </li>
-              <li className="rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] p-3.5">
-                <strong className="text-[var(--primary-ink)] block mb-0.5">
-                  Sinkronisasi Cloudflare D1
-                </strong>
-                Login Google otomatis menyinkronkan penanda, khatam, tasbih, murottal, dzikir kustom &amp; pengaturan.
-              </li>
-            </ul>
+            <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] p-5 text-center space-y-1.5">
+              <p className="text-sm font-bold text-[var(--primary-ink)]">
+                Versi 1.0.0
+              </p>
+              <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                Riwayat pembaruan telah direset. Catatan perubahan berikutnya akan tampil di sini.
+              </p>
+            </div>
           )}
 
           {mode === 'coming_soon' && (

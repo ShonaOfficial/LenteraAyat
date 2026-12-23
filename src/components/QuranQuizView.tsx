@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Play, RefreshCw, Square } from 'lucide-react';
 import { EQURAN_API } from '../data/constants';
 import type { Ayat, QuizMode, QuizQuestion, QuizScope, SurahDetail } from '../types';
+import { VolumeControl } from './VolumeControl';
 
 interface QuranQuizViewProps {
   currentSurah: SurahDetail | null;
   initialMode?: QuizMode;
+  volume: number;
+  onChangeVolume: (v: number) => void;
   onBack: () => void;
   onJumpToAyat: (surahNo: number, ayatNo: number) => void;
   onPauseMurottal: () => void;
@@ -23,6 +26,8 @@ function shuffle<T>(arr: T[]): T[] {
 export function QuranQuizView({
   currentSurah,
   initialMode = 'mix',
+  volume,
+  onChangeVolume,
   onBack,
   onJumpToAyat,
   onPauseMurottal,
@@ -52,7 +57,7 @@ export function QuranQuizView({
     };
   }, [stopAudio]);
 
-  // Sync mode when switching directly between Kuis Ayat and Susun Kalam
+  // Sync mode when switching directly between Kuis Ayat and Susun Ayat
   useEffect(() => {
     setMode(initialMode);
     setQuestion(null);
@@ -234,6 +239,7 @@ export function QuranQuizView({
     if (audioPlaying) {
       stopAudio();
     } else {
+      audioRef.current.volume = Math.max(0, Math.min(1, volume));
       audioRef.current.src = question.audioUrl;
       audioRef.current
         .play()
@@ -242,7 +248,7 @@ export function QuranQuizView({
     }
   };
 
-  const pageTitle = mode === 'puzzle' ? 'Susun Kalam' : 'Kuis Ayat Al-Qur\'an';
+  const pageTitle = mode === 'puzzle' ? 'Susun Ayat' : 'Kuis Ayat Al-Qur\'an';
   const pageSubtitle =
     mode === 'puzzle'
       ? 'Latih hafalan dengan merangkai urutan kata ayat Al-Qur\'an.'
@@ -356,6 +362,13 @@ export function QuranQuizView({
                         </>
                       )}
                     </button>
+                    <VolumeControl
+                      volume={volume}
+                      onChangeVolume={(next) => {
+                        onChangeVolume(next);
+                        if (audioRef.current) audioRef.current.volume = next;
+                      }}
+                    />
                   </div>
                 )}
 

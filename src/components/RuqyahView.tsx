@@ -8,10 +8,13 @@ import {
   RUQYAH_QARI_OPTIONS,
 } from '../data/constants';
 import type { Ayat, RuqyahCategoryKey, SurahDetail } from '../types';
+import { VolumeControl } from './VolumeControl';
 
 interface RuqyahViewProps {
   qari: string;
   onChangeQari: (q: string) => void;
+  volume: number;
+  onChangeVolume: (v: number) => void;
   onBack: () => void;
   onPauseMurottal: () => void;
 }
@@ -21,6 +24,8 @@ const REPEAT_OPTIONS = [1, 3, 5, 7, 10, 0] as const;
 export function RuqyahView({
   qari,
   onChangeQari,
+  volume,
+  onChangeVolume,
   onBack,
   onPauseMurottal,
 }: RuqyahViewProps) {
@@ -60,6 +65,13 @@ export function RuqyahView({
     wakeLockRef.current?.release().catch(() => {});
     wakeLockRef.current = null;
   }, []);
+
+  // Sync audio element volume whenever user adjusts it
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = Math.max(0, Math.min(1, volume));
+    }
+  }, [volume]);
 
   // Release audio & wakeLock cleanly when leaving the page
   useEffect(() => {
@@ -126,6 +138,7 @@ export function RuqyahView({
       const url = currentAyat.audio?.[qari] || currentAyat.audio?.['05'];
       if (!url) return;
       onPauseMurottal();
+      audioRef.current.volume = Math.max(0, Math.min(1, volume));
       audioRef.current.src = url;
       if (autoPlay) {
         try {
@@ -362,7 +375,15 @@ export function RuqyahView({
                 </button>
               </div>
 
-              <div className="hidden sm:block w-[120px]" aria-hidden="true" />
+              <div className="flex items-center justify-center sm:justify-end w-full sm:w-auto">
+                <VolumeControl
+                  volume={volume}
+                  onChangeVolume={(next) => {
+                    onChangeVolume(next);
+                    if (audioRef.current) audioRef.current.volume = next;
+                  }}
+                />
+              </div>
             </div>
           </div>
         </section>

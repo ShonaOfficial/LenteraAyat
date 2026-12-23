@@ -237,4 +237,5 @@ export interface UserPrefs {
   qariId: string;
   speedRate: number;
   ruqyahQari: string;
+  volume?: number;
 }

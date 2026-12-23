@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CloudAuth, QuizMode, TabId } from '../types';
+import { BrandLogo } from './BrandLogo';
 
 interface SidebarProps {
   activeTab: TabId;
@@ -27,7 +28,7 @@ interface SidebarProps {
   mobileOpen: boolean;
   onToggleMobile: () => void;
   onSelectTab: (tab: TabId) => void;
-  onOpenSusunKalam: () => void;
+  onOpenSusunAyat: () => void;
   onOpenQuiz: () => void;
   onOpenRuqyah: () => void;
   onOpenSupport: () => void;
@@ -99,7 +100,7 @@ export function Sidebar({
   mobileOpen,
   onToggleMobile,
   onSelectTab,
-  onOpenSusunKalam,
+  onOpenSusunAyat,
   onOpenQuiz,
   onOpenRuqyah,
   onOpenSupport,
@@ -122,9 +123,7 @@ export function Sidebar({
           onClick={() => onSelectTab('home')}
           className="flex items-center gap-2.5 text-left cursor-pointer"
         >
-          <div className="w-9 h-9 rounded-xl bg-emeraldDeep text-goldLight font-amiri font-bold text-xl flex items-center justify-center shadow-sm border border-[#1d5e4c]">
-            رك
-          </div>
+          <BrandLogo className="w-9 h-9 rounded-xl shadow-sm" />
           <div>
             <div className="font-extrabold text-sm text-[var(--primary-ink)] leading-tight">
               LenteraAyat
@@ -167,9 +166,7 @@ export function Sidebar({
             onClick={() => handlePick(() => onSelectTab('home'))}
             className="flex items-center gap-3 text-left min-w-0 cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-xl bg-emeraldDeep text-goldLight font-amiri font-bold text-2xl flex items-center justify-center shadow-sm border border-[#1d5e4c] shrink-0">
-              رك
-            </div>
+            <BrandLogo className="w-10 h-10 rounded-xl shadow-sm" />
             <div className="min-w-0">
               <div className="font-extrabold text-[15px] text-[var(--primary-ink)] tracking-tight leading-none truncate">
                 LenteraAyat
@@ -212,10 +209,10 @@ export function Sidebar({
             </div>
             <NavRow
               active={activeTab === 'kuis' && quizInitialMode === 'puzzle'}
-              title="Susun Kalam"
+              title="Susun Ayat"
               subtitle="Game hafalan ayat"
               icon={<LayoutGrid className="w-4 h-4" />}
-              onClick={() => handlePick(onOpenSusunKalam)}
+              onClick={() => handlePick(onOpenSusunAyat)}
             />
             <NavRow
               active={activeTab === 'quran'}
@@ -370,7 +367,7 @@ export function Sidebar({
                 <div className="text-[11px] font-bold text-[var(--ink)] leading-tight">
                   Apa yang Baru
                 </div>
-                <div className="text-[9.5px] text-[var(--ink-muted)]">Versi 1.7.5</div>
+                <div className="text-[9.5px] text-[var(--ink-muted)]">Versi 1.0.0</div>
               </div>
             </div>
             <span className="text-[10px] font-semibold text-[var(--ink-muted)]">Log</span>
