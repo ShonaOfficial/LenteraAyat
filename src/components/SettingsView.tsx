@@ -12,7 +12,6 @@ import {
   Sunset,
 } from 'lucide-react';
 import {
-  CLOUDFLARE_WORKER_URL,
   GOOGLE_CLIENT_ID,
   MEMORIAL_INFO,
 } from '../data/constants';
@@ -365,10 +364,8 @@ export function SettingsView({
                 {showOriginHelp && (
                   <div className="px-3.5 pb-3.5 pt-2 space-y-2 text-[11.5px] text-[var(--ink-muted)] leading-relaxed border-t border-[var(--border-subtle)]">
                     <p>
-                      Cloudflare Worker aktif:{' '}
-                      <code className="text-[10.5px] text-[var(--ink)] break-all">
-                        {CLOUDFLARE_WORKER_URL}
-                      </code>
+                      Backend sinkronisasi berjalan langsung di domain aplikasi ini (
+                      <code className="text-[10.5px] text-[var(--ink)]">/api/*</code> · Cloudflare Pages Functions + D1). Worker lama tidak diperlukan lagi.
                     </p>
                     <p>
                       Jika tombol Google menampilkan <em>origin_mismatch</em>, tambahkan URL berikut ke{' '}

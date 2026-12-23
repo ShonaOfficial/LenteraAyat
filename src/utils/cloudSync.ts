@@ -1,4 +1,4 @@
-import { CLOUDFLARE_WORKER_URL } from '../data/constants';
+import { CLOUDFLARE_API_BASE } from '../data/constants';
 import type {
   BookmarkItem,
   CloudUser,
@@ -11,10 +11,7 @@ import type {
 import { fetchWithTimeout } from './helpers';
 
 export function isWorkerConfigured(): boolean {
-  return (
-    Boolean(CLOUDFLARE_WORKER_URL) &&
-    !CLOUDFLARE_WORKER_URL.includes('akun-anda.workers.dev')
-  );
+  return true;
 }
 
 export interface WorkerSyncPayload {
@@ -63,7 +60,7 @@ export async function authenticateWithWorker(
 ): Promise<{ user?: CloudUser; token: string; expiresAt: number } | null> {
   if (!isWorkerConfigured()) return null;
   const res = await fetchWithTimeout(
-    `${CLOUDFLARE_WORKER_URL}/api/auth/google`,
+    `${CLOUDFLARE_API_BASE}/api/auth/google`,
     {
       method: 'POST',
       headers: {
@@ -95,7 +92,7 @@ export async function fetchWorkerGlobalStats(): Promise<GlobalStats | null> {
   if (!isWorkerConfigured()) return null;
   try {
     const res = await fetchWithTimeout(
-      `${CLOUDFLARE_WORKER_URL}/api/stats`,
+      `${CLOUDFLARE_API_BASE}/api/stats`,
       { headers: { Accept: 'application/json' } },
       7000
     );
@@ -119,7 +116,7 @@ export async function fetchWorkerSync(
 ): Promise<WorkerSyncPayload | null> {
   if (!isWorkerConfigured() || !token) return null;
   const res = await fetchWithTimeout(
-    `${CLOUDFLARE_WORKER_URL}/api/sync`,
+    `${CLOUDFLARE_API_BASE}/api/sync`,
     {
       headers: {
         Accept: 'application/json',
@@ -149,7 +146,7 @@ export async function pushWorkerProgress(
 ): Promise<boolean> {
   if (!isWorkerConfigured() || !token) return false;
   const res = await fetchWithTimeout(
-    `${CLOUDFLARE_WORKER_URL}/api/progress`,
+    `${CLOUDFLARE_API_BASE}/api/progress`,
     {
       method: 'POST',
       keepalive: useKeepalive,
@@ -199,7 +196,7 @@ export async function syncWorkerCustomDzikir(
   if (!isWorkerConfigured() || !token) return false;
   try {
     const res = await fetchWithTimeout(
-      `${CLOUDFLARE_WORKER_URL}/api/dzikir`,
+      `${CLOUDFLARE_API_BASE}/api/dzikir`,
       {
         method: 'POST',
         headers: {
@@ -225,7 +222,7 @@ export async function logoutWorker(token: string): Promise<void> {
   if (!isWorkerConfigured() || !token) return;
   try {
     await fetchWithTimeout(
-      `${CLOUDFLARE_WORKER_URL}/api/auth/logout`,
+      `${CLOUDFLARE_API_BASE}/api/auth/logout`,
       {
         method: 'POST',
         headers: {
