@@ -6,6 +6,7 @@ import type { Ayat, QuizMode, QuizQuestion, QuizScope, SurahDetail } from '../..
 interface QuizModalProps {
   open: boolean;
   currentSurah: SurahDetail | null;
+  initialMode?: QuizMode;
   onClose: () => void;
   onJumpToAyat: (surahNo: number, ayatNo: number) => void;
   onPauseMurottal: () => void;
@@ -23,11 +24,12 @@ function shuffle<T>(arr: T[]): T[] {
 export function QuizModal({
   open,
   currentSurah,
+  initialMode,
   onClose,
   onJumpToAyat,
   onPauseMurottal,
 }: QuizModalProps) {
-  const [mode, setMode] = useState<QuizMode>('mix');
+  const [mode, setMode] = useState<QuizMode>(initialMode ?? 'mix');
   const [scope, setScope] = useState<QuizScope>('juz30');
   const [question, setQuestion] = useState<QuizQuestion | null>(null);
   const [loading, setLoading] = useState(false);
@@ -45,9 +47,16 @@ export function QuizModal({
     setAudioPlaying(false);
   }, []);
 
+  const prevOpenRef = useRef(false);
   useEffect(() => {
-    if (!open) stopAudio();
-  }, [open, stopAudio]);
+    if (!open) {
+      stopAudio();
+    } else if (!prevOpenRef.current && initialMode) {
+      setMode(initialMode);
+      setQuestion(null);
+    }
+    prevOpenRef.current = open;
+  }, [open, initialMode, stopAudio]);
 
   const loadQuestion = useCallback(async () => {
     stopAudio();

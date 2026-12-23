@@ -206,7 +206,7 @@ export function SettingsView({
             </h2>
             <div className="grid grid-cols-3 gap-2.5">
               {[
-                { id: 'default' as ThemeMode, label: 'Liquid Blue', Icon: Sun },
+                { id: 'default' as ThemeMode, label: 'Zamrud Hangat', Icon: Sun },
                 { id: 'theme-sepia' as ThemeMode, label: 'Sepia Hangat', Icon: Sunset },
                 { id: 'theme-night' as ThemeMode, label: 'Mode Malam', Icon: Moon },
               ].map(({ id, label, Icon }) => {
@@ -506,10 +506,10 @@ export function SettingsView({
           className="relative rounded-3xl px-5 py-7 sm:p-8 text-center overflow-hidden"
           style={{
             background:
-              'linear-gradient(155deg, #0d2540 0%, #071627 60%, #040d18 100%)',
-            border: '1.5px solid rgba(212, 175, 55, 0.45)',
+              'linear-gradient(155deg, #165242 0%, #124638 52%, #0b3228 100%)',
+            border: '1.5px solid rgba(217, 158, 50, 0.45)',
             boxShadow:
-              '0 16px 36px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(243, 229, 171, 0.16)',
+              '0 16px 36px rgba(11, 50, 40, 0.24), inset 0 1px 0 rgba(243, 208, 130, 0.16)',
           }}
         >
           {/* Subtle inner gilded frame */}
@@ -535,10 +535,10 @@ export function SettingsView({
               Mengenang
             </p>
             <h3
-              className="text-[22px] sm:text-[25px] font-bold text-[#e0f2fe] tracking-tight whitespace-nowrap mt-0.5 mb-5"
+              className="text-[22px] sm:text-[25px] font-bold text-[#fdfbf6] tracking-tight whitespace-nowrap mt-0.5 mb-5"
               style={{
                 fontFamily: "Georgia, 'Times New Roman', serif",
-                textShadow: '0 2px 12px rgba(56, 189, 248, 0.24)',
+                textShadow: '0 2px 12px rgba(217, 158, 50, 0.28)',
               }}
             >
               {MEMORIAL_INFO.name}

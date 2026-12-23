@@ -1,30 +1,43 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-arabic: 'Amiri Quran', 'Amiri', serif;
+  --color-cream: #f8f5ec;
+  --color-cream-card: #f3efe2;
+  --color-emeraldDeep: #124638;
+  --color-emeraldDark: #0b3228;
+  --color-goldAccent: #d99e32;
+  --color-goldLight: #f3d082;
+  --color-mintBanner: #e6f7f1;
+}
+
 :root {
-  --bg-canvas: #eef6ff;
-  --bg-grad: radial-gradient(circle at 10% 6%, #cfe6ff 0%, #e6f2ff 36%, #f8fbff 100%);
-  --surface: rgba(255, 255, 255, 0.82);
-  --surface-strong: rgba(255, 255, 255, 0.96);
-  --surface-soft: rgba(2, 132, 199, 0.08);
-  --paper-bg: #fcfdff;
-  --paper-frame: rgba(255, 255, 255, 0.9);
-  --border-subtle: rgba(15, 76, 129, 0.13);
-  --border-strong: rgba(2, 132, 199, 0.28);
-  --primary: #0284c7;
-  --primary-deep: #0369a1;
-  --primary-soft: rgba(2, 132, 199, 0.11);
-  --primary-ink: #0369a1;
-  --emerald: #0f766e;
-  --emerald-soft: rgba(13, 148, 136, 0.12);
-  --gold: #b45309;
-  --gold-accent: #d97706;
-  --gold-soft: rgba(245, 158, 11, 0.14);
-  --ink: #0f172a;
-  --arab-ink: #091526;
-  --arti-ink: #334155;
-  --ink-muted: #64748b;
-  --shadow-soft: 0 12px 32px rgba(3, 105, 161, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --bg-canvas: #f8f5ec;
+  --bg-grad: radial-gradient(circle at 12% 8%, rgba(217, 158, 50, 0.05) 0%, #f8f5ec 42%, #f4efe3 100%);
+  --surface: #f3efe2;
+  --surface-strong: #fdfbf6;
+  --surface-soft: rgba(18, 70, 56, 0.07);
+  --paper-bg: #fdfbf6;
+  --paper-frame: #fcfaf3;
+  --border-subtle: #e4ddcb;
+  --border-strong: #cfc5ab;
+  --primary: #124638;
+  --primary-deep: #0b3228;
+  --primary-soft: rgba(18, 70, 56, 0.09);
+  --primary-ink: #124638;
+  --emerald: #0d7c49;
+  --emerald-soft: rgba(13, 124, 73, 0.12);
+  --gold: #b57f1f;
+  --gold-accent: #d99e32;
+  --gold-soft: rgba(217, 158, 50, 0.14);
+  --ink: #1e2923;
+  --arab-ink: #0f241c;
+  --arti-ink: #47524c;
+  --ink-muted: #6c7267;
+  --shadow-soft: 0 4px 20px rgba(18, 70, 56, 0.06);
+  --shadow-card: 0 2px 12px rgba(18, 70, 56, 0.05);
   --arab-size: 27px;
   --arab-lh: 2.35;
 }
@@ -32,15 +45,15 @@
 html.theme-sepia {
   --bg-canvas: #f5ede0;
   --bg-grad: radial-gradient(circle at 14% 10%, #ede0c4 0%, #f5ede0 52%, #fbf6ec 100%);
-  --surface: rgba(252, 246, 234, 0.86);
-  --surface-strong: rgba(253, 249, 240, 0.97);
+  --surface: #efe5d2;
+  --surface-strong: #fcf7ec;
   --surface-soft: rgba(180, 83, 9, 0.08);
   --paper-bg: #fcf7ec;
-  --paper-frame: rgba(254, 250, 241, 0.92);
-  --border-subtle: rgba(146, 105, 40, 0.2);
+  --paper-frame: rgba(254, 250, 241, 0.94);
+  --border-subtle: rgba(146, 105, 40, 0.22);
   --border-strong: rgba(180, 120, 40, 0.38);
-  --primary: #b45309;
-  --primary-deep: #92400e;
+  --primary: #92400e;
+  --primary-deep: #78350f;
   --primary-soft: rgba(180, 83, 9, 0.11);
   --primary-ink: #92400e;
   --emerald: #0f766e;
@@ -52,33 +65,35 @@ html.theme-sepia {
   --arab-ink: #1f1307;
   --arti-ink: #43301c;
   --ink-muted: #786148;
-  --shadow-soft: 0 12px 30px rgba(120, 74, 15, 0.09), inset 0 1px 0 rgba(255, 252, 244, 0.9);
+  --shadow-soft: 0 12px 30px rgba(120, 74, 15, 0.09);
+  --shadow-card: 0 2px 12px rgba(120, 74, 15, 0.06);
 }
 
 html.dark {
-  --bg-canvas: #060c18;
-  --bg-grad: radial-gradient(circle at 18% 8%, #0f2544 0%, #091326 48%, #050914 100%);
-  --surface: rgba(15, 23, 42, 0.78);
-  --surface-strong: rgba(15, 23, 42, 0.94);
-  --surface-soft: rgba(56, 189, 248, 0.1);
-  --paper-bg: #0c172a;
-  --paper-frame: rgba(15, 23, 42, 0.86);
-  --border-subtle: rgba(148, 163, 184, 0.16);
-  --border-strong: rgba(56, 189, 248, 0.3);
-  --primary: #38bdf8;
-  --primary-deep: #0284c7;
-  --primary-soft: rgba(56, 189, 248, 0.14);
-  --primary-ink: #7dd3fc;
-  --emerald: #2dd4bf;
-  --emerald-soft: rgba(45, 212, 191, 0.14);
-  --gold: #fbbf24;
-  --gold-accent: #fbbf24;
-  --gold-soft: rgba(251, 191, 36, 0.15);
-  --ink: #f1f5f9;
-  --arab-ink: #f8fafc;
-  --arti-ink: #cbd5e1;
-  --ink-muted: #94a3b8;
-  --shadow-soft: 0 16px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --bg-canvas: #091310;
+  --bg-grad: radial-gradient(circle at 18% 8%, #102a22 0%, #0b1914 48%, #07110d 100%);
+  --surface: #122620;
+  --surface-strong: #0e1e19;
+  --surface-soft: rgba(217, 158, 50, 0.1);
+  --paper-bg: #0f201a;
+  --paper-frame: #122620;
+  --border-subtle: rgba(226, 232, 224, 0.12);
+  --border-strong: rgba(217, 158, 50, 0.32);
+  --primary: #1fa362;
+  --primary-deep: #124638;
+  --primary-soft: rgba(31, 163, 98, 0.16);
+  --primary-ink: #6ee7b7;
+  --emerald: #34d399;
+  --emerald-soft: rgba(52, 211, 153, 0.14);
+  --gold: #f3d082;
+  --gold-accent: #d99e32;
+  --gold-soft: rgba(217, 158, 50, 0.16);
+  --ink: #f1f5f2;
+  --arab-ink: #f8faf8;
+  --arti-ink: #cbd5cf;
+  --ink-muted: #93a39a;
+  --shadow-soft: 0 16px 40px rgba(0, 0, 0, 0.42);
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.28);
 }
 
 html.font-sm { --arab-size: 22px; --arab-lh: 2.2; }
@@ -102,6 +117,49 @@ html.font-lg { --arab-size: 33px; --arab-lh: 2.52; }
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
   }
+}
+
+/* Dashboard Belajar Custom Utilities */
+.sidebar-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5c9;
+  border-radius: 999px;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: #9fb09d;
+}
+
+.hero-pattern {
+  background-color: #124638;
+  background-image:
+    radial-gradient(circle at 85% 20%, rgba(217, 158, 50, 0.14), transparent 42%),
+    radial-gradient(circle at 12% 88%, rgba(255, 255, 255, 0.06), transparent 36%),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.025) 0, rgba(255, 255, 255, 0.025) 1px, transparent 1px, transparent 22px);
+}
+
+.menu-tile {
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.menu-tile:hover {
+  transform: translateY(-3px);
+}
+.menu-tile:hover .tile-box {
+  border-color: #124638;
+  box-shadow: 0 8px 20px rgba(18, 70, 56, 0.12);
+}
+
+.btn-gold {
+  background: linear-gradient(180deg, #f3ca6b 0%, #d99e32 100%);
+  border: 1px solid #b57f1f;
+  box-shadow: 0 2px 6px rgba(217, 158, 50, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.btn-gold:hover {
+  filter: brightness(1.04);
 }
 
 .font-arabic {

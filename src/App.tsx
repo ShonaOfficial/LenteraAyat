@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  BookOpen,
-  CalendarClock,
-  CircleDot,
-  NotebookPen,
-  Settings,
-} from 'lucide-react';
+import { DashboardHomeView } from './components/DashboardHomeView';
 import { DzikirView } from './components/DzikirView';
+import { GuideView, RamadhanView } from './components/GuideView';
+import { HadithQuizView } from './components/HadithQuizView';
+import { IqraView } from './components/IqraView';
 import { JadwalView } from './components/JadwalView';
 import { BookmarksModal } from './components/modals/BookmarksModal';
 import { QuizModal } from './components/modals/QuizModal';
@@ -15,8 +12,11 @@ import { SearchModal } from './components/modals/SearchModal';
 import { SurahModal } from './components/modals/SurahModal';
 import { TafsirModal } from './components/modals/TafsirModal';
 import { MushafView } from './components/MushafView';
+import { QiblaView } from './components/QiblaView';
 import { SettingsView } from './components/SettingsView';
+import { Sidebar } from './components/Sidebar';
 import { SplashCover } from './components/SplashCover';
+import { SupportModal, type InfoModalMode } from './components/SupportModal';
 import { TasbihView } from './components/TasbihView';
 import {
   AL_FATIHAH_FALLBACK,
@@ -37,6 +37,7 @@ import type {
   KhatamState,
   LastRead,
   MurottalStats,
+  QuizMode,
   SurahDetail,
   SurahSummary,
   TabId,
@@ -112,11 +113,20 @@ const TRANS_ORDER: TransMode[] = ['trans-all', 'trans-arti', 'trans-latin', 'tra
 
 export default function App() {
   const [showCover, setShowCover] = useState(true);
-  const [coverProgress, setCoverProgress] = useState(30);
-  const [coverStatus, setCoverStatus] = useState('Menyiapkan mushaf...');
+  const [coverDataReady, setCoverDataReady] = useState(false);
+  const [coverReopened, setCoverReopened] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<TabId>('quran');
+  const [activeTab, setActiveTab] = useState<TabId>('home');
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [selectedCityId, setSelectedCityId] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('lentera_city') || 'jakarta';
+    } catch {
+      return 'jakarta';
+    }
+  });
+  const installPromptRef = useRef<{ prompt: () => Promise<void> } | null>(null);
 
   // Preferences
   const [prefs, setPrefs] = useState<UserPrefs>(() => ({
@@ -193,7 +203,13 @@ export default function App() {
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [bookmarksModalOpen, setBookmarksModalOpen] = useState(false);
   const [quizModalOpen, setQuizModalOpen] = useState(false);
+  const [quizInitialMode, setQuizInitialMode] = useState<QuizMode>('mix');
   const [ruqyahModalOpen, setRuqyahModalOpen] = useState(false);
+  const [infoModal, setInfoModal] = useState<{
+    open: boolean;
+    mode: InfoModalMode;
+    comingSoonTitle?: string;
+  }>({ open: false, mode: 'support' });
   const [tafsirModal, setTafsirModal] = useState<{
     open: boolean;
     ayat: Ayat | null;
@@ -240,6 +256,22 @@ export default function App() {
   useEffect(() => writeJsonStorage(STORAGE_KEYS.MUROTTAL_STATS, murottalStats), [murottalStats]);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.CLOUD_AUTH, cloudAuth), [cloudAuth]);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.GLOBAL_CACHE, globalStats), [globalStats]);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('lentera_city', selectedCityId);
+    } catch {
+      // Ignore storage failure
+    }
+  }, [selectedCityId]);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      installPromptRef.current = e as unknown as { prompt: () => Promise<void> };
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
 
   // Fetch chapter recitation audio & word-level timestamps
   const fetchChapterAudio = useCallback(async (surahNo: number, qariId: string) => {
@@ -292,10 +324,10 @@ export default function App() {
 
   // Load full surah with word-by-word data + audio timings
   const loadSurah = useCallback(
-    async (surahNo: number, ayatNo?: number, autoPlay = false) => {
+    async (surahNo: number, ayatNo?: number, autoPlay = false, switchToQuran = true) => {
       setSurahLoading(true);
       setSurahLoadingText(`Memuat Surat ke-${surahNo}...`);
-      setActiveTab('quran');
+      if (switchToQuran) setActiveTab('quran');
       setTargetAyatJump(ayatNo ?? 1);
       setAutoPlayOnLoad(autoPlay);
 
@@ -353,13 +385,11 @@ export default function App() {
         }
 
         setCurrentSurah(sData);
-        setCoverProgress(100);
-        setCoverStatus('Mushaf siap dibuka');
+        setCoverDataReady(true);
       } catch {
         if (surahNo === 1) {
           setCurrentSurah(AL_FATIHAH_FALLBACK);
-          setCoverProgress(100);
-          setCoverStatus('Siap (mode offline Al-Fatihah)');
+          setCoverDataReady(true);
         } else {
           showToast('Gagal memuat surat. Periksa koneksi internet.');
         }
@@ -372,8 +402,6 @@ export default function App() {
 
   // Initial boot: surah list + initial surah (lastRead or Al-Fatihah) + global stats
   useEffect(() => {
-    setCoverProgress(55);
-    setCoverStatus('Memuat daftar 114 surat...');
     fetch(`${EQURAN_API}/surat`)
       .then((r) => r.json())
       .then((res: { data?: SurahSummary[] }) => {
@@ -383,7 +411,7 @@ export default function App() {
 
     const startSurah = lastRead?.surahNo || 1;
     const startAyat = lastRead?.ayatNo || 1;
-    loadSurah(startSurah, startAyat, false);
+    loadSurah(startSurah, startAyat, false, false);
 
     fetchWorkerGlobalStats().then((stats) => {
       if (stats) setGlobalStats(stats);
@@ -1140,26 +1168,116 @@ export default function App() {
     [customDzikir, cloudAuth.token, showToast]
   );
 
-  const navItems: Array<{ id: TabId; label: string; Icon: typeof BookOpen; center?: boolean }> = [
-    { id: 'quran', label: "Al-Qur'an", Icon: BookOpen },
-    { id: 'jadwal', label: 'Jadwal', Icon: CalendarClock },
-    { id: 'tasbih', label: 'Tasbih', Icon: CircleDot, center: true },
-    { id: 'dzikir', label: 'Dzikir & Doa', Icon: NotebookPen },
-    { id: 'settings', label: 'Pengaturan', Icon: Settings },
-  ];
+  const handleInstallApp = useCallback(async () => {
+    if (installPromptRef.current) {
+      try {
+        await installPromptRef.current.prompt();
+        installPromptRef.current = null;
+        return;
+      } catch {
+        // Fallback to tip below
+      }
+    }
+    showToast('Buka menu browser lalu pilih "Tambahkan ke layar utama"');
+  }, [showToast]);
+
+  const handleOpenSusunKalam = useCallback(() => {
+    setQuizInitialMode('puzzle');
+    setQuizModalOpen(true);
+  }, []);
+
+  const handleOpenSupport = useCallback(() => {
+    setInfoModal({ open: true, mode: 'support' });
+  }, []);
+
+  const handleOpenChangelog = useCallback(() => {
+    setInfoModal({ open: true, mode: 'changelog' });
+  }, []);
+
+  const handleOpenComingSoon = useCallback((title: string) => {
+    setInfoModal({ open: true, mode: 'coming_soon', comingSoonTitle: title });
+  }, []);
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col overflow-hidden relative">
+    <div className="h-[100dvh] w-full flex flex-col lg:flex-row overflow-hidden relative bg-[var(--bg-canvas)]">
       {/* Splash Cover */}
       <SplashCover
         visible={showCover}
-        progress={coverProgress}
-        statusText={coverStatus}
+        dataReady={coverDataReady}
+        skipAnimation={coverReopened}
+        themeMode={prefs.themeMode}
         onEnter={() => setShowCover(false)}
       />
 
+      {/* Left Sidebar + Mobile Top Bar — hidden until SplashCover closes */}
+      {!isFullscreen && !showCover && (
+        <Sidebar
+          activeTab={activeTab}
+          mobileOpen={mobileSidebarOpen}
+          onToggleMobile={() => setMobileSidebarOpen((v) => !v)}
+          onSelectTab={setActiveTab}
+          onOpenSusunKalam={handleOpenSusunKalam}
+          onOpenSupport={handleOpenSupport}
+          onOpenChangelog={handleOpenChangelog}
+          onInstallApp={handleInstallApp}
+          cloudAuth={cloudAuth}
+          onOpenAccount={() => setActiveTab('settings')}
+        />
+      )}
+
       {/* Main Active View */}
-      <main className="flex-1 min-h-0 overflow-hidden relative">
+      {!showCover && (
+      <main className="flex-1 min-w-0 min-h-0 overflow-hidden relative">
+        {activeTab === 'home' && (
+          <DashboardHomeView
+            selectedCityId={selectedCityId}
+            onChangeCity={setSelectedCityId}
+            cloudAuth={cloudAuth}
+            lastRead={lastRead}
+            khatam={khatam}
+            onSelectTab={setActiveTab}
+            onOpenSusunKalam={handleOpenSusunKalam}
+            onOpenSupport={handleOpenSupport}
+            onOpenComingSoon={handleOpenComingSoon}
+            onOpenAccount={() => setActiveTab('settings')}
+          />
+        )}
+
+        {activeTab === 'iqra' && <IqraView onBack={() => setActiveTab('home')} />}
+
+        {activeTab === 'hadits' && <HadithQuizView onBack={() => setActiveTab('home')} />}
+
+        {activeTab === 'kiblat' && (
+          <QiblaView
+            selectedCityId={selectedCityId}
+            onChangeCity={setSelectedCityId}
+            onBack={() => setActiveTab('home')}
+            onToast={showToast}
+          />
+        )}
+
+        {activeTab === 'ramadhan' && (
+          <RamadhanView
+            selectedCityId={selectedCityId}
+            khatam={khatam}
+            onToggleJuz={(juz) =>
+              setKhatam((p) => ({
+                ...p,
+                completedJuz: { ...p.completedJuz, [juz]: !p.completedJuz[juz] },
+              }))
+            }
+            onChangeDailyTarget={(dailyTarget) =>
+              setKhatam((p) => ({ ...p, dailyTarget }))
+            }
+            onSelectTab={setActiveTab}
+            onBack={() => setActiveTab('home')}
+          />
+        )}
+
+        {(activeTab === 'umroh' || activeTab === 'sholat' || activeTab === 'jenazah') && (
+          <GuideView guideId={activeTab} onBack={() => setActiveTab('home')} />
+        )}
+
         {activeTab === 'quran' && (
           <MushafView
             surah={currentSurah}
@@ -1227,7 +1345,10 @@ export default function App() {
             onOpenSearchModal={() => setSearchModalOpen(true)}
             onOpenBookmarksModal={() => setBookmarksModalOpen(true)}
             onOpenTafsir={handleOpenTafsir}
-            onOpenQuiz={() => setQuizModalOpen(true)}
+            onOpenQuiz={() => {
+              setQuizInitialMode('mix');
+              setQuizModalOpen(true);
+            }}
             onOpenRuqyah={() => setRuqyahModalOpen(true)}
             onMurottalTick={handleMurottalTick}
             onToast={showToast}
@@ -1298,90 +1419,13 @@ export default function App() {
             customDzikirCount={customDzikir.length}
             globalStats={globalStats}
             onRefreshGlobalStats={handleRefreshGlobalStats}
-            onReopenCover={() => setShowCover(true)}
+            onReopenCover={() => {
+              setCoverReopened(true);
+              setShowCover(true);
+            }}
           />
         )}
       </main>
-
-      {/* Bottom 5-Slot Navigation Dock */}
-      {!isFullscreen && (
-        <nav
-          aria-label="Navigasi utama"
-          className="shrink-0 bg-[var(--surface-strong)] backdrop-blur-xl border-t border-[var(--border-subtle)] px-2 pt-1.5 pb-safe z-40 shadow-[0_-4px_20px_rgba(3,105,161,0.06)]"
-        >
-          <div className="max-w-[680px] mx-auto grid grid-cols-5 items-end gap-0.5">
-            {navItems.map(({ id, label, Icon, center }) => {
-              const active = activeTab === id;
-              if (center) {
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setActiveTab(id)}
-                    className="flex flex-col items-center justify-center -mt-6 pb-1 cursor-pointer group"
-                    aria-current={active ? 'page' : undefined}
-                  >
-                    <span
-                      className={`w-[50px] h-[50px] rounded-[16px] flex items-center justify-center text-white border-[3px] border-white dark:border-slate-900 shadow-[0_8px_20px_rgba(2,132,199,0.34)] transition-transform active:scale-95 ${
-                        active ? 'ring-2 ring-[var(--primary)]/35' : ''
-                      }`}
-                      style={{
-                        background:
-                          prefs.themeMode === 'theme-sepia'
-                            ? 'linear-gradient(135deg, #d97706 0%, #92400e 100%)'
-                            : 'linear-gradient(135deg, #0ea5e9 0%, #0284c7 55%, #0369a1 100%)',
-                      }}
-                    >
-                      {/* Tasbih Bead Ring Icon */}
-                      <svg
-                        viewBox="0 0 24 24"
-                        className="w-6 h-6"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        aria-hidden="true"
-                      >
-                        <circle cx="12" cy="5" r="1.5" />
-                        <circle cx="16.9" cy="7.1" r="1.5" />
-                        <circle cx="19" cy="12" r="1.5" />
-                        <circle cx="16.9" cy="16.9" r="1.5" />
-                        <circle cx="12" cy="19" r="1.5" />
-                        <circle cx="7.1" cy="16.9" r="1.5" />
-                        <circle cx="5" cy="12" r="1.5" />
-                        <circle cx="7.1" cy="7.1" r="1.5" />
-                      </svg>
-                    </span>
-                    <span
-                      className={`mt-1 text-[10.5px] font-bold tracking-tight whitespace-nowrap ${
-                        active ? 'text-[var(--primary-ink)]' : 'text-[var(--ink-muted)]'
-                      }`}
-                    >
-                      {label}
-                    </span>
-                  </button>
-                );
-              }
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setActiveTab(id)}
-                  className={`flex flex-col items-center justify-center min-h-[44px] py-1 rounded-xl cursor-pointer transition-colors ${
-                    active
-                      ? 'text-[var(--primary-ink)]'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                  }`}
-                  aria-current={active ? 'page' : undefined}
-                >
-                  <Icon className="w-[21px] h-[21px]" strokeWidth={active ? 2.3 : 1.9} />
-                  <span className="mt-1 text-[10.5px] font-bold tracking-tight whitespace-nowrap">
-                    {label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
       )}
 
       {/* Modals */}
@@ -1434,6 +1478,7 @@ export default function App() {
       <QuizModal
         open={quizModalOpen}
         currentSurah={currentSurah}
+        initialMode={quizInitialMode}
         onClose={() => setQuizModalOpen(false)}
         onJumpToAyat={(sNo, aNo) => loadSurah(sNo, aNo, false)}
         onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
@@ -1447,11 +1492,22 @@ export default function App() {
         onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
       />
 
+      <SupportModal
+        open={infoModal.open}
+        mode={infoModal.mode}
+        comingSoonTitle={infoModal.comingSoonTitle}
+        onClose={() => setInfoModal((p) => ({ ...p, open: false }))}
+        onReopenCover={() => {
+          setCoverReopened(true);
+          setShowCover(true);
+        }}
+      />
+
       {/* Toast Notification */}
       {toastMsg && (
         <div
           role="status"
-          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[60] rounded-full bg-slate-900/92 text-white border border-white/15 px-4 py-2 text-[12px] font-semibold shadow-xl backdrop-blur-md whitespace-nowrap max-w-[90vw] truncate pointer-events-none"
+          className="fixed bottom-5 right-5 z-[60] rounded-xl bg-emeraldDeep text-white border border-goldAccent/50 px-4 py-2.5 text-xs font-semibold shadow-lg whitespace-nowrap max-w-[90vw] truncate pointer-events-none"
         >
           {toastMsg}
         </div>

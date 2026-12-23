@@ -1,4 +1,17 @@
-export type TabId = 'quran' | 'jadwal' | 'tasbih' | 'dzikir' | 'settings';
+export type TabId =
+  | 'home'
+  | 'quran'
+  | 'iqra'
+  | 'jadwal'
+  | 'tasbih'
+  | 'dzikir'
+  | 'hadits'
+  | 'ramadhan'
+  | 'kiblat'
+  | 'umroh'
+  | 'sholat'
+  | 'jenazah'
+  | 'settings';
 
 export type ThemeMode = 'default' | 'theme-sepia' | 'theme-night';
 export type FontLevel = 'font-sm' | 'font-md' | 'font-lg';

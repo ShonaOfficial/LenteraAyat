@@ -140,20 +140,17 @@ export function JadwalView({ onToast }: JadwalViewProps) {
       <div className="max-w-[780px] mx-auto space-y-4">
         {/* Header Card */}
         <div
-          className="rounded-3xl p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
-          style={{
-            background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 60%, #075985 100%)',
-            boxShadow: '0 14px 32px rgba(2, 132, 199, 0.25)',
-          }}
+          className="hero-pattern rounded-3xl p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border border-[#1d5e4c]"
+          style={{ boxShadow: 'var(--shadow-soft)' }}
         >
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-sky-100 mb-1">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-goldLight mb-1">
               Jadwal Sholat · Kemenag RI (Method 20)
             </p>
             <h1 className="text-[22px] sm:text-[26px] font-extrabold tracking-tight">
               {locationLabel}
             </h1>
-            <p className="text-[12.5px] text-sky-100/90 mt-1">
+            <p className="text-[12.5px] text-emerald-100/90 mt-1">
               {hijriDate || 'Kalender Hijriyah'}
               {gregorianDate ? ` · ${gregorianDate}` : ''}
             </p>
