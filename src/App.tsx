@@ -964,8 +964,20 @@ export default function App() {
     setSyncing(true);
     setSyncStatus('Menyinkronkan semua data ke Cloudflare...');
     try {
-      await pushAllToCloud(cloudAuth.token, false);
-      await applyRemoteSync(cloudAuth.token, false, false);
+      let activeToken = cloudAuth.token;
+      if (activeToken.split('.').length === 3) {
+        const exchanged = await authenticateWithWorker(activeToken);
+        if (exchanged?.token) {
+          activeToken = exchanged.token;
+          setCloudAuth((prev) => ({
+            token: exchanged.token,
+            user: exchanged.user || prev.user,
+            expiresAt: exchanged.expiresAt,
+          }));
+        }
+      }
+      await pushAllToCloud(activeToken, false);
+      await applyRemoteSync(activeToken, false, false);
       showToast('Semua data tersinkron ke Cloudflare');
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -973,6 +985,19 @@ export default function App() {
         setCloudAuth({ token: '', user: null });
         setSyncStatus('Sesi Google habis, silakan masuk ulang');
         showToast('Sesi Google habis, silakan login ulang');
+      } else if (msg.includes('DB_NOT_BOUND') || msg.includes('HTTP_503')) {
+        const text =
+          'Database D1 (binding DB) belum dihubungkan di Cloudflare Workers → Settings → Bindings.';
+        setSyncStatus(text);
+        showToast('Binding D1 "DB" belum dipasang di Cloudflare');
+      } else if (msg.includes('HTTP_404')) {
+        const text =
+          'Endpoint /api belum aktif di domain ini (pastikan membuka domain Cloudflare Worker Anda).';
+        setSyncStatus(text);
+        showToast('Endpoint /api tidak ditemukan di domain ini');
+      } else if (msg) {
+        setSyncStatus(`Sinkronisasi gagal (${msg}) • Data tetap tersimpan lokal`);
+        showToast('Sinkronisasi Cloudflare gagal');
       } else {
         setSyncStatus('Sinkronisasi gagal • Data tetap tersimpan lokal');
         showToast('Sinkronisasi Cloudflare gagal');
@@ -995,6 +1020,7 @@ export default function App() {
 
       setSyncStatus('Membuat sesi Cloudflare 180 hari...');
       hasBootPulledRef.current = true;
+      let authErrMsg = '';
       try {
         const res = await authenticateWithWorker(credential);
         if (res) {
@@ -1009,12 +1035,20 @@ export default function App() {
           await applyRemoteSync(res.token, true, true);
           return;
         }
-      } catch {
-        // Fallback to local JWT token if exchange temporarily fails
+      } catch (err) {
+        authErrMsg = err instanceof Error ? err.message : '';
       }
 
       setCloudAuth({ token: credential, user: fallbackUser });
-      setSyncStatus('Masuk Google • Menyinkronkan ke Cloudflare...');
+      if (authErrMsg.includes('DB_NOT_BOUND') || authErrMsg.includes('HTTP_503')) {
+        setSyncStatus(
+          'Masuk Google lokal • Hubungkan D1 binding "DB" di Cloudflare untuk sinkron cloud.'
+        );
+      } else if (authErrMsg) {
+        setSyncStatus(`Masuk Google lokal • Gagal membuat sesi cloud (${authErrMsg})`);
+      } else {
+        setSyncStatus('Masuk Google • Menyinkronkan ke Cloudflare...');
+      }
       showToast(`Masuk sebagai ${fallbackUser.name}`);
       await applyRemoteSync(credential, true, true);
     },
