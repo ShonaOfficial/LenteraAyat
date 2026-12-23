@@ -1,35 +1,78 @@
-import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CircleDot, Copy, Heart, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import type { DzikirItem } from '../types';
 
+type FilterTab = 'all' | 'builtin' | 'admin' | 'custom';
+
 interface DzikirViewProps {
+  mode: 'doa' | 'dzikir';
   items: DzikirItem[];
   adminDoaMeta?: Record<string, string>;
   onAddCustom: (item: Omit<DzikirItem, 'id' | 'isCustom'>) => void;
   onDeleteCustom: (id: string) => void;
-  onOpenInTasbih: (id: string) => void;
+  onOpenInTasbih?: (id: string) => void;
+  onOpenTasbihPage?: () => void;
+  onSwitchMode: (mode: 'doa' | 'dzikir') => void;
   onToast: (msg: string) => void;
 }
 
 export function DzikirView({
+  mode,
   items,
   adminDoaMeta,
   onAddCustom,
   onDeleteCustom,
   onOpenInTasbih,
+  onOpenTasbihPage,
+  onSwitchMode,
   onToast,
 }: DzikirViewProps) {
+  const isDoa = mode === 'doa';
   const [showForm, setShowForm] = useState(false);
+  const [filter, setFilter] = useState<FilterTab>('all');
+  const [search, setSearch] = useState('');
+
   const [title, setTitle] = useState('');
   const [arab, setArab] = useState('');
   const [latin, setLatin] = useState('');
   const [arti, setArti] = useState('');
-  const [target, setTarget] = useState(33);
+  const [target, setTarget] = useState(isDoa ? 3 : 33);
+
+  const labelSingular = isDoa ? 'Doa' : 'Dzikir';
+  const labelLower = isDoa ? 'doa' : 'dzikir';
+
+  const counts = useMemo(() => {
+    let builtin = 0;
+    let admin = 0;
+    let custom = 0;
+    for (const item of items) {
+      if (item.isCustom) custom += 1;
+      else if (adminDoaMeta?.[item.id]) admin += 1;
+      else builtin += 1;
+    }
+    return { all: items.length, builtin, admin, custom };
+  }, [items, adminDoaMeta]);
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((item) => {
+      if (filter === 'custom' && !item.isCustom) return false;
+      if (filter === 'admin' && !adminDoaMeta?.[item.id]) return false;
+      if (filter === 'builtin' && (item.isCustom || adminDoaMeta?.[item.id])) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.latin.toLowerCase().includes(q) ||
+        item.arti.toLowerCase().includes(q) ||
+        item.arab.includes(q)
+      );
+    });
+  }, [items, filter, search, adminDoaMeta]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      onToast('Judul dzikir atau doa wajib diisi');
+      onToast(`Judul ${labelLower} wajib diisi`);
       return;
     }
     onAddCustom({
@@ -37,74 +80,151 @@ export function DzikirView({
       arab: arab.trim(),
       latin: latin.trim(),
       arti: arti.trim(),
-      target: Math.max(1, Math.min(10000, Number(target) || 33)),
+      target: isDoa ? 1 : Math.max(1, Math.min(10000, Number(target) || 33)),
+      kind: mode,
     });
     setTitle('');
     setArab('');
     setLatin('');
     setArti('');
-    setTarget(33);
+    setTarget(isDoa ? 3 : 33);
     setShowForm(false);
+    setFilter('all');
   };
+
+  const handleCopy = async (item: DzikirItem) => {
+    const lines = [
+      item.title,
+      item.arab,
+      item.latin,
+      item.arti ? `"${item.arti}"` : '',
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard.writeText(lines.join('\n\n'));
+      onToast(`"${item.title}" disalin`);
+    } catch {
+      onToast(`Gagal menyalin ${labelLower}`);
+    }
+  };
+
+  const filterTabs: Array<{ id: FilterTab; label: string; count: number }> = [
+    { id: 'all', label: 'Semua', count: counts.all },
+    { id: 'builtin', label: 'Bawaan', count: counts.builtin },
+    ...(counts.admin > 0
+      ? [{ id: 'admin' as FilterTab, label: 'Pilihan Admin', count: counts.admin }]
+      : []),
+    { id: 'custom', label: `${labelSingular} Kustom`, count: counts.custom },
+  ];
 
   return (
     <div className="h-full overflow-y-auto px-4 py-5">
-      <div className="max-w-[920px] mx-auto space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-[22px] font-extrabold tracking-tight text-[var(--ink)]">
-              Dzikir &amp; Doa Pribadi
-            </h1>
-            <p className="text-[12.5px] text-[var(--ink-muted)] mt-0.5">
-              Pilih bacaan untuk langsung dihitung di Tasbih Digital, atau tambahkan doa pilihan sendiri.
-            </p>
+      <div className="max-w-[960px] mx-auto space-y-5 pb-6">
+        {/* Header */}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-2xl icon-neu-box flex items-center justify-center text-[var(--primary-ink)] shrink-0">
+              {isDoa ? (
+                <Heart className="w-5 h-5" strokeWidth={1.9} />
+              ) : (
+                <Sparkles className="w-5 h-5" strokeWidth={1.9} />
+              )}
+            </div>
+            <div>
+              <h1 className="text-[22px] font-extrabold tracking-tight text-[var(--ink)] leading-tight">
+                {isDoa ? 'Doa-Doa Harian & Kustom' : 'Dzikir & Wirid'}
+              </h1>
+              <p className="text-[12.5px] text-[var(--ink-muted)] mt-0.5 max-w-xl">
+                {isDoa
+                  ? 'Kumpulan doa pilihan harian beserta doa kustom pribadi Anda untuk dibaca dan disalin setiap saat.'
+                  : 'Kumpulan dzikir, istighfar, shalawat, dan wirid kustom pribadi Anda. Dapat langsung dihitung di Tasbih Digital.'}
+              </p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary)] text-white px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            {showForm ? 'Tutup Form' : 'Tambah Dzikir'}
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onSwitchMode(isDoa ? 'dzikir' : 'doa')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-[var(--primary)] text-[var(--ink)] px-3.5 py-2 text-xs font-bold cursor-pointer whitespace-nowrap transition"
+            >
+              {isDoa ? (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
+                  Buka Dzikir
+                </>
+              ) : (
+                <>
+                  <Heart className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
+                  Buka Doa
+                </>
+              )}
+            </button>
+
+            {!isDoa && onOpenTasbihPage && (
+              <button
+                type="button"
+                onClick={onOpenTasbihPage}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-[var(--primary)] text-[var(--primary-ink)] px-3.5 py-2 text-xs font-bold cursor-pointer whitespace-nowrap transition"
+              >
+                <CircleDot className="w-3.5 h-3.5" />
+                Tasbih Digital
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] hover:brightness-110 text-white px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap transition shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              {showForm ? 'Tutup Form' : `Tambah ${labelSingular} Kustom`}
+            </button>
+          </div>
         </div>
 
-        {/* Custom Dzikir Form */}
+        {/* Custom Doa / Dzikir Form */}
         {showForm && (
           <form
             onSubmit={handleSubmit}
             className="rounded-3xl border border-[var(--border-strong)] bg-[var(--surface-strong)] p-5 space-y-3 animate-modal-rise"
+            style={{ boxShadow: 'var(--shadow-soft)' }}
           >
-            <h2 className="text-[14px] font-bold text-[var(--ink)]">
-              Tambah Dzikir / Doa Kustom
+            <h2 className="text-[14.5px] font-bold text-[var(--ink)]">
+              Tambah {labelSingular} Kustom
             </h2>
-            <div className="grid sm:grid-cols-[1fr_140px] gap-3">
+            <div className={isDoa ? 'block' : 'grid sm:grid-cols-[1fr_140px] gap-3'}>
               <label className="block space-y-1">
                 <span className="text-[11.5px] font-bold text-[var(--ink-muted)]">
-                  Judul Bacaan *
+                  Judul {labelSingular} *
                 </span>
                 <input
                   type="text"
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Contoh: Doa Kesembuhan"
+                  placeholder={
+                    isDoa
+                      ? 'Contoh: Doa Kesembuhan Orang Tua'
+                      : 'Contoh: Wirid Pagi Pribadi'
+                  }
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)] outline-none focus:border-[var(--primary)]"
                 />
               </label>
-              <label className="block space-y-1">
-                <span className="text-[11.5px] font-bold text-[var(--ink-muted)]">
-                  Target Hitung
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={10000}
-                  value={target}
-                  onChange={(e) => setTarget(Number(e.target.value))}
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-[13px] font-bold text-[var(--ink)] outline-none focus:border-[var(--primary)] tabular-nums"
-                />
-              </label>
+              {!isDoa && (
+                <label className="block space-y-1">
+                  <span className="text-[11.5px] font-bold text-[var(--ink-muted)]">
+                    Target Hitung
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={target}
+                    onChange={(e) => setTarget(Number(e.target.value))}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-[13px] font-bold text-[var(--ink)] outline-none focus:border-[var(--primary)] tabular-nums"
+                  />
+                </label>
+              )}
             </div>
             <label className="block space-y-1">
               <span className="text-[11.5px] font-bold text-[var(--ink-muted)]">
@@ -127,7 +247,7 @@ export function DzikirView({
                 type="text"
                 value={latin}
                 onChange={(e) => setLatin(e.target.value)}
-                placeholder="Transliterasi bacaan"
+                placeholder={`Transliterasi bacaan ${labelLower}`}
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)] outline-none focus:border-[var(--primary)]"
               />
             </label>
@@ -139,7 +259,7 @@ export function DzikirView({
                 rows={2}
                 value={arti}
                 onChange={(e) => setArti(e.target.value)}
-                placeholder="Makna doa atau dzikir..."
+                placeholder={`Makna ${labelLower}...`}
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)] outline-none focus:border-[var(--primary)] resize-none"
               />
             </label>
@@ -147,85 +267,156 @@ export function DzikirView({
               <button
                 type="button"
                 onClick={() => setShowForm(false)}
-                className="rounded-full border border-[var(--border-subtle)] px-4 py-2 text-xs font-bold text-[var(--ink-muted)] cursor-pointer"
+                className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-bold text-[var(--ink-muted)] cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="rounded-full bg-[var(--primary)] text-white px-5 py-2 text-xs font-bold cursor-pointer"
+                className="rounded-xl bg-[var(--primary)] text-white px-5 py-2 text-xs font-bold cursor-pointer"
               >
-                Simpan Dzikir
+                Simpan {labelSingular}
               </button>
             </div>
           </form>
         )}
 
-        {/* Dzikir Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {items.map((item) => (
-            <article
-              key={item.id}
-              className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-4 flex flex-col justify-between gap-3"
-              style={{ boxShadow: 'var(--shadow-soft)' }}
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <div>
-                    <h3 className="text-[14.5px] font-bold text-[var(--ink)]">
-                      {item.title}
-                    </h3>
-                    <p className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums">
-                      {item.isCustom
-                        ? 'Dzikir Kustom'
-                        : adminDoaMeta?.[item.id]
-                          ? `${adminDoaMeta[item.id]} · Pilihan Admin`
-                          : 'Bawaan'}{' '}
-                      · Target {item.target}x
-                    </p>
+        {/* Filter Chips & Search */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {filterTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilter(tab.id)}
+                className={`rounded-xl px-3.5 py-2 text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 transition ${
+                  filter === tab.id
+                    ? 'bg-emeraldDeep text-white border-emeraldDeep shadow-sm'
+                    : 'bg-[var(--surface-strong)] border-[var(--border-subtle)] text-[var(--ink)] hover:border-emeraldDeep/60'
+                }`}
+              >
+                {tab.label}{' '}
+                <span className="opacity-75 tabular-nums">({tab.count})</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full sm:w-64 shrink-0">
+            <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={`Cari ${labelLower}...`}
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] pl-9 pr-3 py-2 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--primary)]"
+            />
+          </div>
+        </div>
+
+        {/* Cards Grid */}
+        {filteredItems.length === 0 ? (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] py-12 px-6 text-center space-y-2.5">
+            <p className="text-sm font-bold text-[var(--ink)]">
+              {filter === 'custom'
+                ? `Belum ada ${labelLower} kustom`
+                : `Tidak ada ${labelLower} yang cocok`}
+            </p>
+            <p className="text-xs text-[var(--ink-muted)]">
+              {filter === 'custom'
+                ? `Klik tombol "Tambah ${labelSingular} Kustom" di atas untuk menyimpan ${labelLower} pribadi Anda.`
+                : 'Coba ubah kata kunci pencarian atau pilih tab filter lain.'}
+            </p>
+            {filter === 'custom' && (
+              <button
+                type="button"
+                onClick={() => setShowForm(true)}
+                className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] text-white px-4 py-2 text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tambah {labelSingular} Kustom
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {filteredItems.map((item) => (
+              <article
+                key={item.id}
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-4 flex flex-col justify-between gap-3"
+                style={{ boxShadow: 'var(--shadow-soft)' }}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div className="min-w-0">
+                      <h3 className="text-[14.5px] font-bold text-[var(--ink)]">
+                        {item.title}
+                      </h3>
+                      <p className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums mt-0.5">
+                        {item.isCustom
+                          ? `${labelSingular} Kustom`
+                          : adminDoaMeta?.[item.id]
+                            ? `${adminDoaMeta[item.id]} · Pilihan Admin`
+                            : 'Bawaan'}
+                        {!isDoa ? ` · Target ${item.target}x` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(item)}
+                        className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] cursor-pointer transition"
+                        aria-label={`Salin ${item.title}`}
+                        title="Salin bacaan"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      {item.isCustom && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteCustom(item.id)}
+                          className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition"
+                          aria-label={`Hapus ${item.title}`}
+                          title="Hapus item kustom"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {item.isCustom && (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteCustom(item.id)}
-                      className="p-1.5 text-[var(--ink-muted)] hover:text-rose-600 cursor-pointer"
-                      aria-label={`Hapus ${item.title}`}
+
+                  {item.arab && (
+                    <p
+                      dir="rtl"
+                      className="font-arabic text-[24px] leading-[1.95] text-[var(--arab-ink)] text-right my-2"
                     >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                      {item.arab}
+                    </p>
+                  )}
+                  {item.latin && (
+                    <p className="text-[12px] font-semibold italic text-[var(--primary-ink)] mb-1 leading-relaxed">
+                      {item.latin}
+                    </p>
+                  )}
+                  {item.arti && (
+                    <p className="text-[12px] leading-relaxed text-[var(--arti-ink)]">
+                      &ldquo;{item.arti}&rdquo;
+                    </p>
                   )}
                 </div>
 
-                {item.arab && (
-                  <p
-                    dir="rtl"
-                    className="font-arabic text-[24px] leading-[1.9] text-[var(--arab-ink)] text-right my-2"
+                {!isDoa && onOpenInTasbih && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenInTasbih(item.id)}
+                    className="w-full rounded-xl bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary-ink)] hover:text-white py-2 text-[12px] font-bold cursor-pointer transition-colors"
                   >
-                    {item.arab}
-                  </p>
+                    Hitung di Tasbih
+                  </button>
                 )}
-                {item.latin && (
-                  <p className="text-[12px] font-semibold italic text-[var(--primary-ink)] mb-1">
-                    {item.latin}
-                  </p>
-                )}
-                {item.arti && (
-                  <p className="text-[12px] leading-relaxed text-[var(--arti-ink)]">
-                    &ldquo;{item.arti}&rdquo;
-                  </p>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onOpenInTasbih(item.id)}
-                className="w-full rounded-xl bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary-ink)] hover:text-white py-2 text-[12px] font-bold cursor-pointer transition-colors"
-              >
-                Hitung di Tasbih
-              </button>
-            </article>
-          ))}
-        </div>
+              </article>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

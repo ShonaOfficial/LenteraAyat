@@ -4,6 +4,7 @@ export type TabId =
   | 'iqra'
   | 'jadwal'
   | 'tasbih'
+  | 'doa'
   | 'dzikir'
   | 'ruqyah'
   | 'kuis'
@@ -110,6 +111,7 @@ export interface DzikirItem {
   arti: string;
   target: number;
   isCustom?: boolean;
+  kind?: 'doa' | 'dzikir';
 }
 
 export interface TasbihState {

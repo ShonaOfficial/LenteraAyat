@@ -251,18 +251,18 @@ export function DashboardHomeView({
     {
       id: 'doa',
       title: 'Doa-Doa',
-      subtitle: 'Kumpulan doa harian',
+      subtitle: 'Kumpulan & doa kustom',
       tone: 'emerald',
       icon: <Heart className="w-5 h-5" strokeWidth={1.8} />,
-      onClick: () => onSelectTab('dzikir'),
+      onClick: () => onSelectTab('doa'),
     },
     {
       id: 'dzikir',
       title: 'Dzikir & Wirid',
-      subtitle: 'Pagi, petang & tasbih',
+      subtitle: 'Wirid & dzikir kustom',
       tone: 'emerald',
       icon: <CircleDot className="w-5 h-5" strokeWidth={1.8} />,
-      onClick: () => onSelectTab('tasbih'),
+      onClick: () => onSelectTab('dzikir'),
     },
     {
       id: 'kuis_ayat',
