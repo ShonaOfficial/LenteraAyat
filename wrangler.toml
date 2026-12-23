@@ -1,4 +1,4 @@
-name = "lentera-ayat"
+name = "lenteraayat"
 main = "worker/index.js"
 compatibility_date = "2026-01-01"
 
@@ -11,7 +11,11 @@ run_worker_first = ["/api/*"]
 [vars]
 GOOGLE_CLIENT_ID = "938183458027-m5ne4u5m711igcd791mukbbmgmg132ij.apps.googleusercontent.com"
 
-[[d1_databases]]
-binding = "DB"
-database_name = "lentera-ayat-db"
-database_id = "GANTI_DENGAN_DATABASE_ID_D1_ANDA"
+# Hubungkan database D1 langsung dari dashboard Cloudflare:
+# Workers & Pages -> lenteraayat -> Settings -> Bindings -> Add -> D1 Database (Variable name: DB)
+# Atau aktifkan blok di bawah ini setelah mengganti database_id dengan ID D1 Anda yang asli:
+#
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "lentera-ayat-db"
+# database_id = "PASTE_DATABASE_ID_D1_ANDA_DI_SINI"
