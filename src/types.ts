@@ -137,6 +137,7 @@ export interface CloudUser {
 export interface CloudAuth {
   token: string;
   user: CloudUser | null;
+  expiresAt?: number;
 }
 
 export interface GlobalStats {

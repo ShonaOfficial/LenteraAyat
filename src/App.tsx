@@ -179,6 +179,7 @@ export default function App() {
     readJsonStorage<CloudAuth>(STORAGE_KEYS.CLOUD_AUTH, { token: '', user: null })
   );
   const [syncing, setSyncing] = useState(false);
+  const [syncStatus, setSyncStatus] = useState('');
   const [globalStats, setGlobalStats] = useState<GlobalStats>(() =>
     readJsonStorage<GlobalStats>(STORAGE_KEYS.GLOBAL_CACHE, {
       totalDzikir: 0,
@@ -544,68 +545,480 @@ export default function App() {
     }
   }, [showToast]);
 
+  const syncStateRef = useRef({
+    token: cloudAuth.token,
+    bookmarks,
+    lastRead,
+    tasbih,
+    murottalStats,
+    khatam,
+    prefs,
+  });
+  syncStateRef.current = {
+    token: cloudAuth.token,
+    bookmarks,
+    lastRead,
+    tasbih,
+    murottalStats,
+    khatam,
+    prefs,
+  };
+  const isPullingRef = useRef(false);
+  const autoPushTimerRef = useRef<number | null>(null);
+  const hasBootPulledRef = useRef(false);
+  const hasDirtyCloudRef = useRef(false);
+
+  const pushAllToCloud = useCallback(
+    async (tokenOverride?: string, useKeepalive = false) => {
+      const snap = syncStateRef.current;
+      const token = tokenOverride || snap.token;
+      if (!token) return false;
+      const dzDelta = Math.max(
+        0,
+        snap.tasbih.lifetimeTotal - snap.tasbih.lastSyncedLifetime
+      );
+      const mrDelta = Math.max(
+        0,
+        snap.murottalStats.totalSec - snap.murottalStats.lastSyncedSec
+      );
+      await pushWorkerProgress(
+        token,
+        {
+          bookmarks: snap.bookmarks,
+          lastRead: snap.lastRead,
+          tasbih: snap.tasbih,
+          deltaDzikir: dzDelta,
+          murotal: snap.murottalStats,
+          murotalSeconds: snap.murottalStats.totalSec,
+          deltaMurotalSeconds: mrDelta,
+          prefs: {
+            themeMode: snap.prefs.themeMode,
+            fontLevel: snap.prefs.fontLevel,
+            transMode: snap.prefs.transMode,
+            tajwidOn: snap.prefs.tajwidOn,
+            tartilSyncMode: snap.prefs.tartilSyncMode,
+            autoNextSurah: snap.prefs.autoNextSurah,
+            qariId: snap.prefs.qariId,
+            speedRate: snap.prefs.speedRate,
+            ruqyahQari: snap.prefs.ruqyahQari,
+            murotalSeconds: snap.murottalStats.totalSec,
+            khatam: snap.khatam,
+          },
+        },
+        useKeepalive
+      );
+      hasDirtyCloudRef.current = false;
+      setTasbih((p) => ({
+        ...p,
+        lastSyncedLifetime: Math.max(p.lastSyncedLifetime, snap.tasbih.lifetimeTotal),
+      }));
+      setMurottalStats((p) => ({
+        ...p,
+        lastSyncedSec: Math.max(p.lastSyncedSec, snap.murottalStats.totalSec),
+      }));
+      return true;
+    },
+    []
+  );
+
+  const applyRemoteSync = useCallback(
+    (token: string, silent = false, pushAfterMerge = false) => {
+      isPullingRef.current = true;
+      return fetchWorkerSync(token)
+        .then((remote) => {
+          if (!remote) return false;
+          const p = remote.progress || {};
+          let shouldPushLocal = pushAfterMerge;
+
+          if (Array.isArray(p.bookmarks) && p.bookmarks.length > 0) {
+            const normalizedRemote: BookmarkItem[] = p.bookmarks
+              .map((b) => {
+                const surahNo = Number(b.surahNo ?? b.surah ?? 0);
+                const ayatNo = Number(b.ayatNo ?? b.ayat ?? 0);
+                if (!surahNo || !ayatNo) return null;
+                return {
+                  id: String(b.id || `${surahNo}:${ayatNo}`),
+                  surahNo,
+                  surahName: String(b.surahName || `Surat ${surahNo}`),
+                  ayatNo,
+                  arab: String(b.arab || ''),
+                  arti: String(b.arti || ''),
+                  savedAt: Number(b.savedAt || Date.now()),
+                };
+              })
+              .filter((x): x is BookmarkItem => x !== null);
+
+            if (normalizedRemote.length > 0) {
+              setBookmarks((prev) => {
+                const merged = [...normalizedRemote];
+                prev.forEach((lb) => {
+                  if (
+                    !merged.some(
+                      (cb) => cb.surahNo === lb.surahNo && cb.ayatNo === lb.ayatNo
+                    )
+                  ) {
+                    merged.push(lb);
+                    shouldPushLocal = true;
+                  }
+                });
+                return merged;
+              });
+            }
+          } else if (syncStateRef.current.bookmarks.length > 0) {
+            shouldPushLocal = true;
+          }
+
+          if (p.lastRead && typeof p.lastRead === 'object') {
+            const lrSurah = Number(p.lastRead.surahNo ?? p.lastRead.surah ?? 0);
+            const lrAyat = Number(p.lastRead.ayatNo ?? p.lastRead.ayat ?? 0);
+            if (lrSurah && lrAyat) {
+              const remoteLastRead: LastRead = {
+                surahNo: lrSurah,
+                surahName: String(p.lastRead.surahName || `Surat ${lrSurah}`),
+                ayatNo: lrAyat,
+                savedAt: Number(p.lastRead.savedAt || 0),
+              };
+              setLastRead((prev) => {
+                if (!prev || (remoteLastRead.savedAt || 0) >= (prev.savedAt || 0)) {
+                  return remoteLastRead;
+                }
+                shouldPushLocal = true;
+                return prev;
+              });
+            }
+          }
+
+          if (p.tasbih && typeof p.tasbih === 'object') {
+            const todayStr = getTodayDateKey();
+            const cloudLifetime = Number(p.tasbih.lifetimeTotal) || 0;
+            const cloudIsToday = String(p.tasbih.lastResetDate || '') === todayStr;
+            if (syncStateRef.current.tasbih.lifetimeTotal > cloudLifetime) {
+              shouldPushLocal = true;
+            }
+            setTasbih((prev) => {
+              const cloudNewer =
+                (Number(p.tasbih?.updatedAt) || 0) >= (Number(prev.updatedAt) || 0);
+              const nextTargets = { ...prev.targetsMap };
+              if (p.tasbih?.targetsMap && typeof p.tasbih.targetsMap === 'object') {
+                Object.entries(p.tasbih.targetsMap).forEach(([k, v]) => {
+                  if (cloudNewer || typeof nextTargets[k] !== 'number') {
+                    nextTargets[k] = Number(v) || 33;
+                  }
+                });
+              }
+              const nextCounts = cloudIsToday ? { ...prev.countsMap } : {};
+              if (
+                cloudIsToday &&
+                p.tasbih?.countsMap &&
+                typeof p.tasbih.countsMap === 'object'
+              ) {
+                Object.entries(p.tasbih.countsMap).forEach(([k, v]) => {
+                  const cv = Number(v) || 0;
+                  const lv = Number(nextCounts[k]) || 0;
+                  nextCounts[k] = cloudNewer ? cv : Math.max(cv, lv);
+                });
+              }
+              const nextPresetId =
+                cloudIsToday && cloudNewer && p.tasbih?.presetId
+                  ? String(p.tasbih.presetId)
+                  : prev.presetId;
+              const nextCount = cloudIsToday
+                ? nextCounts[nextPresetId] ?? prev.count
+                : 0;
+              return {
+                ...prev,
+                presetId: nextPresetId,
+                count: nextCount,
+                target: nextTargets[nextPresetId] || prev.target,
+                countsMap: nextCounts,
+                targetsMap: nextTargets,
+                lifetimeTotal: Math.max(cloudLifetime, prev.lifetimeTotal),
+                lastSyncedLifetime: cloudLifetime,
+                lastResetDate: todayStr,
+              };
+            });
+          }
+
+          const remotePrefs = (p.prefs || {}) as Record<string, unknown>;
+          const cloudMurotalObj = p.murotal || {};
+          const cloudMurotalSec = Math.max(
+            Number(cloudMurotalObj.totalSeconds) || 0,
+            Number(cloudMurotalObj.totalSec) || 0,
+            Number(p.murotalSeconds) || 0,
+            Number(remotePrefs.murotalSeconds) || 0
+          );
+          if (syncStateRef.current.murottalStats.totalSec > cloudMurotalSec) {
+            shouldPushLocal = true;
+          }
+          if (cloudMurotalSec > 0 || cloudMurotalObj.dailySec) {
+            setMurottalStats((prev) => {
+              const dailySec = { ...prev.dailySec };
+              if (cloudMurotalObj.dailySec) {
+                Object.entries(cloudMurotalObj.dailySec).forEach(([day, val]) => {
+                  dailySec[day] = Math.max(dailySec[day] || 0, Number(val) || 0);
+                });
+              }
+              const sumDaily = Object.values(dailySec).reduce((a, b) => a + b, 0);
+              return {
+                ...prev,
+                dailySec,
+                totalSec: Math.max(cloudMurotalSec, prev.totalSec, sumDaily),
+                lastSyncedSec: cloudMurotalSec,
+              };
+            });
+          }
+
+          if (remotePrefs.khatam && typeof remotePrefs.khatam === 'object') {
+            const rk = remotePrefs.khatam as Partial<KhatamState>;
+            setKhatam((prev) => {
+              const todayStr = getTodayDateKey();
+              const readAyatKeys = {
+                ...(rk.readAyatKeys || {}),
+                ...prev.readAyatKeys,
+              };
+              const completedJuz = {
+                ...(rk.completedJuz || {}),
+                ...prev.completedJuz,
+              };
+              const remoteToday = rk.todayDate === todayStr ? Number(rk.todayCount || 0) : 0;
+              const localToday = prev.todayDate === todayStr ? prev.todayCount : 0;
+              return {
+                dailyTarget: Number(rk.dailyTarget || prev.dailyTarget || 20),
+                todayDate: todayStr,
+                todayCount: Math.max(remoteToday, localToday),
+                streak: Math.max(Number(rk.streak || 0), prev.streak || 0),
+                lastActiveDate:
+                  (rk.lastActiveDate || '') > (prev.lastActiveDate || '')
+                    ? String(rk.lastActiveDate)
+                    : prev.lastActiveDate,
+                readAyatKeys,
+                completedJuz,
+              };
+            });
+          }
+
+          if (Object.keys(remotePrefs).length > 0) {
+            setPrefs((prev) => ({
+              themeMode:
+                remotePrefs.themeMode === 'default' ||
+                remotePrefs.themeMode === 'theme-sepia' ||
+                remotePrefs.themeMode === 'theme-night'
+                  ? remotePrefs.themeMode
+                  : prev.themeMode,
+              fontLevel:
+                remotePrefs.fontLevel === 'font-sm' ||
+                remotePrefs.fontLevel === 'font-md' ||
+                remotePrefs.fontLevel === 'font-lg'
+                  ? remotePrefs.fontLevel
+                  : prev.fontLevel,
+              transMode:
+                remotePrefs.transMode === 'trans-all' ||
+                remotePrefs.transMode === 'trans-arti' ||
+                remotePrefs.transMode === 'trans-latin' ||
+                remotePrefs.transMode === 'trans-none'
+                  ? remotePrefs.transMode
+                  : prev.transMode,
+              tajwidOn:
+                typeof remotePrefs.tajwidOn === 'boolean'
+                  ? remotePrefs.tajwidOn
+                  : prev.tajwidOn,
+              tartilSyncMode:
+                typeof remotePrefs.tartilSyncMode === 'boolean'
+                  ? remotePrefs.tartilSyncMode
+                  : prev.tartilSyncMode,
+              autoNextSurah:
+                typeof remotePrefs.autoNextSurah === 'boolean'
+                  ? remotePrefs.autoNextSurah
+                  : prev.autoNextSurah,
+              qariId:
+                typeof remotePrefs.qariId === 'string' && remotePrefs.qariId
+                  ? remotePrefs.qariId
+                  : prev.qariId,
+              speedRate:
+                typeof remotePrefs.speedRate === 'number' && remotePrefs.speedRate > 0
+                  ? remotePrefs.speedRate
+                  : prev.speedRate,
+              ruqyahQari:
+                typeof remotePrefs.ruqyahQari === 'string' && remotePrefs.ruqyahQari
+                  ? remotePrefs.ruqyahQari
+                  : prev.ruqyahQari,
+            }));
+          }
+
+          const remoteDzikir = remote.customDzikir || remote.dzikir;
+          if (Array.isArray(remoteDzikir)) {
+            setCustomDzikir((prev) => {
+              const map = new Map<string, DzikirItem>();
+              remoteDzikir.forEach((item) => map.set(item.id, { ...item, isCustom: true }));
+              prev.forEach((item) => {
+                if (!map.has(item.id)) {
+                  const localItem = { ...item, isCustom: true };
+                  map.set(item.id, localItem);
+                  syncWorkerCustomDzikir(token, localItem, 'upsert');
+                }
+              });
+              return Array.from(map.values());
+            });
+          }
+
+          if (remote.globalStats) {
+            setGlobalStats((g) => ({
+              totalDzikir: Number(remote.globalStats?.totalDzikir ?? g.totalDzikir),
+              totalMurotalSeconds: Number(
+                remote.globalStats?.totalMurotalSeconds ?? g.totalMurotalSeconds
+              ),
+              totalUsers: Number(remote.globalStats?.totalUsers ?? g.totalUsers),
+            }));
+          }
+
+          const timeStr = new Date().toLocaleTimeString('id-ID', {
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          setSyncStatus(`Tersinkron ke Cloudflare • ${timeStr}`);
+          if (shouldPushLocal) {
+            window.setTimeout(() => {
+              pushAllToCloud(token, false).catch(() => {});
+            }, 350);
+          }
+          return true;
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg === 'TOKEN_EXPIRED') {
+            setCloudAuth({ token: '', user: null });
+            setSyncStatus('Sesi Google habis, silakan masuk ulang');
+            if (!silent) showToast('Sesi Google habis, silakan login ulang');
+          } else {
+            setSyncStatus('Tersimpan lokal • Server Cloudflare belum merespons');
+          }
+          return false;
+        })
+        .finally(() => {
+          window.setTimeout(() => {
+            isPullingRef.current = false;
+          }, 150);
+        });
+    },
+    [pushAllToCloud, showToast]
+  );
+
+  // Auto-pull from Cloudflare on boot when already logged in
+  useEffect(() => {
+    if (hasBootPulledRef.current || !cloudAuth.token) return;
+    hasBootPulledRef.current = true;
+    applyRemoteSync(cloudAuth.token, true, false);
+  }, [cloudAuth.token, applyRemoteSync]);
+
+  // Debounced auto-push whenever ANY user data changes while signed in
+  useEffect(() => {
+    if (!cloudAuth.token || isPullingRef.current || !hasBootPulledRef.current) return;
+    hasDirtyCloudRef.current = true;
+    if (autoPushTimerRef.current !== null) {
+      window.clearTimeout(autoPushTimerRef.current);
+    }
+    autoPushTimerRef.current = window.setTimeout(() => {
+      pushAllToCloud(cloudAuth.token, false)
+        .then(() => {
+          const timeStr = new Date().toLocaleTimeString('id-ID', {
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          setSyncStatus(`Tersinkron ke Cloudflare • ${timeStr}`);
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg === 'TOKEN_EXPIRED') {
+            setCloudAuth({ token: '', user: null });
+            setSyncStatus('Sesi Google habis, silakan masuk ulang');
+          }
+        });
+    }, 1200);
+    return () => {
+      if (autoPushTimerRef.current !== null) {
+        window.clearTimeout(autoPushTimerRef.current);
+      }
+    };
+  }, [cloudAuth.token, bookmarks, lastRead, tasbih, murottalStats, khatam, prefs, pushAllToCloud]);
+
+  // Flush unsynced data to Cloudflare when user leaves or hides tab
+  useEffect(() => {
+    const flush = () => {
+      if (hasDirtyCloudRef.current && syncStateRef.current.token) {
+        pushAllToCloud(syncStateRef.current.token, true).catch(() => {});
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [pushAllToCloud]);
+
   const handleSyncNow = useCallback(async () => {
     if (!cloudAuth.token) return;
     setSyncing(true);
+    setSyncStatus('Menyinkronkan semua data ke Cloudflare...');
     try {
-      const dzDelta = Math.max(0, tasbih.lifetimeTotal - tasbih.lastSyncedLifetime);
-      const mrDelta = Math.max(0, murottalStats.totalSec - murottalStats.lastSyncedSec);
-      await pushWorkerProgress(cloudAuth.token, {
-        dzikirDelta: dzDelta,
-        murotalDeltaSeconds: mrDelta,
-        lifetimeTotal: tasbih.lifetimeTotal,
-        murotalTotalSeconds: murottalStats.totalSec,
-        countsMap: tasbih.countsMap,
-        targetsMap: tasbih.targetsMap,
-      });
-      setTasbih((p) => ({ ...p, lastSyncedLifetime: p.lifetimeTotal }));
-      setMurottalStats((p) => ({ ...p, lastSyncedSec: p.totalSec }));
-
-      const remote = await fetchWorkerSync(cloudAuth.token);
-      if (remote?.globalStats) {
-        setGlobalStats((g) => ({
-          totalDzikir: Number(remote.globalStats?.totalDzikir ?? g.totalDzikir),
-          totalMurotalSeconds: Number(
-            remote.globalStats?.totalMurotalSeconds ?? g.totalMurotalSeconds
-          ),
-          totalUsers: Number(remote.globalStats?.totalUsers ?? g.totalUsers),
-        }));
+      await pushAllToCloud(cloudAuth.token, false);
+      await applyRemoteSync(cloudAuth.token, false, false);
+      showToast('Semua data tersinkron ke Cloudflare');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg === 'TOKEN_EXPIRED') {
+        setCloudAuth({ token: '', user: null });
+        setSyncStatus('Sesi Google habis, silakan masuk ulang');
+        showToast('Sesi Google habis, silakan login ulang');
+      } else {
+        setSyncStatus('Sinkronisasi gagal • Data tetap tersimpan lokal');
+        showToast('Sinkronisasi Cloudflare gagal');
       }
-      showToast('Sinkronisasi berhasil');
-    } catch {
-      showToast('Sinkronisasi cloud gagal');
     } finally {
       setSyncing(false);
     }
-  }, [cloudAuth.token, tasbih, murottalStats, showToast]);
+  }, [cloudAuth.token, pushAllToCloud, applyRemoteSync, showToast]);
 
   const handleGoogleCredential = useCallback(
     async (credential: string) => {
+      const payload = parseJwtPayload(credential);
+      const fallbackUser = payload
+        ? {
+            email: String(payload.email || ''),
+            name: String(payload.name || payload.email || 'Pengguna Google'),
+            picture: payload.picture ? String(payload.picture) : undefined,
+          }
+        : { email: '', name: 'Pengguna Google' };
+
+      setSyncStatus('Membuat sesi Cloudflare 180 hari...');
+      hasBootPulledRef.current = true;
       try {
         const res = await authenticateWithWorker(credential);
         if (res) {
-          setCloudAuth({ token: res.token, user: res.user });
-          showToast(`Selamat datang, ${res.user.name}`);
+          const nextUser = res.user || fallbackUser;
+          setCloudAuth({
+            token: res.token,
+            user: nextUser,
+            expiresAt: res.expiresAt,
+          });
+          setSyncStatus('Sesi Cloudflare 180 hari aktif');
+          showToast(`Masuk sebagai ${nextUser.name} · Sinkron Cloudflare`);
+          await applyRemoteSync(res.token, true, true);
           return;
         }
       } catch {
-        // Fallback to local JWT decode
+        // Fallback to local JWT token if exchange temporarily fails
       }
-      const payload = parseJwtPayload(credential);
-      if (payload) {
-        const name = String(payload.name || payload.email || 'Pengguna');
-        setCloudAuth({
-          token: credential,
-          user: {
-            email: String(payload.email || ''),
-            name,
-            picture: payload.picture ? String(payload.picture) : undefined,
-          },
-        });
-        showToast(`Masuk sebagai ${name}`);
-      }
+
+      setCloudAuth({ token: credential, user: fallbackUser });
+      setSyncStatus('Masuk Google • Menyinkronkan ke Cloudflare...');
+      showToast(`Masuk sebagai ${fallbackUser.name}`);
+      await applyRemoteSync(credential, true, true);
     },
-    [showToast]
+    [applyRemoteSync, showToast]
   );
 
   const handleLogout = useCallback(async () => {
@@ -617,7 +1030,10 @@ export default function App() {
     } catch {
       // Ignore
     }
+    hasBootPulledRef.current = false;
+    hasDirtyCloudRef.current = false;
     setCloudAuth({ token: '', user: null });
+    setSyncStatus('');
     showToast('Keluar dari akun Google');
   }, [cloudAuth.token, showToast]);
 
@@ -839,6 +1255,7 @@ export default function App() {
             }
             cloudAuth={cloudAuth}
             syncing={syncing}
+            syncStatus={syncStatus}
             onGoogleCredential={handleGoogleCredential}
             onSyncNow={handleSyncNow}
             onLogout={handleLogout}

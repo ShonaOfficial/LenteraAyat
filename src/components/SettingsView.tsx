@@ -1,14 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
+  ChevronDown,
   Cloud,
+  Copy,
   LogOut,
   Moon,
   RefreshCw,
   Sun,
   Sunset,
 } from 'lucide-react';
-import { GOOGLE_CLIENT_ID, MEMORIAL_INFO } from '../data/constants';
+import {
+  CLOUDFLARE_WORKER_URL,
+  GOOGLE_CLIENT_ID,
+  MEMORIAL_INFO,
+} from '../data/constants';
 import type {
   CloudAuth,
   GlobalStats,
@@ -32,6 +39,7 @@ declare global {
           initialize: (config: {
             client_id: string;
             callback: (res: { credential?: string }) => void;
+            auto_select?: boolean;
           }) => void;
           renderButton: (el: HTMLElement, options: Record<string, unknown>) => void;
           disableAutoSelect?: () => void;
@@ -48,6 +56,7 @@ interface SettingsViewProps {
   onToggleAutoNext: () => void;
   cloudAuth: CloudAuth;
   syncing: boolean;
+  syncStatus: string;
   onGoogleCredential: (credential: string) => void;
   onSyncNow: () => void;
   onLogout: () => void;
@@ -66,6 +75,7 @@ export function SettingsView({
   onToggleAutoNext,
   cloudAuth,
   syncing,
+  syncStatus,
   onGoogleCredential,
   onSyncNow,
   onLogout,
@@ -78,6 +88,27 @@ export function SettingsView({
 }: SettingsViewProps) {
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
   const [dateTick, setDateTick] = useState(() => new Date().toDateString());
+  const [gsiStatus, setGsiStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const [gsiRetryTick, setGsiRetryTick] = useState(0);
+  const [showOriginHelp, setShowOriginHelp] = useState(false);
+  const [copiedOrigin, setCopiedOrigin] = useState<string | null>(null);
+
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const sharedOrigin = useMemo(() => {
+    if (!currentOrigin.includes('://ais-dev-')) return '';
+    return currentOrigin.replace('://ais-dev-', '://ais-pre-');
+  }, [currentOrigin]);
+
+  const handleCopyOrigin = (value: string) => {
+    if (!value) return;
+    navigator.clipboard?.writeText(value).then(
+      () => {
+        setCopiedOrigin(value);
+        window.setTimeout(() => setCopiedOrigin(null), 1800);
+      },
+      () => {}
+    );
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -91,33 +122,56 @@ export function SettingsView({
 
   useEffect(() => {
     if (cloudAuth.user || !googleBtnRef.current) return;
-    const tryRender = () => {
+    let cancelled = false;
+    let attempts = 0;
+    let timerId: number | undefined;
+    const maxAttempts = 24;
+
+    setGsiStatus('loading');
+
+    const tryInitGoogle = () => {
+      if (cancelled || !googleBtnRef.current) return;
       const gsi = window.google?.accounts?.id;
-      if (!gsi || !googleBtnRef.current) return;
-      try {
-        gsi.initialize({
-          client_id: GOOGLE_CLIENT_ID,
-          callback: (response) => {
-            if (response.credential) {
-              onGoogleCredential(response.credential);
-            }
-          },
-        });
-        googleBtnRef.current.innerHTML = '';
-        gsi.renderButton(googleBtnRef.current, {
-          theme: themeMode === 'theme-night' ? 'filled_black' : 'outline',
-          size: 'medium',
-          shape: 'pill',
-          text: 'signin_with',
-          locale: 'id',
-        });
-      } catch {
-        // Silently ignore if blocked by iframe origin
+      if (gsi) {
+        try {
+          gsi.initialize({
+            client_id: GOOGLE_CLIENT_ID,
+            callback: (response) => {
+              if (response.credential) {
+                onGoogleCredential(response.credential);
+              }
+            },
+            auto_select: false,
+          });
+          googleBtnRef.current.innerHTML = '';
+          gsi.renderButton(googleBtnRef.current, {
+            theme: themeMode === 'theme-night' ? 'filled_black' : 'outline',
+            size: 'medium',
+            shape: 'pill',
+            text: 'signin_with',
+            locale: 'id',
+          });
+          setGsiStatus('ready');
+        } catch {
+          setGsiStatus('unavailable');
+        }
+        return;
       }
+
+      attempts += 1;
+      if (attempts >= maxAttempts) {
+        setGsiStatus('unavailable');
+        return;
+      }
+      timerId = window.setTimeout(tryInitGoogle, 500);
     };
-    const timer = window.setTimeout(tryRender, 350);
-    return () => window.clearTimeout(timer);
-  }, [cloudAuth.user, themeMode, onGoogleCredential]);
+
+    tryInitGoogle();
+    return () => {
+      cancelled = true;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, [cloudAuth.user, themeMode, onGoogleCredential, gsiRetryTick]);
 
   const todaySec = Number(murottalStats.dailySec[getTodayDateKey()] || 0);
   const weekSec = sumMurottalDays(murottalStats, 7);
@@ -205,7 +259,7 @@ export function SettingsView({
           </div>
         </section>
 
-        {/* Google Account & Cloud Sync */}
+        {/* Google Login + Cloudflare Full Sync */}
         <section
           className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 space-y-3"
           style={{ boxShadow: 'var(--shadow-soft)' }}
@@ -214,7 +268,7 @@ export function SettingsView({
             <div className="flex items-center gap-2">
               <Cloud className="w-4 h-4 text-[var(--primary-ink)]" />
               <h2 className="text-[14px] font-bold text-[var(--ink)]">
-                Sinkronisasi Akun Google
+                Login Google · Sinkron Cloudflare
               </h2>
             </div>
             <span className="text-[11px] font-bold text-[var(--ink-muted)]">
@@ -223,54 +277,132 @@ export function SettingsView({
           </div>
 
           {cloudAuth.user ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div className="flex items-center gap-3 min-w-0">
-                {cloudAuth.user.picture ? (
-                  <img
-                    src={cloudAuth.user.picture}
-                    alt={cloudAuth.user.name}
-                    className="w-10 h-10 rounded-full object-cover border border-[var(--border-subtle)]"
-                  />
-                ) : (
-                  <div className="w-10 h-10 rounded-full bg-[var(--primary-soft)] text-[var(--primary-ink)] flex items-center justify-center font-bold">
-                    {cloudAuth.user.name.slice(0, 1).toUpperCase()}
+            <div className="space-y-2.5 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {cloudAuth.user.picture ? (
+                    <img
+                      src={cloudAuth.user.picture}
+                      alt={cloudAuth.user.name}
+                      className="w-10 h-10 rounded-full object-cover border border-[var(--border-subtle)]"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-[var(--primary-soft)] text-[var(--primary-ink)] flex items-center justify-center font-bold">
+                      {cloudAuth.user.name.slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-bold text-[var(--ink)] truncate">
+                      {cloudAuth.user.name}
+                    </p>
+                    <p className="text-[11.5px] text-[var(--ink-muted)] truncate">
+                      {cloudAuth.user.email}
+                    </p>
                   </div>
-                )}
-                <div className="min-w-0">
-                  <p className="text-[13.5px] font-bold text-[var(--ink)] truncate">
-                    {cloudAuth.user.name}
-                  </p>
-                  <p className="text-[11.5px] text-[var(--ink-muted)] truncate">
-                    {cloudAuth.user.email}
-                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onSyncNow}
+                    disabled={syncing}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary)] text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                    Sinkronkan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-bold text-[var(--ink-muted)] hover:text-rose-600 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Keluar
+                  </button>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onSyncNow}
-                  disabled={syncing}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary)] text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                  Sinkronkan
-                </button>
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-bold text-[var(--ink-muted)] hover:text-rose-600 cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Keluar
-                </button>
-              </div>
+              <p className="text-[11px] font-medium text-[var(--ink-muted)]">
+                {syncStatus || 'Semua data (penanda, terakhir dibaca, tasbih, murottal, khatam, dzikir & preferensi) tersinkronisasi ke Cloudflare.'}
+              </p>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-3">
               <p className="text-[12px] text-[var(--ink-muted)] leading-relaxed">
-                Data bacaan dan dzikir saat ini tersimpan di perangkat ini. Masuk dengan Google untuk mencadangkan progres ke cloud.
+                Masuk dengan akun Google untuk menyinkronkan semua data bacaan, penanda, khatam, tasbih, murottal, dzikir kustom, dan pengaturan otomatis ke Cloudflare Workers (sesi 180 hari).
               </p>
-              <div ref={googleBtnRef} className="min-h-[38px]" />
+
+              <div className="flex flex-wrap items-center gap-2.5 min-h-[40px]">
+                <div ref={googleBtnRef} className="min-h-[38px]" />
+                {gsiStatus === 'loading' && (
+                  <span className="text-[11.5px] text-[var(--ink-muted)]">
+                    Memuat tombol Google...
+                  </span>
+                )}
+                {gsiStatus === 'unavailable' && (
+                  <button
+                    type="button"
+                    onClick={() => setGsiRetryTick((n) => n + 1)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-bold text-[var(--ink)] cursor-pointer hover:border-[var(--primary)]"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Muat Ulang Tombol Google
+                  </button>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowOriginHelp((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[11.5px] font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                >
+                  <span>Panduan izin domain Google Login</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                      showOriginHelp ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {showOriginHelp && (
+                  <div className="px-3.5 pb-3.5 pt-2 space-y-2 text-[11.5px] text-[var(--ink-muted)] leading-relaxed border-t border-[var(--border-subtle)]">
+                    <p>
+                      Cloudflare Worker aktif:{' '}
+                      <code className="text-[10.5px] text-[var(--ink)] break-all">
+                        {CLOUDFLARE_WORKER_URL}
+                      </code>
+                    </p>
+                    <p>
+                      Jika tombol Google menampilkan <em>origin_mismatch</em>, tambahkan URL berikut ke{' '}
+                      <strong className="text-[var(--ink)]">Authorized JavaScript origins</strong>{' '}
+                      pada OAuth 2.0 Client ID Anda di Google Cloud Console:
+                    </p>
+                    {[currentOrigin, sharedOrigin].filter(Boolean).map((url) => (
+                      <div
+                        key={url}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-1.5"
+                      >
+                        <code className="text-[10.5px] text-[var(--ink)] truncate">
+                          {url}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyOrigin(url)}
+                          className="inline-flex items-center gap-1 shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] cursor-pointer"
+                        >
+                          {copiedOrigin === url ? (
+                            <>
+                              <Check className="w-3 h-3" /> Disalin
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" /> Salin
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </section>

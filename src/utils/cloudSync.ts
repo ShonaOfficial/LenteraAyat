@@ -1,5 +1,13 @@
 import { CLOUDFLARE_WORKER_URL } from '../data/constants';
-import type { CloudUser, DzikirItem, GlobalStats } from '../types';
+import type {
+  BookmarkItem,
+  CloudUser,
+  DzikirItem,
+  GlobalStats,
+  LastRead,
+  MurottalStats,
+  TasbihState,
+} from '../types';
 import { fetchWithTimeout } from './helpers';
 
 export function isWorkerConfigured(): boolean {
@@ -10,40 +18,74 @@ export function isWorkerConfigured(): boolean {
 }
 
 export interface WorkerSyncPayload {
+  ok?: boolean;
+  progress?: {
+    bookmarks?: Array<Partial<BookmarkItem> & { surah?: number; ayat?: number }>;
+    lastRead?: (Partial<LastRead> & { surah?: number; ayat?: number }) | null;
+    tasbih?: Partial<TasbihState> & { presetIdx?: number };
+    murotal?: {
+      totalSeconds?: number;
+      totalSec?: number;
+      dailySec?: Record<string, number>;
+      updatedAt?: number;
+    };
+    murotalSeconds?: number;
+    prefs?: Record<string, unknown>;
+  };
+  customDzikir?: DzikirItem[];
   dzikir?: DzikirItem[];
-  tasbih?: {
-    lifetimeTotal?: number;
-    countsMap?: Record<string, number>;
-    targetsMap?: Record<string, number>;
-    updatedAt?: number;
-  };
-  murotal?: {
-    totalSeconds?: number;
-    dailySec?: Record<string, number>;
-    updatedAt?: number;
-  };
   globalStats?: Partial<GlobalStats>;
+}
+
+async function parseJsonSafe<T = Record<string, unknown>>(
+  response: Response
+): Promise<T | null> {
+  const txt = await response.text();
+  let parsed: unknown = null;
+  try {
+    parsed = txt ? JSON.parse(txt) : null;
+  } catch {
+    parsed = null;
+  }
+  if (response.status === 401) {
+    throw new Error('TOKEN_EXPIRED');
+  }
+  if (!response.ok) {
+    const obj = parsed as { detail?: string; error?: string } | null;
+    const detail = obj?.detail || obj?.error ? `: ${obj.detail || obj.error}` : '';
+    throw new Error(`HTTP_${response.status}${detail}`);
+  }
+  return parsed as T | null;
 }
 
 export async function authenticateWithWorker(
   idToken: string
-): Promise<{ user: CloudUser; token: string } | null> {
+): Promise<{ user?: CloudUser; token: string; expiresAt: number } | null> {
   if (!isWorkerConfigured()) return null;
-  const res = await fetchWithTimeout(`${CLOUDFLARE_WORKER_URL}/api/auth/google`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ credential: idToken }),
-  });
-  if (!res.ok) return null;
-  const data = (await res.json()) as {
-    user?: CloudUser;
-    token?: string;
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_WORKER_URL}/api/auth/google`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ idToken }),
+    },
+    9000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
     sessionToken?: string;
-  };
-  if (data.user) {
+    token?: string;
+    expiresAt?: number;
+    user?: CloudUser;
+  }>(res);
+  if (data && data.ok && (data.sessionToken || data.token)) {
     return {
       user: data.user,
       token: data.sessionToken || data.token || idToken,
+      expiresAt: data.expiresAt || Date.now() + 180 * 24 * 60 * 60 * 1000,
     };
   }
   return null;
@@ -52,9 +94,14 @@ export async function authenticateWithWorker(
 export async function fetchWorkerGlobalStats(): Promise<GlobalStats | null> {
   if (!isWorkerConfigured()) return null;
   try {
-    const res = await fetchWithTimeout(`${CLOUDFLARE_WORKER_URL}/api/stats`, {}, 8000);
+    const res = await fetchWithTimeout(
+      `${CLOUDFLARE_WORKER_URL}/api/stats`,
+      { headers: { Accept: 'application/json' } },
+      7000
+    );
     if (!res.ok) return null;
     const data = (await res.json()) as Record<string, unknown>;
+    if (data.ok === false) return null;
     return {
       totalDzikir: Number(data.totalDzikir ?? data.total_dzikir ?? 0),
       totalMurotalSeconds: Number(
@@ -71,42 +118,77 @@ export async function fetchWorkerSync(
   token: string
 ): Promise<WorkerSyncPayload | null> {
   if (!isWorkerConfigured() || !token) return null;
-  try {
-    const res = await fetchWithTimeout(`${CLOUDFLARE_WORKER_URL}/api/sync`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as WorkerSyncPayload;
-  } catch {
-    return null;
-  }
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_WORKER_URL}/api/sync`,
+    {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    },
+    8000
+  );
+  const data = await parseJsonSafe<WorkerSyncPayload>(res);
+  if (!data || data.ok === false) return null;
+  return data;
 }
 
 export async function pushWorkerProgress(
   token: string,
   payload: {
-    dzikirDelta?: number;
-    murotalDeltaSeconds?: number;
-    lifetimeTotal?: number;
-    murotalTotalSeconds?: number;
-    countsMap?: Record<string, number>;
-    targetsMap?: Record<string, number>;
-  }
+    bookmarks: BookmarkItem[];
+    lastRead: LastRead | null;
+    tasbih: TasbihState;
+    deltaDzikir: number;
+    murotal: MurottalStats;
+    murotalSeconds: number;
+    deltaMurotalSeconds: number;
+    prefs?: Record<string, unknown>;
+  },
+  useKeepalive = false
 ): Promise<boolean> {
   if (!isWorkerConfigured() || !token) return false;
-  try {
-    const res = await fetchWithTimeout(`${CLOUDFLARE_WORKER_URL}/api/progress`, {
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_WORKER_URL}/api/progress`,
+    {
       method: 'POST',
+      keepalive: useKeepalive,
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(payload),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
+      body: JSON.stringify({
+        bookmarks: payload.bookmarks,
+        lastRead: payload.lastRead,
+        tasbih: {
+          presetId: String(payload.tasbih.presetId || 'preset_0'),
+          count: Number(payload.tasbih.count) || 0,
+          target: Number(payload.tasbih.target) || 100,
+          countsMap: payload.tasbih.countsMap || {},
+          targetsMap: payload.tasbih.targetsMap || {},
+          lifetimeTotal: Number(payload.tasbih.lifetimeTotal) || 0,
+          lastResetDate: String(payload.tasbih.lastResetDate || ''),
+          updatedAt: Number(payload.tasbih.updatedAt) || Date.now(),
+          sound: Boolean(payload.tasbih.sound),
+          vibe: Boolean(payload.tasbih.vibe),
+        },
+        deltaDzikir: Math.max(0, Math.floor(payload.deltaDzikir)),
+        murotal: {
+          totalSeconds: Math.max(0, Math.floor(payload.murotalSeconds)),
+          totalSec: Math.max(0, Math.floor(payload.murotalSeconds)),
+          dailySec: payload.murotal.dailySec || {},
+          updatedAt: Number(payload.murotal.updatedAt) || Date.now(),
+        },
+        murotalSeconds: Math.max(0, Math.floor(payload.murotalSeconds)),
+        deltaMurotalSeconds: Math.max(0, Math.floor(payload.deltaMurotalSeconds)),
+        prefs: payload.prefs || {},
+      }),
+    },
+    8000
+  );
+  await parseJsonSafe(res);
+  return true;
 }
 
 export async function syncWorkerCustomDzikir(
@@ -116,14 +198,23 @@ export async function syncWorkerCustomDzikir(
 ): Promise<boolean> {
   if (!isWorkerConfigured() || !token) return false;
   try {
-    const res = await fetchWithTimeout(`${CLOUDFLARE_WORKER_URL}/api/dzikir`, {
-      method: action === 'delete' ? 'DELETE' : 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
+    const res = await fetchWithTimeout(
+      `${CLOUDFLARE_WORKER_URL}/api/dzikir`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(
+          action === 'delete'
+            ? { action: 'delete', id: item.id }
+            : { action: 'upsert', item }
+        ),
       },
-      body: JSON.stringify(action === 'delete' ? { id: item.id } : item),
-    });
+      8000
+    );
     return res.ok;
   } catch {
     return false;
@@ -137,7 +228,11 @@ export async function logoutWorker(token: string): Promise<void> {
       `${CLOUDFLARE_WORKER_URL}/api/auth/logout`,
       {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
       },
       5000
     );
