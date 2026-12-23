@@ -63,9 +63,18 @@ interface PlaybackCursor {
   repeatCount: number;
 }
 
+interface ChapterStreamCache {
+  audioUrl: string;
+  timings: Record<number, VerseTiming>;
+  orderedTimings: VerseTiming[];
+}
+
+type ActiveMode =
+  | { kind: 'chapter'; surah: number; trackStartSec: number; trackEndSec: number; qari: string }
+  | { kind: 'ayat'; surah: number; ayatNo: number; qari: string };
+
 const REPEAT_OPTIONS = [1, 3, 5, 7, 10, 0] as const;
 
-// Maps Ruqyah qari IDs to deterministic CDN folders for synchronous lock-screen transitions
 const EQURAN_QARI_FOLDERS: Record<string, string> = {
   '01': 'Abdullah-Al-Juhany',
   '02': 'Abdul-Muhsin-Al-Qasim',
@@ -74,14 +83,61 @@ const EQURAN_QARI_FOLDERS: Record<string, string> = {
   '05': 'Misyari-Rasyid-Al-Afasi',
 };
 
-// Maps equran.id Ruqyah qari IDs to Quran.com recitation IDs (for BunnyCDN mirror + word segments)
-const QC_QARI_MAP: Record<string, { qcId: string; versesFolder: string }> = {
-  '05': { qcId: '7', versesFolder: 'Alafasy/mp3' },
-  '03': { qcId: '3', versesFolder: 'Sudais/mp3' },
+// Direct Quran.com full-surah & per-ayat mirrors (CORS-enabled, Accept-Ranges: bytes)
+const QC_QARI_MAP: Record<string, { qcId: string; versesFolder: string; chapterSlug: string }> = {
+  '05': {
+    qcId: '7',
+    versesFolder: 'Alafasy/mp3',
+    chapterSlug: 'mishari_al_afasy',
+  },
+  '03': {
+    qcId: '3',
+    versesFolder: 'Sudais/mp3',
+    chapterSlug: 'abdurrahmaan_as_sudais',
+  },
 };
 
 const MAX_RETRY_PER_URL = 2;
 const WATCHDOG_STALL_MS = 10000;
+
+/**
+ * Generates a 4-second pure digital-silence (all 0x00 PCM samples, -infinity dB) WAV Blob URL.
+ * Zero hiss, zero clicks, zero pops. Keeps Android/iOS browser AudioFocus & MediaSession alive
+ * seamlessly across track swaps when the browser is minimized or the phone screen is locked.
+ */
+let cachedSilenceUrl: string | null = null;
+function getPureSilenceWavUrl(): string {
+  if (cachedSilenceUrl) return cachedSilenceUrl;
+  const sampleRate = 8000;
+  const numSamples = sampleRate * 4; // 4 seconds
+  const dataSize = numSamples * 2; // 16-bit mono
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // bits per sample
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+  // Bytes 44..end are already 0x00 — pure mathematical silence!
+
+  cachedSilenceUrl = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+  return cachedSilenceUrl;
+}
 
 function pad3(n: number): string {
   return String(n).padStart(3, '0');
@@ -94,12 +150,7 @@ function getCursorTrackInfo(cur: PlaybackCursor) {
   return { cat, track, ayatNo };
 }
 
-/**
- * Pure synchronous URL builder for isolated per-ayat MP3s.
- * Critical for background/lock-screen playback so `ended` -> `audio.src = next` -> `audio.play()`
- * runs in the SAME synchronous tick with zero fetch/setTimeout delay.
- */
-function buildDirectAudioCandidates(
+function buildDirectAyatCandidates(
   surahNo: number,
   ayatNo: number,
   qari: string,
@@ -112,20 +163,30 @@ function buildDirectAudioCandidates(
   if (qc) {
     urls.push(`https://verses.quran.com/${qc.versesFolder}/${fileKey}`);
   }
-
   const folder = EQURAN_QARI_FOLDERS[qari];
   if (folder) {
     const directEq = `https://cdn.equran.id/audio-partial/${folder}/${fileKey}`;
     if (!urls.includes(directEq)) urls.push(directEq);
   }
-
   const mappedEq = ayatFallbackMap?.[qari];
   if (mappedEq && !urls.includes(mappedEq)) {
     urls.push(mappedEq);
   }
-
-  // Intentionally never fall back to a different qari to prevent mismatched voices.
   return urls;
+}
+
+function getSafeVerseEndMs(
+  timing: VerseTiming,
+  nextTiming?: VerseTiming
+): number {
+  const segs = timing.segments || [];
+  const lastSegEnd = segs.length > 0 ? segs[segs.length - 1].end : timing.timestampTo;
+  // Add small natural trailing breath margin while NEVER crossing into next verse
+  const desired = Math.max(lastSegEnd + 110, timing.timestampTo - 90);
+  if (nextTiming) {
+    return Math.min(desired, nextTiming.timestampFrom - 55);
+  }
+  return Math.min(desired, timing.timestampTo);
 }
 
 export function RuqyahView({
@@ -168,9 +229,10 @@ export function RuqyahView({
   const clampedVolume = Math.max(0, Math.min(1, volume));
   const hasExactSegments = Boolean(QC_QARI_MAP[qari] && activeTiming?.segments?.length);
 
-  // Refs for rock-solid background/lock-screen playback
+  // Audio refs — ONE main recitation element + ONE pure digital-silence keep-alive anchor.
+  // Never create a second media-loading preload <audio> element (steals Android AudioFocus!).
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const preloadRef = useRef<HTMLAudioElement | null>(null);
+  const anchorRef = useRef<HTMLAudioElement | null>(null);
   const readingCardRef = useRef<HTMLDivElement | null>(null);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
 
@@ -178,11 +240,13 @@ export function RuqyahView({
   const wordsCacheRef = useRef<
     Record<string, { words: WordData[]; juzNumber?: number; pageNumber?: number }>
   >({});
-  const timingsCacheRef = useRef<Record<string, Record<number, VerseTiming>>>({});
+  const chapterCacheRef = useRef<Record<string, ChapterStreamCache>>({});
 
   const shouldPlayRef = useRef(false);
   const playGenRef = useRef(0);
+  const advancingTrackRef = useRef(false);
   const activeUrlRef = useRef('');
+  const activeModeRef = useRef<ActiveMode | null>(null);
   const candidatesRef = useRef<string[]>([]);
   const candidateIdxRef = useRef(0);
   const retryCountRef = useRef(0);
@@ -191,8 +255,8 @@ export function RuqyahView({
   const retryTimerRef = useRef<number | null>(null);
   const watchdogTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
+  const pendingSeekSecRef = useRef<number | null>(null);
 
-  // Always-fresh mirrors (never wait for React state in background/lock screen)
   const cursorRef = useRef<PlaybackCursor>({ catKey, trackIdx, ayatOffset, repeatCount });
   const repeatMaxRef = useRef(repeatMax);
   repeatMaxRef.current = repeatMax;
@@ -205,12 +269,39 @@ export function RuqyahView({
   const qariRef = useRef(qari);
   qariRef.current = qari;
 
-  // Keep cursorRef in sync when UI state updates from mount
   const syncReactCursor = useCallback((cur: PlaybackCursor) => {
     setCatKey(cur.catKey);
     setTrackIdx(cur.trackIdx);
     setAyatOffset(cur.ayatOffset);
     setRepeatCount(cur.repeatCount);
+  }, []);
+
+  // Pure digital-silence anchor control (keeps browser background audio session alive across swaps)
+  const startSilenceAnchor = useCallback(() => {
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    try {
+      const url = getPureSilenceWavUrl();
+      if (anchor.src !== url) anchor.src = url;
+      anchor.muted = false;
+      anchor.volume = 1;
+      anchor.loop = true;
+      if (anchor.paused) {
+        anchor.play().catch(() => {});
+      }
+    } catch {
+      // Ignore unsupported audio error
+    }
+  }, []);
+
+  const stopSilenceAnchor = useCallback(() => {
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    try {
+      anchor.pause();
+    } catch {
+      // Ignore
+    }
   }, []);
 
   const requestWakeLock = useCallback(async () => {
@@ -219,11 +310,10 @@ export function RuqyahView({
         wakeLock?: { request: (type: string) => Promise<{ release: () => Promise<void> }> };
       };
       if (nav.wakeLock && !wakeLockRef.current && !document.hidden) {
-        const sentinel = await nav.wakeLock.request('screen');
-        wakeLockRef.current = sentinel;
+        wakeLockRef.current = await nav.wakeLock.request('screen');
       }
     } catch {
-      // Ignore unsupported wakeLock (playback still runs via MediaSession)
+      // Ignore unsupported wakeLock
     }
   }, []);
 
@@ -237,7 +327,7 @@ export function RuqyahView({
     try {
       navigator.mediaSession.playbackState = state;
     } catch {
-      // Ignore unsupported playbackState
+      // Ignore
     }
   }, []);
 
@@ -258,7 +348,7 @@ export function RuqyahView({
         artwork: [{ src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' }],
       });
     } catch {
-      // Ignore unsupported MediaMetadata
+      // Ignore
     }
   }, []);
 
@@ -268,16 +358,24 @@ export function RuqyahView({
     }
     const now = Date.now();
     if (!force && now - lastPosStateRef.current < 1000) return;
-    if (!Number.isFinite(el.duration) || el.duration <= 0) return;
+
+    const mode = activeModeRef.current;
+    let dispDur = el.duration;
+    let dispPos = el.currentTime;
+    if (mode?.kind === 'chapter') {
+      dispDur = Math.max(0.1, mode.trackEndSec - mode.trackStartSec);
+      dispPos = Math.max(0, Math.min(dispDur, el.currentTime - mode.trackStartSec));
+    }
+    if (!Number.isFinite(dispDur) || dispDur <= 0) return;
     lastPosStateRef.current = now;
     try {
       navigator.mediaSession.setPositionState({
-        duration: el.duration,
+        duration: dispDur,
         playbackRate: el.playbackRate || 1,
-        position: Math.max(0, Math.min(el.duration, el.currentTime || 0)),
+        position: Math.max(0, Math.min(dispDur, dispPos || 0)),
       });
     } catch {
-      // Ignore invalid positionState edge cases
+      // Ignore invalid positionState
     }
   }, []);
 
@@ -314,17 +412,10 @@ export function RuqyahView({
     }
   }, []);
 
-  // Compute the next position strictly following track -> repeat -> next track rules
-  const computeNextCursor = useCallback(
+  // Compute next whole track (used when in continuous chapter mode or skipping past end)
+  const computeNextTrackCursor = useCallback(
     (cur: PlaybackCursor): PlaybackCursor | null => {
       const c = RUQYAH_CATALOG[cur.catKey];
-      const tr = c.tracks[cur.trackIdx];
-      if (!tr) return null;
-      const len = tr.end - tr.start + 1;
-
-      if (cur.ayatOffset + 1 < len) {
-        return { ...cur, ayatOffset: cur.ayatOffset + 1 };
-      }
       if (repeatMaxRef.current === 0 || cur.repeatCount + 1 < repeatMaxRef.current) {
         return { ...cur, repeatCount: cur.repeatCount + 1, ayatOffset: 0 };
       }
@@ -341,37 +432,73 @@ export function RuqyahView({
     []
   );
 
-  // Immediately warm HTTP cache for the upcoming ayat (muted, never steals audio session)
-  const preloadUpcomingAyat = useCallback(
+  // Compute next ayat cursor (per-ayat mode)
+  const computeNextAyatCursor = useCallback(
+    (cur: PlaybackCursor): PlaybackCursor | null => {
+      const c = RUQYAH_CATALOG[cur.catKey];
+      const tr = c.tracks[cur.trackIdx];
+      if (!tr) return null;
+      const len = tr.end - tr.start + 1;
+      if (cur.ayatOffset + 1 < len) {
+        return { ...cur, ayatOffset: cur.ayatOffset + 1 };
+      }
+      return computeNextTrackCursor(cur);
+    },
+    [computeNextTrackCursor]
+  );
+
+  // Pre-warm CORS-enabled next ayat file using fetch() (never touches OS audio focus!)
+  const prewarmHttpCache = useCallback(
     (cur: PlaybackCursor, qariId: string) => {
-      const preloadEl = preloadRef.current;
-      if (!preloadEl) return;
-      const next = computeNextCursor(cur);
+      const qc = QC_QARI_MAP[qariId];
+      if (!qc) return;
+      const next = computeNextAyatCursor(cur);
       if (!next) return;
       const { track: nextTr, ayatNo: nextNo } = getCursorTrackInfo(next);
       if (!nextTr) return;
-      const urls = buildDirectAudioCandidates(nextTr.surah, nextNo, qariId);
-      if (urls[0] && preloadEl.src !== urls[0]) {
-        preloadEl.src = urls[0];
-        preloadEl.load();
-      }
+      const url = `https://verses.quran.com/${qc.versesFolder}/${pad3(nextTr.surah)}${pad3(nextNo)}.mp3`;
+      fetch(url, { mode: 'cors', cache: 'force-cache' }).catch(() => {});
     },
-    [computeNextCursor]
+    [computeNextAyatCursor]
+  );
+
+  // Resolve continuous chapter stream info ONLY if already cached & multi-ayat & non-Baqarah (instant, synchronous!)
+  const getCachedChapterRange = useCallback(
+    (cur: PlaybackCursor, qariId: string): { cache: ChapterStreamCache; startSec: number; endSec: number } | null => {
+      const qc = QC_QARI_MAP[qariId];
+      if (!qc) return null;
+      const { track: tr } = getCursorTrackInfo(cur);
+      if (!tr) return null;
+      // Only use continuous full-surah stream when track has >= 2 ayat (zero cut between ayat!)
+      if (tr.end <= tr.start) return null;
+      const cache = chapterCacheRef.current[`${qc.qcId}:${tr.surah}`];
+      if (!cache?.audioUrl) return null;
+      const startTiming = cache.timings[tr.start];
+      const endTiming = cache.timings[tr.end];
+      if (!startTiming || !endTiming) return null;
+      const nextTiming = cache.timings[tr.end + 1];
+      const startSec = Math.max(0, startTiming.timestampFrom / 1000);
+      const endSec = Math.max(startSec + 0.5, getSafeVerseEndMs(endTiming, nextTiming) / 1000);
+      return { cache, startSec, endSec };
+    },
+    []
   );
 
   /**
-   * SYNCHRONOUS background-safe audio launcher.
-   * NEVER pauses before swapping when called from `ended`, NEVER awaits fetch/setTimeout,
-   * keeping Android Chrome & iOS Safari lock-screen media sessions continuously alive.
+   * SYNCHRONOUS background-safe playback engine.
+   * - Uses continuous full-surah stream for multi-ayat tracks when cached (ZERO src swaps across ayat!)
+   * - Never calls audio.load() during normal transitions (prevents dropping Android AudioFocus!)
+   * - Keeps pure zero-amplitude WAV silence anchor active across track swaps
    */
   const playCursorSync = useCallback(
     (
       cur: PlaybackCursor,
       qariId: string,
       options: {
-        resumeTime?: number;
+        resumeOffsetSec?: number;
         isRetry?: boolean;
-        fromEndedEvent?: boolean;
+        fromBackgroundAdvance?: boolean;
+        forceAyatMode?: boolean;
         skipReactSync?: boolean;
       } = {}
     ) => {
@@ -379,48 +506,21 @@ export function RuqyahView({
       if (!audio) return;
 
       const {
-        resumeTime = 0,
+        resumeOffsetSec = 0,
         isRetry = false,
-        fromEndedEvent = false,
+        fromBackgroundAdvance = false,
+        forceAyatMode = false,
         skipReactSync = false,
       } = options;
 
       const myGen = ++playGenRef.current;
+      advancingTrackRef.current = false;
       clearTimers();
       cursorRef.current = cur;
-
-      if (!skipReactSync) {
-        syncReactCursor(cur);
-      }
+      if (!skipReactSync) syncReactCursor(cur);
 
       const { track: curTrack, ayatNo } = getCursorTrackInfo(cur);
       if (!curTrack) return;
-
-      if (!isRetry) {
-        const cachedAyat = surahCacheRef.current[curTrack.surah]?.ayat.find(
-          (a) => a.nomorAyat === ayatNo
-        );
-        candidatesRef.current = buildDirectAudioCandidates(
-          curTrack.surah,
-          ayatNo,
-          qariId,
-          cachedAyat?.audio
-        );
-        candidateIdxRef.current = 0;
-        retryCountRef.current = 0;
-        clearTartilDomHighlights();
-      }
-
-      const url = candidatesRef.current[candidateIdxRef.current];
-      if (!url) {
-        shouldPlayRef.current = false;
-        setIsPlaying(false);
-        setIsBuffering(false);
-        setMediaPlaybackState('none');
-        setAudioNotice('Audio ayat ini tidak tersedia untuk qari terpilih.');
-        releaseWakeLock();
-        return;
-      }
 
       onPauseMurottal();
       shouldPlayRef.current = true;
@@ -428,34 +528,105 @@ export function RuqyahView({
       setIsBuffering(true);
       setIsPlaying(true);
 
-      // Only pause explicitly when NOT transitioning from an ended event (preserves iOS/Android audio session)
-      if (!fromEndedEvent && isRetry) {
-        try {
-          audio.pause();
-        } catch {
-          // Ignore
+      // Start pure-silence anchor FIRST inside the call stack to keep OS AudioFocus unbroken
+      startSilenceAnchor();
+
+      // Decide playback mode: continuous full-surah stream vs isolated per-ayat MP3
+      const chRange =
+        !forceAyatMode && !isRetry ? getCachedChapterRange(cur, qariId) : null;
+
+      let targetUrl = '';
+      let targetSeekSec = 0;
+      let nextMode: ActiveMode;
+
+      if (chRange) {
+        const curAyatTiming = chRange.cache.timings[ayatNo];
+        const ayatStartSec = curAyatTiming
+          ? Math.max(chRange.startSec, curAyatTiming.timestampFrom / 1000)
+          : chRange.startSec;
+        targetUrl = chRange.cache.audioUrl;
+        targetSeekSec =
+          resumeOffsetSec > 0.25 ? ayatStartSec + resumeOffsetSec : ayatStartSec;
+        nextMode = {
+          kind: 'chapter',
+          surah: curTrack.surah,
+          trackStartSec: chRange.startSec,
+          trackEndSec: chRange.endSec,
+          qari: qariId,
+        };
+        candidatesRef.current = [targetUrl];
+        candidateIdxRef.current = 0;
+        retryCountRef.current = 0;
+      } else {
+        if (!isRetry) {
+          const cachedAyat = surahCacheRef.current[curTrack.surah]?.ayat.find(
+            (a) => a.nomorAyat === ayatNo
+          );
+          candidatesRef.current = buildDirectAyatCandidates(
+            curTrack.surah,
+            ayatNo,
+            qariId,
+            cachedAyat?.audio
+          );
+          candidateIdxRef.current = 0;
+          retryCountRef.current = 0;
+          clearTartilDomHighlights();
         }
+        targetUrl = candidatesRef.current[candidateIdxRef.current] || '';
+        targetSeekSec = resumeOffsetSec > 0.25 ? resumeOffsetSec : 0;
+        nextMode = { kind: 'ayat', surah: curTrack.surah, ayatNo, qari: qariId };
       }
 
-      const needsNewSrc = activeUrlRef.current !== url || isRetry;
-      if (needsNewSrc) {
-        activeUrlRef.current = url;
-        audio.src = url;
-        // Calling load() only when needed ensures immediate synchronous source swap
-        if (isRetry || resumeTime === 0) {
-          audio.load();
+      if (!targetUrl) {
+        shouldPlayRef.current = false;
+        setIsPlaying(false);
+        setIsBuffering(false);
+        setMediaPlaybackState('none');
+        stopSilenceAnchor();
+        releaseWakeLock();
+        setAudioNotice('Audio ayat ini tidak tersedia untuk qari terpilih.');
+        return;
+      }
+
+      activeModeRef.current = nextMode;
+      const sameSource = activeUrlRef.current === targetUrl && !isRetry;
+
+      // Enable native <audio loop> when repeating a single-ayat track infinitely!
+      const isSingleAyatInfinite =
+        nextMode.kind === 'ayat' &&
+        curTrack.start === curTrack.end &&
+        repeatMaxRef.current === 0;
+      audio.loop = isSingleAyatInfinite;
+
+      if (sameSource) {
+        // Same continuous stream: just seek cleanly with ZERO src swap!
+        try {
+          if (Math.abs(audio.currentTime - targetSeekSec) > 0.15) {
+            audio.currentTime = targetSeekSec;
+          }
+          pendingSeekSecRef.current = null;
+        } catch {
+          pendingSeekSecRef.current = targetSeekSec;
         }
+      } else {
+        // Swap src WITHOUT calling audio.load() (calling load() drops Android MediaSession!)
+        activeUrlRef.current = targetUrl;
+        pendingSeekSecRef.current = targetSeekSec > 0.05 ? targetSeekSec : null;
+        if (!fromBackgroundAdvance && isRetry) {
+          try {
+            audio.pause();
+          } catch {
+            // Ignore
+          }
+        }
+        audio.src = targetUrl;
         if (!isRetry) {
           setCurrentTime(0);
-          setDuration(0);
-        }
-      }
-
-      if (resumeTime > 0.25) {
-        try {
-          audio.currentTime = resumeTime;
-        } catch {
-          // Applied once metadata arrives
+          setDuration(
+            nextMode.kind === 'chapter'
+              ? Math.max(0.1, nextMode.trackEndSec - nextMode.trackStartSec)
+              : 0
+          );
         }
       }
 
@@ -468,14 +639,72 @@ export function RuqyahView({
 
       updateMediaSessionMetadata(cur, qariId);
       setMediaPlaybackState('playing');
-      preloadUpcomingAyat(cur, qariId);
+      if (nextMode.kind === 'ayat') {
+        prewarmHttpCache(cur, qariId);
+      }
+      // Always pre-cache next track metadata (even while minimized) so tracks 3+ stay in continuous stream mode
+      const upcomingTrackCur = computeNextTrackCursor(cur);
+      if (upcomingTrackCur) {
+        const { track: upcomingTr } = getCursorTrackInfo(upcomingTrackCur);
+        if (upcomingTr && upcomingTr.end > upcomingTr.start) {
+          const qcInfo = QC_QARI_MAP[qariId];
+          if (qcInfo && !chapterCacheRef.current[`${qcInfo.qcId}:${upcomingTr.surah}`]) {
+            fetch(`${QURAN_COM_API}/chapter_recitations/${qcInfo.qcId}/${upcomingTr.surah}?segments=true`)
+              .then((r) => r.json())
+              .then((json: {
+                audio_file?: {
+                  audio_url?: string;
+                  timestamps?: Array<{
+                    verse_key: string;
+                    timestamp_from: number;
+                    timestamp_to: number;
+                    segments?: number[][];
+                  }>;
+                };
+              }) => {
+                const af = json.audio_file;
+                if (!af?.audio_url) return;
+                const timings: Record<number, VerseTiming> = {};
+                const orderedTimings: VerseTiming[] = [];
+                for (const t of af.timestamps || []) {
+                  const aNo = Number(t.verse_key.split(':')[1]);
+                  const segments = (t.segments || [])
+                    .filter((s) => s.length >= 3)
+                    .map((s) => ({ pos: s[0], start: s[1], end: s[2] }));
+                  const vt: VerseTiming = {
+                    ayatNo: aNo,
+                    verseKey: t.verse_key,
+                    timestampFrom: t.timestamp_from,
+                    timestampTo: t.timestamp_to,
+                    segments,
+                  };
+                  timings[aNo] = vt;
+                  orderedTimings.push(vt);
+                }
+                chapterCacheRef.current[`${qcInfo.qcId}:${upcomingTr.surah}`] = {
+                  audioUrl: af.audio_url,
+                  timings,
+                  orderedTimings,
+                };
+              })
+              .catch(() => {});
+          }
+        }
+      }
 
-      // Fire play() synchronously in the same call stack!
       const playPromise = audio.play();
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise
           .then(() => {
             if (playGenRef.current !== myGen) return;
+            if (pendingSeekSecRef.current !== null) {
+              try {
+                audio.currentTime = pendingSeekSecRef.current;
+                pendingSeekSecRef.current = null;
+              } catch {
+                // Will be applied in onLoadedMetadata
+              }
+            }
             lastProgressRef.current = { time: audio.currentTime || 0, at: Date.now() };
             setIsPlaying(true);
             setIsBuffering(false);
@@ -490,27 +719,36 @@ export function RuqyahView({
               shouldPlayRef.current = false;
               setIsPlaying(false);
               setIsBuffering(false);
+              stopSilenceAnchor();
               setMediaPlaybackState('paused');
               setAudioNotice('Ketuk tombol Putar untuk memulai audio Ruqyah.');
               return;
             }
-            // Transient load/network error -> retry synchronously or switch CDN mirror
+            // Retry or switch cleanly from chapter stream to isolated ayat MP3
+            if (nextMode.kind === 'chapter') {
+              playCursorSync(cur, qariId, {
+                resumeOffsetSec: 0,
+                forceAyatMode: true,
+                skipReactSync: true,
+              });
+              return;
+            }
             if (retryCountRef.current < MAX_RETRY_PER_URL) {
               retryCountRef.current += 1;
               retryTimerRef.current = window.setTimeout(() => {
                 if (playGenRef.current === myGen && shouldPlayRef.current) {
                   playCursorSync(cursorRef.current, qariRef.current, {
-                    resumeTime,
+                    resumeOffsetSec,
                     isRetry: true,
                     skipReactSync: true,
                   });
                 }
-              }, 450);
+              }, 400);
             } else if (candidateIdxRef.current + 1 < candidatesRef.current.length) {
               candidateIdxRef.current += 1;
               retryCountRef.current = 0;
               playCursorSync(cursorRef.current, qariRef.current, {
-                resumeTime,
+                resumeOffsetSec,
                 isRetry: true,
                 skipReactSync: true,
               });
@@ -518,6 +756,7 @@ export function RuqyahView({
               shouldPlayRef.current = false;
               setIsPlaying(false);
               setIsBuffering(false);
+              stopSilenceAnchor();
               setMediaPlaybackState('paused');
               setAudioNotice('Gagal memuat audio. Periksa koneksi lalu tekan Putar.');
               releaseWakeLock();
@@ -525,7 +764,7 @@ export function RuqyahView({
           });
       }
 
-      // Stall recovery watchdog — only fires on genuine stuck buffering (readyState < 3)
+      // Gentle stall recovery — only fires when network genuinely stalls (readyState < 3)
       watchdogTimerRef.current = window.setInterval(() => {
         const el = audioRef.current;
         if (!el || !shouldPlayRef.current || el.ended) return;
@@ -537,11 +776,20 @@ export function RuqyahView({
         }
         if (el.readyState < 3 && now - lastProgressRef.current.at >= WATCHDOG_STALL_MS) {
           lastProgressRef.current = { time: el.currentTime, at: now };
+          const modeNow = activeModeRef.current;
+          if (modeNow?.kind === 'chapter') {
+            playCursorSync(cursorRef.current, qariRef.current, {
+              resumeOffsetSec: 0,
+              forceAyatMode: true,
+              skipReactSync: true,
+            });
+            return;
+          }
           if (retryCountRef.current < MAX_RETRY_PER_URL) {
             retryCountRef.current += 1;
             setAudioNotice('Koneksi melambat, memulihkan audio...');
             playCursorSync(cursorRef.current, qariRef.current, {
-              resumeTime: el.currentTime,
+              resumeOffsetSec: el.currentTime,
               isRetry: true,
               skipReactSync: true,
             });
@@ -550,7 +798,7 @@ export function RuqyahView({
             retryCountRef.current = 0;
             setAudioNotice('Beralih ke server audio cadangan...');
             playCursorSync(cursorRef.current, qariRef.current, {
-              resumeTime: el.currentTime,
+              resumeOffsetSec: el.currentTime,
               isRetry: true,
               skipReactSync: true,
             });
@@ -561,12 +809,116 @@ export function RuqyahView({
     [
       clearTartilDomHighlights,
       clearTimers,
+      computeNextTrackCursor,
+      getCachedChapterRange,
       onPauseMurottal,
-      preloadUpcomingAyat,
+      prewarmHttpCache,
       releaseWakeLock,
       requestWakeLock,
       setMediaPlaybackState,
+      startSilenceAnchor,
+      stopSilenceAnchor,
       syncReactCursor,
+      updateMediaSessionMetadata,
+    ]
+  );
+
+  // Check chapter boundaries & auto-update current ayat during continuous full-surah playback.
+  // Called from BOTH onTimeUpdate (works when browser is minimized!) AND rAF (smooth when active).
+  const syncChapterPlayback = useCallback(
+    (audio: HTMLAudioElement) => {
+      const mode = activeModeRef.current;
+      if (!mode || mode.kind !== 'chapter' || !shouldPlayRef.current || advancingTrackRef.current) {
+        return;
+      }
+      const qc = QC_QARI_MAP[mode.qari];
+      if (!qc) return;
+      const cache = chapterCacheRef.current[`${qc.qcId}:${mode.surah}`];
+      if (!cache) return;
+
+      const cur = cursorRef.current;
+      const { track: tr } = getCursorTrackInfo(cur);
+      if (!tr || tr.surah !== mode.surah) return;
+
+      const nowSec = audio.currentTime;
+      const nowMs = nowSec * 1000;
+
+      // Clean boundary transition BEFORE next ayat/surah bleeds in
+      if (nowSec >= mode.trackEndSec - 0.08) {
+        advancingTrackRef.current = true;
+        const next = computeNextTrackCursor(cur);
+        if (!next) {
+          playGenRef.current += 1;
+          shouldPlayRef.current = false;
+          clearTimers();
+          stopRaf();
+          clearTartilDomHighlights();
+          audio.pause();
+          stopSilenceAnchor();
+          setIsPlaying(false);
+          setIsBuffering(false);
+          setCurrentTime(0);
+          setMediaPlaybackState('none');
+          releaseWakeLock();
+          advancingTrackRef.current = false;
+          return;
+        }
+
+        // Repeating the exact same track -> seek straight back to start with ZERO src swap!
+        if (next.catKey === cur.catKey && next.trackIdx === cur.trackIdx) {
+          cursorRef.current = next;
+          try {
+            audio.currentTime = mode.trackStartSec;
+          } catch {
+            // Ignore
+          }
+          setCurrentTime(0);
+          setRepeatCount(next.repeatCount);
+          setAyatOffset(0);
+          updateMediaSessionMetadata(next, mode.qari);
+          advancingTrackRef.current = false;
+          return;
+        }
+
+        // Advancing to a different track seamlessly
+        playCursorSync(next, qariRef.current, {
+          resumeOffsetSec: 0,
+          fromBackgroundAdvance: true,
+        });
+        return;
+      }
+
+      // Track which ayat inside the range is currently being recited (updates badge & Tartil)
+      const activeVerse = cache.orderedTimings.find(
+        (vt) =>
+          vt.ayatNo >= tr.start &&
+          vt.ayatNo <= tr.end &&
+          nowMs >= vt.timestampFrom &&
+          nowMs <= vt.timestampTo
+      );
+      if (activeVerse) {
+        const expectedOffset = activeVerse.ayatNo - tr.start;
+        if (expectedOffset !== cur.ayatOffset) {
+          const updated: PlaybackCursor = { ...cur, ayatOffset: expectedOffset };
+          cursorRef.current = updated;
+          timingRef.current = activeVerse;
+          if (!document.hidden) {
+            setAyatOffset(expectedOffset);
+            setActiveTiming(activeVerse);
+          }
+          updateMediaSessionMetadata(updated, mode.qari);
+        }
+      }
+    },
+    [
+      clearTartilDomHighlights,
+      clearTimers,
+      computeNextTrackCursor,
+      playCursorSync,
+      releaseWakeLock,
+      setMediaPlaybackState,
+      stopRaf,
+      stopSilenceAnchor,
       updateMediaSessionMetadata,
     ]
   );
@@ -579,11 +931,11 @@ export function RuqyahView({
       audio.volume = clampedVolume;
       audio.muted = clampedVolume === 0;
     } catch {
-      // iOS Safari hardware volume
+      // iOS hardware volume
     }
   }, [clampedVolume]);
 
-  // Smooth rAF loop for Tartil word / char / latin / arti highlight sync (pauses while screen off)
+  // Smooth rAF loop for Tartil word/char/latin/arti highlight sync (pauses while screen off)
   const updateTartilFrame = useCallback(() => {
     const audio = audioRef.current;
     if (!audio || audio.paused || document.hidden) {
@@ -591,6 +943,9 @@ export function RuqyahView({
       return;
     }
 
+    syncChapterPlayback(audio);
+
+    const mode = activeModeRef.current;
     const nowMs = audio.currentTime * 1000;
     const root = readingCardRef.current;
 
@@ -608,24 +963,42 @@ export function RuqyahView({
         let activeSegRatio = 0;
 
         if (QC_QARI_MAP[qariRef.current] && tm?.segments?.length) {
-          const rawSpan = Math.max(1, tm.timestampTo - tm.timestampFrom);
-          const scale = audioDurMs > 0 ? audioDurMs / rawSpan : 1;
-          for (const seg of tm.segments) {
-            const relStart = Math.max(0, (seg.start - tm.timestampFrom) * scale);
-            const relEnd = Math.max(relStart + 1, (seg.end - tm.timestampFrom) * scale);
-            if (nowMs >= relStart && nowMs <= relEnd) {
-              activePos = seg.pos;
-              activeSegRatio = Math.min(
-                1,
-                Math.max(0, (nowMs - relStart) / Math.max(1, relEnd - relStart))
-              );
-              break;
-            } else if (nowMs > relEnd) {
-              activePos = seg.pos;
-              activeSegRatio = 1;
+          if (mode?.kind === 'chapter') {
+            // Exact native chapter timestamps — zero drift!
+            for (const seg of tm.segments) {
+              if (nowMs >= seg.start && nowMs <= seg.end) {
+                activePos = seg.pos;
+                activeSegRatio = Math.min(
+                  1,
+                  Math.max(0, (nowMs - seg.start) / Math.max(1, seg.end - seg.start))
+                );
+                break;
+              } else if (nowMs > seg.end) {
+                activePos = seg.pos;
+                activeSegRatio = 1;
+              }
+            }
+          } else {
+            // Relative timestamps normalized for isolated per-ayat MP3
+            const rawSpan = Math.max(1, tm.timestampTo - tm.timestampFrom);
+            const scale = audioDurMs > 0 ? audioDurMs / rawSpan : 1;
+            for (const seg of tm.segments) {
+              const relStart = Math.max(0, (seg.start - tm.timestampFrom) * scale);
+              const relEnd = Math.max(relStart + 1, (seg.end - tm.timestampFrom) * scale);
+              if (nowMs >= relStart && nowMs <= relEnd) {
+                activePos = seg.pos;
+                activeSegRatio = Math.min(
+                  1,
+                  Math.max(0, (nowMs - relStart) / Math.max(1, relEnd - relStart))
+                );
+                break;
+              } else if (nowMs > relEnd) {
+                activePos = seg.pos;
+                activeSegRatio = 1;
+              }
             }
           }
-        } else if (audioDurMs > 0) {
+        } else if (audioDurMs > 0 && mode?.kind === 'ayat') {
           const leadMs = Math.min(280, audioDurMs * 0.035);
           const tailMs = Math.min(360, audioDurMs * 0.045);
           const usableMs = Math.max(1, audioDurMs - leadMs - tailMs);
@@ -731,26 +1104,31 @@ export function RuqyahView({
     }
 
     rafRef.current = requestAnimationFrame(updateTartilFrame);
-  }, []);
+  }, [syncChapterPlayback]);
 
-  // Re-sync UI & Tartil immediately when unlocking phone / returning from background
+  // Re-sync UI & Tartil immediately when unlocking phone / returning from minimized browser
   useEffect(() => {
     const onVisibility = () => {
       if (document.hidden) {
         stopRaf();
         return;
       }
-      // Screen is awake again: sync React cursor with live background playback cursor
       const liveCur = cursorRef.current;
       syncReactCursor(liveCur);
       const audio = audioRef.current;
       if (audio) {
         lastProgressRef.current = { time: audio.currentTime || 0, at: Date.now() };
-        setCurrentTime(audio.currentTime || 0);
-        if (Number.isFinite(audio.duration) && audio.duration > 0) {
-          setDuration(audio.duration);
+        const mode = activeModeRef.current;
+        if (mode?.kind === 'chapter') {
+          setDuration(Math.max(0.1, mode.trackEndSec - mode.trackStartSec));
+          setCurrentTime(Math.max(0, audio.currentTime - mode.trackStartSec));
+        } else {
+          setCurrentTime(audio.currentTime || 0);
+          if (Number.isFinite(audio.duration) && audio.duration > 0) {
+            setDuration(audio.duration);
+          }
         }
-        setIsPlaying(!audio.paused);
+        setIsPlaying(!audio.paused || shouldPlayRef.current);
         if (!audio.paused) {
           stopRaf();
           rafRef.current = requestAnimationFrame(updateTartilFrame);
@@ -762,7 +1140,7 @@ export function RuqyahView({
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [requestWakeLock, stopRaf, syncReactCursor, updateTartilFrame]);
 
-  // Stable cached fetchers (for UI text & Tartil word highlights ONLY — never block audio!)
+  // Stable cached fetchers (UI text & continuous chapter stream metadata)
   const fetchSurah = useCallback(async (num: number): Promise<SurahDetail | null> => {
     const cached = surahCacheRef.current[num];
     if (cached) return cached;
@@ -774,7 +1152,7 @@ export function RuqyahView({
         return json.data;
       }
     } catch {
-      // Ignore network failure
+      // Ignore
     }
     return null;
   }, []);
@@ -827,12 +1205,12 @@ export function RuqyahView({
     []
   );
 
-  const fetchSurahTimings = useCallback(
-    async (surahNo: number, qariId: string): Promise<Record<number, VerseTiming> | null> => {
+  const fetchChapterStream = useCallback(
+    async (surahNo: number, qariId: string): Promise<ChapterStreamCache | null> => {
       const qc = QC_QARI_MAP[qariId];
       if (!qc) return null;
       const cacheKey = `${qc.qcId}:${surahNo}`;
-      const cached = timingsCacheRef.current[cacheKey];
+      const cached = chapterCacheRef.current[cacheKey];
       if (cached) return cached;
       try {
         const res = await fetch(
@@ -840,6 +1218,7 @@ export function RuqyahView({
         );
         const json = (await res.json()) as {
           audio_file?: {
+            audio_url?: string;
             timestamps?: Array<{
               verse_key: string;
               timestamp_from: number;
@@ -848,22 +1227,32 @@ export function RuqyahView({
             }>;
           };
         };
-        const map: Record<number, VerseTiming> = {};
-        for (const t of json.audio_file?.timestamps || []) {
+        const af = json.audio_file;
+        if (!af?.audio_url) return null;
+        const timings: Record<number, VerseTiming> = {};
+        const orderedTimings: VerseTiming[] = [];
+        for (const t of af.timestamps || []) {
           const ayatNo = Number(t.verse_key.split(':')[1]);
           const segments = (t.segments || [])
             .filter((s) => s.length >= 3)
             .map((s) => ({ pos: s[0], start: s[1], end: s[2] }));
-          map[ayatNo] = {
+          const vt: VerseTiming = {
             ayatNo,
             verseKey: t.verse_key,
             timestampFrom: t.timestamp_from,
             timestampTo: t.timestamp_to,
             segments,
           };
+          timings[ayatNo] = vt;
+          orderedTimings.push(vt);
         }
-        timingsCacheRef.current[cacheKey] = map;
-        return map;
+        const entry: ChapterStreamCache = {
+          audioUrl: af.audio_url,
+          timings,
+          orderedTimings,
+        };
+        chapterCacheRef.current[cacheKey] = entry;
+        return entry;
       } catch {
         return null;
       }
@@ -871,27 +1260,32 @@ export function RuqyahView({
     []
   );
 
-  // SYNCHRONOUS ended handler — switches audio.src & calls play() immediately for lock-screen playback!
+  // SYNCHRONOUS ended handler
   const handleEnded = useCallback(() => {
     const audio = audioRef.current;
-    // Ignore stale ended events from superseded URLs
     if (audio && activeUrlRef.current && audio.currentSrc) {
       try {
-        const curHref = new URL(audio.currentSrc).href;
-        const expectedHref = new URL(activeUrlRef.current).href;
-        if (curHref !== expectedHref) return;
+        if (new URL(audio.currentSrc).href !== new URL(activeUrlRef.current).href) {
+          return;
+        }
       } catch {
         // Ignore URL parsing edge case
       }
     }
 
-    const next = computeNextCursor(cursorRef.current);
+    const mode = activeModeRef.current;
+    const next =
+      mode?.kind === 'chapter'
+        ? computeNextTrackCursor(cursorRef.current)
+        : computeNextAyatCursor(cursorRef.current);
+
     if (!next) {
       playGenRef.current += 1;
       shouldPlayRef.current = false;
       clearTimers();
       stopRaf();
       clearTartilDomHighlights();
+      stopSilenceAnchor();
       setIsPlaying(false);
       setIsBuffering(false);
       setCurrentTime(0);
@@ -900,24 +1294,24 @@ export function RuqyahView({
       return;
     }
 
-    // ZERO setTimeout, ZERO await fetch, ZERO pause() before swap!
     playCursorSync(next, qariRef.current, {
-      resumeTime: 0,
-      isRetry: false,
-      fromEndedEvent: true,
+      resumeOffsetSec: 0,
+      fromBackgroundAdvance: true,
     });
   }, [
     clearTartilDomHighlights,
     clearTimers,
-    computeNextCursor,
+    computeNextAyatCursor,
+    computeNextTrackCursor,
     playCursorSync,
     releaseWakeLock,
     setMediaPlaybackState,
     stopRaf,
+    stopSilenceAnchor,
   ]);
 
   const handleSkipNext = useCallback(() => {
-    const next = computeNextCursor(cursorRef.current);
+    const next = computeNextAyatCursor(cursorRef.current);
     if (!next) {
       playGenRef.current += 1;
       shouldPlayRef.current = false;
@@ -925,6 +1319,7 @@ export function RuqyahView({
       stopRaf();
       clearTartilDomHighlights();
       audioRef.current?.pause();
+      stopSilenceAnchor();
       setIsPlaying(false);
       setIsBuffering(false);
       setMediaPlaybackState('none');
@@ -932,11 +1327,12 @@ export function RuqyahView({
       return;
     }
     if (shouldPlayRef.current || isPlaying) {
-      playCursorSync(next, qariRef.current, { resumeTime: 0, fromEndedEvent: false });
+      playCursorSync(next, qariRef.current, { resumeOffsetSec: 0 });
     } else {
       cursorRef.current = next;
       syncReactCursor(next);
       activeUrlRef.current = '';
+      activeModeRef.current = null;
       setCurrentTime(0);
       setDuration(0);
       updateMediaSessionMetadata(next, qariRef.current);
@@ -944,12 +1340,13 @@ export function RuqyahView({
   }, [
     clearTartilDomHighlights,
     clearTimers,
-    computeNextCursor,
+    computeNextAyatCursor,
     isPlaying,
     playCursorSync,
     releaseWakeLock,
     setMediaPlaybackState,
     stopRaf,
+    stopSilenceAnchor,
     syncReactCursor,
     updateMediaSessionMetadata,
   ]);
@@ -967,7 +1364,8 @@ export function RuqyahView({
       const prevLastOffset = prevTrack ? Math.max(0, prevTrack.end - prevTrack.start) : 0;
       prev = { ...cur, trackIdx: prevTrackIdx, ayatOffset: prevLastOffset, repeatCount: 0 };
     } else if (audioRef.current) {
-      audioRef.current.currentTime = 0;
+      const mode = activeModeRef.current;
+      audioRef.current.currentTime = mode?.kind === 'chapter' ? mode.trackStartSec : 0;
       setCurrentTime(0);
       updateMediaPositionState(audioRef.current, true);
       return;
@@ -975,11 +1373,12 @@ export function RuqyahView({
 
     if (!prev) return;
     if (keepPlaying) {
-      playCursorSync(prev, qariRef.current, { resumeTime: 0, fromEndedEvent: false });
+      playCursorSync(prev, qariRef.current, { resumeOffsetSec: 0 });
     } else {
       cursorRef.current = prev;
       syncReactCursor(prev);
       activeUrlRef.current = '';
+      activeModeRef.current = null;
       setCurrentTime(0);
       setDuration(0);
       updateMediaSessionMetadata(prev, qariRef.current);
@@ -995,18 +1394,28 @@ export function RuqyahView({
   const handleAudioError = useCallback(() => {
     if (!shouldPlayRef.current) return;
     const myGen = playGenRef.current;
+    const modeNow = activeModeRef.current;
+
+    if (modeNow?.kind === 'chapter') {
+      playCursorSync(cursorRef.current, qariRef.current, {
+        resumeOffsetSec: 0,
+        forceAyatMode: true,
+        skipReactSync: true,
+      });
+      return;
+    }
     if (retryCountRef.current < MAX_RETRY_PER_URL) {
       retryCountRef.current += 1;
       setIsBuffering(true);
       retryTimerRef.current = window.setTimeout(() => {
         if (playGenRef.current === myGen && shouldPlayRef.current) {
           playCursorSync(cursorRef.current, qariRef.current, {
-            resumeTime: 0,
+            resumeOffsetSec: 0,
             isRetry: true,
             skipReactSync: true,
           });
         }
-      }, 500);
+      }, 450);
       return;
     }
     if (candidateIdxRef.current + 1 < candidatesRef.current.length) {
@@ -1014,7 +1423,7 @@ export function RuqyahView({
       retryCountRef.current = 0;
       setIsBuffering(true);
       playCursorSync(cursorRef.current, qariRef.current, {
-        resumeTime: 0,
+        resumeOffsetSec: 0,
         isRetry: true,
         skipReactSync: true,
       });
@@ -1023,13 +1432,14 @@ export function RuqyahView({
     shouldPlayRef.current = false;
     setIsPlaying(false);
     setIsBuffering(false);
+    stopSilenceAnchor();
     setMediaPlaybackState('paused');
     setAudioNotice('Gagal memuat audio. Periksa koneksi lalu tekan Putar.');
     releaseWakeLock();
-  }, [playCursorSync, releaseWakeLock, setMediaPlaybackState]);
+  }, [playCursorSync, releaseWakeLock, setMediaPlaybackState, stopSilenceAnchor]);
 
-  // DATA-ONLY loader for UI text, Surah banner, Tartil word-by-word data & timings.
-  // Intentionally NEVER stops, pauses, or restarts <audio> so background playback stays unbroken!
+  // DATA-ONLY loader for UI text, Surah banner, Tartil word-by-word data & chapter timings.
+  // Never stops or disrupts active <audio> playback!
   useEffect(() => {
     if (!track) return;
     let cancelled = false;
@@ -1042,8 +1452,8 @@ export function RuqyahView({
     Promise.all([
       fetchSurah(track.surah),
       fetchVerseWords(track.surah, targetAyatNo),
-      fetchSurahTimings(track.surah, qari),
-    ]).then(([s, wordInfo, timingsMap]) => {
+      fetchChapterStream(track.surah, qari),
+    ]).then(([s, wordInfo, chStream]) => {
       if (cancelled) return;
       setLoading(false);
       if (!s) return;
@@ -1058,24 +1468,26 @@ export function RuqyahView({
         juzNumber: wordInfo?.juzNumber ?? found.juzNumber,
         pageNumber: wordInfo?.pageNumber ?? found.pageNumber,
       });
-      setActiveTiming(timingsMap?.[found.nomorAyat] || null);
-
-      // Upgrade MediaSession title once Surah Latin name is cached
+      setActiveTiming(chStream?.timings[found.nomorAyat] || null);
       updateMediaSessionMetadata(
         { catKey, trackIdx, ayatOffset, repeatCount },
         qari
       );
 
-      // Warm next ayat metadata/words in background when screen is active
+      // Pre-cache next track's chapter stream metadata even when minimized so background playback stays continuous
+      const nextTrCur = computeNextTrackCursor({ catKey, trackIdx, ayatOffset, repeatCount });
+      if (nextTrCur) {
+        const { track: nTr } = getCursorTrackInfo(nextTrCur);
+        if (nTr) {
+          fetchSurah(nTr.surah);
+          fetchChapterStream(nTr.surah, qari);
+        }
+      }
       if (!document.hidden) {
-        const next = computeNextCursor({ catKey, trackIdx, ayatOffset, repeatCount });
-        if (next) {
-          const { track: nextTr, ayatNo: nextNo } = getCursorTrackInfo(next);
-          if (nextTr) {
-            fetchSurah(nextTr.surah);
-            fetchVerseWords(nextTr.surah, nextNo);
-            fetchSurahTimings(nextTr.surah, qari);
-          }
+        const nextAyatCur = computeNextAyatCursor({ catKey, trackIdx, ayatOffset, repeatCount });
+        if (nextAyatCur) {
+          const { track: nTr, ayatNo: nNo } = getCursorTrackInfo(nextAyatCur);
+          if (nTr) fetchVerseWords(nTr.surah, nNo);
         }
       }
     });
@@ -1086,7 +1498,7 @@ export function RuqyahView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetTrackKey, qari]);
 
-  // Register full Media Session lock-screen transport controls (Play/Pause/Stop/Next/Prev/Seek)
+  // Register full Media Session lock-screen transport controls
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
@@ -1094,17 +1506,21 @@ export function RuqyahView({
       try {
         ms.setActionHandler(action, handler);
       } catch {
-        // Unsupported action
+        // Unsupported
       }
     };
     safeSet('play', () => {
       const audio = audioRef.current;
-      const resumeAt =
-        audio && !audio.ended && audio.currentTime > 0 ? audio.currentTime : 0;
-      playCursorSync(cursorRef.current, qariRef.current, {
-        resumeTime: resumeAt,
-        fromEndedEvent: false,
-      });
+      const mode = activeModeRef.current;
+      let resumeOffset = 0;
+      if (audio && !audio.ended) {
+        if (mode?.kind === 'chapter') {
+          resumeOffset = Math.max(0, audio.currentTime - mode.trackStartSec);
+        } else {
+          resumeOffset = audio.currentTime || 0;
+        }
+      }
+      playCursorSync(cursorRef.current, qariRef.current, { resumeOffsetSec: resumeOffset });
     });
     safeSet('pause', () => {
       playGenRef.current += 1;
@@ -1112,6 +1528,7 @@ export function RuqyahView({
       clearTimers();
       stopRaf();
       audioRef.current?.pause();
+      stopSilenceAnchor();
       setIsPlaying(false);
       setIsBuffering(false);
       setMediaPlaybackState('paused');
@@ -1127,6 +1544,7 @@ export function RuqyahView({
         audioRef.current.pause();
         audioRef.current.currentTime = 0;
       }
+      stopSilenceAnchor();
       setIsPlaying(false);
       setIsBuffering(false);
       setCurrentTime(0);
@@ -1138,12 +1556,17 @@ export function RuqyahView({
     safeSet('seekto', (details) => {
       const audio = audioRef.current;
       if (!audio || typeof details.seekTime !== 'number') return;
+      const mode = activeModeRef.current;
       try {
-        audio.currentTime = Math.max(0, details.seekTime);
-        setCurrentTime(audio.currentTime);
+        const target =
+          mode?.kind === 'chapter'
+            ? mode.trackStartSec + Math.max(0, details.seekTime)
+            : Math.max(0, details.seekTime);
+        audio.currentTime = target;
+        setCurrentTime(Math.max(0, details.seekTime));
         updateMediaPositionState(audio, true);
       } catch {
-        // Ignore seek error
+        // Ignore
       }
     });
     return () => {
@@ -1163,35 +1586,30 @@ export function RuqyahView({
     releaseWakeLock,
     setMediaPlaybackState,
     stopRaf,
+    stopSilenceAnchor,
     updateMediaPositionState,
   ]);
 
-  // Clear Tartil highlights instantly when user toggles Tartil off
   useEffect(() => {
     if (!tartilSyncMode) clearTartilDomHighlights();
   }, [tartilSyncMode, clearTartilDomHighlights]);
 
-  // Full cleanup on unmount
+  // Clean unmount when leaving Ruqyah page
   useEffect(() => {
     return () => {
       playGenRef.current += 1;
       shouldPlayRef.current = false;
       clearTimers();
       stopRaf();
+      stopSilenceAnchor();
       setMediaPlaybackState('none');
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current.removeAttribute('src');
-        audioRef.current.load();
-      }
-      if (preloadRef.current) {
-        preloadRef.current.pause();
-        preloadRef.current.removeAttribute('src');
-        preloadRef.current.load();
       }
       releaseWakeLock();
     };
-  }, [clearTimers, releaseWakeLock, setMediaPlaybackState, stopRaf]);
+  }, [clearTimers, releaseWakeLock, setMediaPlaybackState, stopRaf, stopSilenceAnchor]);
 
   const togglePlay = () => {
     const audio = audioRef.current;
@@ -1202,31 +1620,39 @@ export function RuqyahView({
       clearTimers();
       stopRaf();
       audio.pause();
+      stopSilenceAnchor();
       setIsPlaying(false);
       setIsBuffering(false);
       setMediaPlaybackState('paused');
       releaseWakeLock();
       return;
     }
-    const resumeAt =
-      audio.ended || (duration > 0 && audio.currentTime >= duration - 0.15)
-        ? 0
-        : audio.currentTime;
-    playCursorSync(cursorRef.current, qariRef.current, {
-      resumeTime: resumeAt,
-      fromEndedEvent: false,
-    });
+
+    const mode = activeModeRef.current;
+    let resumeOffset = 0;
+    if (!audio.ended && audio.currentTime > 0) {
+      if (mode?.kind === 'chapter') {
+        const rel = audio.currentTime - mode.trackStartSec;
+        const span = mode.trackEndSec - mode.trackStartSec;
+        resumeOffset = rel >= 0 && rel < span - 0.15 ? rel : 0;
+      } else if (duration > 0 && audio.currentTime < duration - 0.15) {
+        resumeOffset = audio.currentTime;
+      }
+    }
+    playCursorSync(cursorRef.current, qariRef.current, { resumeOffsetSec: resumeOffset });
   };
 
-  const handleSeek = (nextTime: number) => {
+  const handleSeek = (nextDispTime: number) => {
     const audio = audioRef.current;
-    if (!audio || !Number.isFinite(nextTime)) return;
+    if (!audio || !Number.isFinite(nextDispTime)) return;
+    const mode = activeModeRef.current;
     try {
-      audio.currentTime = Math.max(0, Math.min(duration || nextTime, nextTime));
-      setCurrentTime(audio.currentTime);
+      const clamped = Math.max(0, Math.min(duration || nextDispTime, nextDispTime));
+      audio.currentTime = mode?.kind === 'chapter' ? mode.trackStartSec + clamped : clamped;
+      setCurrentTime(clamped);
       updateMediaPositionState(audio, true);
     } catch {
-      // Ignore seek error before ready
+      // Ignore
     }
   };
 
@@ -1234,11 +1660,12 @@ export function RuqyahView({
     if (key === catKey) return;
     const next: PlaybackCursor = { catKey: key, trackIdx: 0, ayatOffset: 0, repeatCount: 0 };
     if (shouldPlayRef.current || isPlaying) {
-      playCursorSync(next, qariRef.current, { resumeTime: 0, fromEndedEvent: false });
+      playCursorSync(next, qariRef.current, { resumeOffsetSec: 0 });
     } else {
       cursorRef.current = next;
       syncReactCursor(next);
       activeUrlRef.current = '';
+      activeModeRef.current = null;
       setCurrentTime(0);
       setDuration(0);
       updateMediaSessionMetadata(next, qariRef.current);
@@ -1252,7 +1679,7 @@ export function RuqyahView({
       ayatOffset: 0,
       repeatCount: 0,
     };
-    playCursorSync(next, qariRef.current, { resumeTime: 0, fromEndedEvent: false });
+    playCursorSync(next, qariRef.current, { resumeOffsetSec: 0 });
   };
 
   const handleChangeQariSafe = (nextQari: string) => {
@@ -1261,9 +1688,10 @@ export function RuqyahView({
     qariRef.current = nextQari;
     onChangeQari(nextQari);
     if (wasPlaying) {
-      playCursorSync(cursorRef.current, nextQari, { resumeTime: 0, fromEndedEvent: false });
+      playCursorSync(cursorRef.current, nextQari, { resumeOffsetSec: 0 });
     } else {
       activeUrlRef.current = '';
+      activeModeRef.current = null;
       setCurrentTime(0);
       setDuration(0);
       updateMediaSessionMetadata(cursorRef.current, nextQari);
@@ -1377,7 +1805,7 @@ export function RuqyahView({
 
   return (
     <div className="h-full overflow-y-auto">
-      {/* Single persistent <audio> element for uninterrupted background & lock-screen playback */}
+      {/* Main recitation audio element — continuous stream, never calls .load() on swap */}
       <audio
         ref={audioRef}
         preload="auto"
@@ -1386,6 +1814,7 @@ export function RuqyahView({
           setIsPlaying(true);
           setIsBuffering(false);
           setMediaPlaybackState('playing');
+          startSilenceAnchor();
           if (!document.hidden) {
             stopRaf();
             rafRef.current = requestAnimationFrame(updateTartilFrame);
@@ -1410,14 +1839,23 @@ export function RuqyahView({
         onPause={() => {
           stopRaf();
           if (!shouldPlayRef.current) {
+            stopSilenceAnchor();
             setIsPlaying(false);
             setMediaPlaybackState('paused');
           }
         }}
         onTimeUpdate={(e) => {
           const el = e.currentTarget;
+          // Runs in background even when browser is minimized!
+          syncChapterPlayback(el);
+
+          const mode = activeModeRef.current;
           if (!document.hidden) {
-            setCurrentTime(el.currentTime);
+            if (mode?.kind === 'chapter') {
+              setCurrentTime(Math.max(0, el.currentTime - mode.trackStartSec));
+            } else {
+              setCurrentTime(el.currentTime);
+            }
           }
           if (Math.abs(el.currentTime - lastProgressRef.current.time) > 0.05) {
             lastProgressRef.current = { time: el.currentTime, at: Date.now() };
@@ -1426,16 +1864,35 @@ export function RuqyahView({
         }}
         onLoadedMetadata={(e) => {
           const el = e.currentTarget;
-          if (Number.isFinite(el.duration) && el.duration > 0) {
-            setDuration(el.duration);
-            updateMediaPositionState(el, true);
+          if (pendingSeekSecRef.current !== null) {
+            try {
+              el.currentTime = pendingSeekSecRef.current;
+              pendingSeekSecRef.current = null;
+            } catch {
+              // Ignore
+            }
           }
+          const mode = activeModeRef.current;
+          if (mode?.kind === 'chapter') {
+            setDuration(Math.max(0.1, mode.trackEndSec - mode.trackStartSec));
+          } else if (Number.isFinite(el.duration) && el.duration > 0) {
+            setDuration(el.duration);
+          }
+          updateMediaPositionState(el, true);
         }}
         onEnded={handleEnded}
         onError={handleAudioError}
       />
-      {/* Muted preload cache element — never plays sound */}
-      <audio ref={preloadRef} preload="auto" muted className="hidden" />
+
+      {/* Pure digital-silence anchor (all 0x00 PCM bytes, zero noise/clicks) to preserve mobile background AudioFocus across swaps */}
+      <audio
+        ref={anchorRef}
+        loop
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+        className="fixed bottom-0 right-0 w-px h-px opacity-0 pointer-events-none"
+      />
 
       <div className="max-w-[960px] mx-auto p-4 sm:p-6 lg:p-7 space-y-5">
         {/* Page Header */}
@@ -1454,7 +1911,7 @@ export function RuqyahView({
                 Audio Ruqyah Syar&apos;iyyah
               </h1>
               <p className="text-xs sm:text-sm text-[var(--ink-muted)] truncate">
-                {cat.title} &bull; {cat.tracks.length} rangkaian &bull; Tetap jalan saat layar mati
+                {cat.title} &bull; {cat.tracks.length} rangkaian &bull; Tetap jalan saat diminimize
               </p>
             </div>
           </div>
@@ -1545,9 +2002,15 @@ export function RuqyahView({
                 aria-label="Jumlah Pengulangan"
                 value={repeatMax}
                 onChange={(e) => {
-                  setRepeatMax(Number(e.target.value));
+                  const nextRep = Number(e.target.value);
+                  setRepeatMax(nextRep);
                   setRepeatCount(0);
+                  repeatMaxRef.current = nextRep;
                   cursorRef.current = { ...cursorRef.current, repeatCount: 0 };
+                  const mode = activeModeRef.current;
+                  if (audioRef.current && mode?.kind === 'ayat' && track) {
+                    audioRef.current.loop = track.start === track.end && nextRep === 0;
+                  }
                 }}
                 className="rounded-xl border border-goldAccent/45 bg-emeraldDark/75 px-3 py-1.5 text-xs font-bold text-emerald-50 outline-none cursor-pointer"
               >
