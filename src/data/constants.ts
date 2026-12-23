@@ -1,0 +1,451 @@
+import type {
+  DzikirItem,
+  JuzStartEntry,
+  RuqyahCategory,
+  RuqyahCategoryKey,
+  RuqyahTrack,
+  SurahDetail,
+  TajwidRuleInfo,
+} from '../types';
+
+export const EQURAN_API = 'https://equran.id/api/v2';
+export const QURAN_COM_API = 'https://api.quran.com/api/v4';
+export const GOOGLE_CLIENT_ID =
+  '938183458027-m5ne4u5m711igcd791mukbbmgmg132ij.apps.googleusercontent.com';
+export const CLOUDFLARE_WORKER_URL = 'https://mushaf-sync.shonaofficial.workers.dev';
+
+export const STORAGE_KEYS = {
+  BOOKMARKS: 'mushaf_quran_bookmarks_v1',
+  LAST_READ: 'mushaf_quran_last_read_v1',
+  PREFS: 'mushaf_quran_prefs_v1',
+  TASBIH: 'mushaf_tasbih_state_v1',
+  CUSTOM_DZIKIR: 'mushaf_custom_dzikir_v1',
+  CLOUD_AUTH: 'mushaf_google_auth_v1',
+  GLOBAL_CACHE: 'mushaf_global_dzikir_cache_v1',
+  KHATAM: 'mushaf_khatam_tracker_v1',
+  MUROTTAL_STATS: 'mushaf_murottal_stats_v1',
+} as const;
+
+export const TOTAL_QURAN_AYAT = 6236;
+
+export const MEMORIAL_INFO = {
+  badge: 'Dedikasi & Amal Jariyah',
+  arabicShort: 'اَللّٰهُمَّ اغْفِرْ لَهُ وَارْحَمْهُ',
+  arabicFull: 'اَللّٰهُمَّ اغْفِرْ لَهُ وَارْحَمْهُ وَعَافِهِ وَاعْفُ عَنْهُ',
+  heading: 'Mengenang Alm. Kamri bin Jawani',
+  name: 'Alm. Kamri bin Jawani',
+  birth: 'Sambas, 11 April 1965',
+  death: 'Singkawang, 16 Agustus 2026',
+  prayer:
+    'Semoga setiap huruf Al-Qur\'an yang dibaca dan setiap dzikir yang terucap melalui aplikasi ini menjadi cahaya penerang serta amal jariyah yang terus mengalir pahalanya.',
+  fatihah: "Aamiin Ya Rabbal 'Alamin · Al-Fatihah",
+};
+
+export const QARI_OPTIONS = [
+  { id: '7', name: 'Misyari Al-Afasy' },
+  { id: '3', name: 'As-Sudais' },
+  { id: '2', name: 'Abdul Basit' },
+  { id: '4', name: 'Asy-Syatiri' },
+  { id: '6', name: 'Al-Husary' },
+] as const;
+
+export const RUQYAH_QARI_OPTIONS = [
+  { id: '05', name: 'Misyari Al-Afasy' },
+  { id: '03', name: 'As-Sudais' },
+  { id: '01', name: 'Abdullah Al-Juhany' },
+  { id: '02', name: 'Abdul Muhsin Al-Qasim' },
+  { id: '04', name: 'Ibrahim Al-Dossari' },
+] as const;
+
+export const SPEED_RATES = [0.75, 1, 1.25, 1.5] as const;
+export const TASBIH_TARGETS = [33, 99, 100, 300, 1000] as const;
+export const DAILY_AYAT_TARGETS = [10, 20, 50, 100, 200] as const;
+
+export const JUZ_START_MAP: JuzStartEntry[] = [
+  { juz: 1, surah: 1, ayat: 1, label: 'Al-Fatihah : 1' },
+  { juz: 2, surah: 2, ayat: 142, label: 'Al-Baqarah : 142' },
+  { juz: 3, surah: 2, ayat: 253, label: 'Al-Baqarah : 253' },
+  { juz: 4, surah: 3, ayat: 93, label: "Ali 'Imran : 93" },
+  { juz: 5, surah: 4, ayat: 24, label: "An-Nisa' : 24" },
+  { juz: 6, surah: 4, ayat: 148, label: "An-Nisa' : 148" },
+  { juz: 7, surah: 5, ayat: 82, label: "Al-Ma'idah : 82" },
+  { juz: 8, surah: 6, ayat: 111, label: "Al-An'am : 111" },
+  { juz: 9, surah: 7, ayat: 88, label: "Al-A'raf : 88" },
+  { juz: 10, surah: 8, ayat: 41, label: 'Al-Anfal : 41' },
+  { juz: 11, surah: 9, ayat: 93, label: 'At-Taubah : 93' },
+  { juz: 12, surah: 11, ayat: 6, label: 'Hud : 6' },
+  { juz: 13, surah: 12, ayat: 53, label: 'Yusuf : 53' },
+  { juz: 14, surah: 15, ayat: 1, label: 'Al-Hijr : 1' },
+  { juz: 15, surah: 17, ayat: 1, label: "Al-Isra' : 1" },
+  { juz: 16, surah: 18, ayat: 75, label: 'Al-Kahf : 75' },
+  { juz: 17, surah: 21, ayat: 1, label: "Al-Anbiya' : 1" },
+  { juz: 18, surah: 23, ayat: 1, label: "Al-Mu'minun : 1" },
+  { juz: 19, surah: 25, ayat: 21, label: 'Al-Furqan : 21' },
+  { juz: 20, surah: 27, ayat: 56, label: 'An-Naml : 56' },
+  { juz: 21, surah: 29, ayat: 46, label: "Al-'Ankabut : 46" },
+  { juz: 22, surah: 33, ayat: 31, label: 'Al-Ahzab : 31' },
+  { juz: 23, surah: 36, ayat: 28, label: 'Yasin : 28' },
+  { juz: 24, surah: 39, ayat: 32, label: 'Az-Zumar : 32' },
+  { juz: 25, surah: 41, ayat: 47, label: 'Fussilat : 47' },
+  { juz: 26, surah: 46, ayat: 1, label: 'Al-Ahqaf : 1' },
+  { juz: 27, surah: 51, ayat: 31, label: 'Adz-Dzariyat : 31' },
+  { juz: 28, surah: 58, ayat: 1, label: 'Al-Mujadilah : 1' },
+  { juz: 29, surah: 67, ayat: 1, label: 'Al-Mulk : 1' },
+  { juz: 30, surah: 78, ayat: 1, label: "An-Naba' : 1" },
+];
+
+export const TAJWID_RULES_DB: Record<string, TajwidRuleInfo> = {
+  'tj-mad': {
+    name: 'Mad Wajib / Jaiz Muttashil-Munfashil',
+    reason:
+      'Huruf Mad (Alif, Wawu sukun, Ya sukun) bertemu huruf Hamzah atau tanda bendera panjang (~).',
+    how: 'Dibaca panjang 4 sampai 5 harakat (sekitar 2 - 2,5 ketukan) dengan suara mengalir stabil.',
+    colorClass: 'tj-mad',
+    dotColor: '#9333ea',
+  },
+  'tj-ghunnah': {
+    name: 'Ghunnah / Idgham Bighunnah',
+    reason: 'Huruf Nun (نّ) atau Mim (مّ) bertasydid, atau Nun sukun/Tanwin bertemu huruf ي ن م و.',
+    how: 'Dibaca berdengung jelas melalui pangkal hidung (khaisyum) dan ditahan selama 2 harakat.',
+    colorClass: 'tj-ghunnah',
+    dotColor: '#16a34a',
+  },
+  'tj-iqlab': {
+    name: 'Iqlab (Membalik Bunyi)',
+    reason: 'Nun sukun (نْ) atau Tanwin bertemu dengan huruf Ba (ب).',
+    how: 'Bunyi Nun/Tanwin diubah menjadi bunyi Mim (م) yang samar disertai dengung 2 harakat dengan bibir merapat ringan.',
+    colorClass: 'tj-iqlab',
+    dotColor: '#2563eb',
+  },
+  'tj-idgham': {
+    name: 'Idgham Bilaghunnah',
+    reason: 'Nun sukun (نْ) atau Tanwin bertemu dengan huruf Lam (ل) atau Ra (ر).',
+    how: 'Meleburkan bunyi Nun/Tanwin secara langsung ke huruf Lam atau Ra tanpa dengung.',
+    colorClass: 'tj-idgham',
+    dotColor: '#94a3b8',
+  },
+  'tj-ikhfa': {
+    name: 'Ikhfa Haqiqi (Samar)',
+    reason:
+      'Nun sukun (نْ) atau Tanwin bertemu salah satu dari 15 huruf Ikhfa (ت ث ج د ذ ز س ش ص ض ط ظ ف ق ك).',
+    how: 'Dibaca samar-samar antara bunyi N dan NG dengan dengung 2 harakat sambil bersiap menuju makhraj huruf berikutnya.',
+    colorClass: 'tj-ikhfa',
+    dotColor: '#ea580c',
+  },
+  'tj-qalqalah': {
+    name: 'Qalqalah (Pantulan Suara)',
+    reason:
+      'Salah satu huruf Qalqalah (ق ط ب ج د) berharakat sukun asli (Sughra) atau sukun karena waqaf (Kubra).',
+    how: 'Dipantulkan dengan kuat dan jelas tanpa mencondongkan bunyi ke harakat Fathah, Kasrah, atau Dhammah.',
+    colorClass: 'tj-qalqalah',
+    dotColor: '#dc2626',
+  },
+};
+
+export const TASBIH_PRESETS: DzikirItem[] = [
+  {
+    id: 'preset_0',
+    title: 'Doa Kedua Orang Tua',
+    arab: 'رَبِّ اغْفِرْ لِي وَلِوَالِدَيَّ وَارْحَمْهُمَا كَمَا رَبَّيَانِي صَغِيرًا',
+    latin: 'Rabbighfirli waliwalidayya warhamhuma kama rabbayani shaghira',
+    arti: 'Wahai Tuhanku, ampunilah aku dan kedua orang tuaku, sayangilah mereka sebagaimana mereka menyayangiku di waktu kecil.',
+    target: 100,
+  },
+  {
+    id: 'preset_1',
+    title: 'Subhanallah',
+    arab: 'سُبْحَانَ اللّٰهِ',
+    latin: 'Subhanallah',
+    arti: 'Maha Suci Allah dari segala kekurangan.',
+    target: 33,
+  },
+  {
+    id: 'preset_2',
+    title: 'Alhamdulillah',
+    arab: 'اَلْحَمْدُ لِلّٰهِ',
+    latin: 'Alhamdulillah',
+    arti: 'Segala puji bagi Allah Tuhan semesta alam.',
+    target: 33,
+  },
+  {
+    id: 'preset_3',
+    title: 'Allahu Akbar',
+    arab: 'اَللّٰهُ اَكْبَرُ',
+    latin: 'Allahu Akbar',
+    arti: 'Allah Maha Besar.',
+    target: 33,
+  },
+  {
+    id: 'preset_4',
+    title: 'Istighfar',
+    arab: 'أَسْتَغْفِرُ اللّٰهَ الْعَظِيْمَ',
+    latin: "Astaghfirullahal 'Adzim",
+    arti: 'Aku memohon ampun kepada Allah Yang Maha Agung.',
+    target: 100,
+  },
+  {
+    id: 'preset_5',
+    title: 'Sholawat Jibril',
+    arab: 'صَلَّى اللّٰهُ عَلٰى مُحَمَّدٍ',
+    latin: "Shallallahu 'ala Muhammad",
+    arti: 'Semoga rahmat Allah senantiasa tercurah kepada Nabi Muhammad.',
+    target: 100,
+  },
+  {
+    id: 'preset_6',
+    title: 'Tahlil',
+    arab: 'لَا إِلٰهَ إِلَّا اللّٰهُ',
+    latin: 'La ilaha illallah',
+    arti: 'Tiada Tuhan yang berhak disembah selain Allah.',
+    target: 100,
+  },
+];
+
+export const AL_FATIHAH_FALLBACK: SurahDetail = {
+  nomor: 1,
+  nama: 'الفاتحة',
+  namaLatin: 'Al-Fatihah',
+  jumlahAyat: 7,
+  tempatTurun: 'Mekah',
+  arti: 'Pembukaan',
+  ayat: [
+    {
+      nomorAyat: 1,
+      teksArab: 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ',
+      teksLatin: 'Bismillāhir-raḥmānir-raḥīm(i).',
+      teksIndonesia: 'Dengan nama Allah Yang Maha Pengasih, Maha Penyayang.',
+    },
+    {
+      nomorAyat: 2,
+      teksArab: 'اَلْحَمْدُ لِلّٰهِ رَبِّ الْعٰلَمِيْنَۙ',
+      teksLatin: 'Al-ḥamdu lillāhi rabbil-‘ālamīn(a).',
+      teksIndonesia: 'Segala puji bagi Allah, Tuhan seluruh alam,',
+    },
+    {
+      nomorAyat: 3,
+      teksArab: 'الرَّحْمٰنِ الرَّحِيْمِۙ',
+      teksLatin: 'Ar-raḥmānir-raḥīm(i).',
+      teksIndonesia: 'Yang Maha Pengasih, Maha Penyayang,',
+    },
+    {
+      nomorAyat: 4,
+      teksArab: 'مٰلِكِ يَوْمِ الدِّيْنِۗ',
+      teksLatin: 'Māliki yaumid-dīn(i).',
+      teksIndonesia: 'Pemilik hari pembalasan.',
+    },
+    {
+      nomorAyat: 5,
+      teksArab: 'اِيَّاكَ نَعْبُدُ وَاِيَّاكَ نَسْتَعِيْنُۗ',
+      teksLatin: 'Iyyāka na‘budu wa iyyāka nasta‘īn(u).',
+      teksIndonesia:
+        'Hanya kepada Engkaulah kami menyembah dan hanya kepada Engkaulah kami mohon pertolongan.',
+    },
+    {
+      nomorAyat: 6,
+      teksArab: 'اِهْدِنَا الصِّرَاطَ الْمُسْتَقِيْمَۙ',
+      teksLatin: 'Ihdinaṣ-ṣirāṭal-mustaqīm(a).',
+      teksIndonesia: 'Tunjukilah kami jalan yang lurus,',
+    },
+    {
+      nomorAyat: 7,
+      teksArab: 'صِرَاطَ الَّذِيْنَ اَنْعَمْتَ عَلَيْهِمْ ەۙ غَيْرِ الْمَغْضُوْبِ عَلَيْهِمْ وَلَا الضَّاۤلِّيْنَ ࣖ',
+      teksLatin: 'Ṣirāṭal-lażīna an‘amta ‘alaihim, gairil-magḍūbi ‘alaihim wa laḍ-ḍāllīn(a).',
+      teksIndonesia:
+        '(yaitu) jalan orang-orang yang telah Engkau beri nikmat kepadanya; bukan (jalan) mereka yang dimurkai, dan bukan (pula jalan) mereka yang sesat.',
+    },
+  ],
+};
+
+const RUQYAH_BASE: Record<Exclude<RuqyahCategoryKey, 'semua'>, RuqyahCategory> = {
+  anxiety_gerd: {
+    title: 'Anxiety, GERD & Psikosomatis',
+    shortLabel: 'Anxiety & GERD',
+    desc: 'Untuk rasa cemas berlebih (anxiety), dada berdebar, asam lambung naik (GERD) akibat stres, dan kelapangan dada. Diawali Basmalah & Al-Fatihah.',
+    tracks: [
+      { label: 'Al-Fatihah (1–7) · Basmalah, Pembuka & Asy-Syifa', surah: 1, start: 1, end: 7 },
+      { label: 'Al-Insyirah (1–8) · Kelapangan Dada', surah: 94, start: 1, end: 8 },
+      { label: "Ar-Ra'd (28) · Ketenangan Hati", surah: 13, start: 28, end: 28 },
+      { label: 'Taha (25–28) · Lapangkan Dada & Urusan', surah: 20, start: 25, end: 28 },
+      { label: 'Al-Anbiya (87–88) · Doa Nabi Yunus Saat Gelisah', surah: 21, start: 87, end: 88 },
+      { label: 'Yunus (57) · Penawar Penyakit di Dalam Dada', surah: 10, start: 57, end: 57 },
+      { label: 'Al-Fath (4) · Penurun Ketenangan (Sakinah)', surah: 48, start: 4, end: 4 },
+      { label: 'Al-Baqarah (286) · Penguat Batas Kemampuan', surah: 2, start: 286, end: 286 },
+      { label: 'Al-Ikhlas (1–4) · Pemurnian Tauhid', surah: 112, start: 1, end: 4 },
+      { label: 'Al-Falaq (1–5) · Perlindungan', surah: 113, start: 1, end: 5 },
+      { label: 'An-Nas (1–6) · Perlindungan dari Was-was', surah: 114, start: 1, end: 6 },
+    ],
+  },
+  tenang: {
+    title: 'Pikiran Tenang & Sulit Tidur',
+    shortLabel: 'Sulit Tidur',
+    desc: 'Untuk overthinking, pikiran penuh sebelum tidur, gelisah di malam hari, dan mencari keteduhan jiwa (sakinah). Diawali Basmalah & Al-Fatihah.',
+    tracks: [
+      { label: 'Al-Fatihah (1–7) · Basmalah & Pembuka', surah: 1, start: 1, end: 7 },
+      { label: 'Al-Fath (4) · Penurun Ketenangan (Sakinah)', surah: 48, start: 4, end: 4 },
+      { label: 'At-Taubah (40) · Jangan Bersedih, Allah Bersama Kita', surah: 9, start: 40, end: 40 },
+      { label: "Ar-Ra'd (28) · Ketenangan dengan Dzikir", surah: 13, start: 28, end: 28 },
+      { label: 'Ayat Kursi (Al-Baqarah 255–257) · Penjagaan Malam', surah: 2, start: 255, end: 257 },
+      { label: 'Al-Baqarah (285–286) · Penutup Malam', surah: 2, start: 285, end: 286 },
+      { label: 'Ad-Duha (1–11) · Penguat Harapan & Jiwa', surah: 93, start: 1, end: 11 },
+      { label: 'Al-Insyirah (1–8) · Kelapangan Hati', surah: 94, start: 1, end: 8 },
+      { label: 'Al-Ikhlas (1–4)', surah: 112, start: 1, end: 4 },
+      { label: 'Al-Falaq (1–5)', surah: 113, start: 1, end: 5 },
+      { label: 'An-Nas (1–6)', surah: 114, start: 1, end: 6 },
+    ],
+  },
+  fisik: {
+    title: 'Penyakit Fisik Umum (Ayat Syifa)',
+    shortLabel: 'Ayat Syifa',
+    desc: 'Ikhtiar batin kesembuhan sakit fisik, kelelahan tubuh, demam, dan nyeri. Dianjurkan meletakkan tangan kanan di bagian tubuh yang terasa sakit.',
+    tracks: [
+      { label: 'Al-Fatihah (1–7) · Basmalah & Induk Penyembuhan', surah: 1, start: 1, end: 7 },
+      { label: 'At-Taubah (14) · Syifa bagi Hati', surah: 9, start: 14, end: 14 },
+      { label: 'Yunus (57) · Penawar Penyakit di Dada', surah: 10, start: 57, end: 57 },
+      { label: 'An-Nahl (69) · Syifa bagi Manusia', surah: 16, start: 69, end: 69 },
+      { label: "Al-Isra (82) · Al-Qur'an Sebagai Obat & Rahmat", surah: 17, start: 82, end: 82 },
+      { label: "Asy-Syu'ara (80) · Allah Yang Menyembuhkan", surah: 26, start: 80, end: 80 },
+      { label: 'Fussilat (44) · Petunjuk & Penyembuh', surah: 41, start: 44, end: 44 },
+      { label: 'Al-Baqarah (163–164) · Keagungan Penciptaan', surah: 2, start: 163, end: 164 },
+      { label: 'Al-Hasyr (21–24) · Asmaul Husna', surah: 59, start: 21, end: 24 },
+      { label: 'Al-Ikhlas (1–4)', surah: 112, start: 1, end: 4 },
+      { label: 'Al-Falaq (1–5)', surah: 113, start: 1, end: 5 },
+      { label: 'An-Nas (1–6)', surah: 114, start: 1, end: 6 },
+    ],
+  },
+  ain: {
+    title: "Gangguan 'Ain, Hasad & Dengki",
+    shortLabel: "'Ain & Hasad",
+    desc: "Untuk perlindungan dari pandangan iri/dengki ('ain), rasa lemas tanpa sebab jelas, dan kegelisahan mendadak. Diawali Basmalah & Al-Fatihah.",
+    tracks: [
+      { label: 'Al-Fatihah (1–7) · Basmalah & Pembuka', surah: 1, start: 1, end: 7 },
+      { label: 'Al-Baqarah (255) · Ayat Kursi', surah: 2, start: 255, end: 255 },
+      { label: 'Al-Qalam (51–52) · Tolak Pandangan Hasad', surah: 68, start: 51, end: 52 },
+      { label: 'An-Nisa (54) · Dengki Atas Karunia Allah', surah: 4, start: 54, end: 54 },
+      { label: 'Al-Kafirun (1–6) · Pembebasan dari Kebatilan', surah: 109, start: 1, end: 6 },
+      { label: 'Al-Ikhlas (1–4)', surah: 112, start: 1, end: 4 },
+      { label: 'Al-Falaq (1–5) · Perlindungan dari Hasad', surah: 113, start: 1, end: 5 },
+      { label: 'An-Nas (1–6) · Perlindungan dari Bisikan', surah: 114, start: 1, end: 6 },
+    ],
+  },
+  perlindungan: {
+    title: 'Perlindungan Diri & Rumah',
+    shortLabel: 'Diri & Rumah',
+    desc: 'Menjaga suasana rumah tetap tenang, nyaman, dan terlindungi dari gangguan lahir maupun batin. Diawali Basmalah & Al-Fatihah.',
+    tracks: [
+      { label: 'Al-Fatihah (1–7) · Basmalah & Pembuka', surah: 1, start: 1, end: 7 },
+      { label: 'Al-Baqarah (1–5) · Cahaya Petunjuk', surah: 2, start: 1, end: 5 },
+      { label: 'Al-Baqarah (163–164) · Ketauhidan', surah: 2, start: 163, end: 164 },
+      { label: 'Ayat Kursi (Al-Baqarah 255–257)', surah: 2, start: 255, end: 257 },
+      { label: 'Al-Baqarah (285–286)', surah: 2, start: 285, end: 286 },
+      { label: "Ali 'Imran (18–19) · Persaksian Tauhid", surah: 3, start: 18, end: 19 },
+      { label: "Al-A'raf (54–56) · Pencipta Langit & Bumi", surah: 7, start: 54, end: 56 },
+      { label: "Al-Mu'minun (115–118) · Penutup Doa Perlindungan", surah: 23, start: 115, end: 118 },
+      { label: 'Al-Hasyr (21–24) · Keagungan Kalam Allah', surah: 59, start: 21, end: 24 },
+      { label: 'Al-Ikhlas (1–4)', surah: 112, start: 1, end: 4 },
+      { label: 'Al-Falaq (1–5)', surah: 113, start: 1, end: 5 },
+      { label: 'An-Nas (1–6)', surah: 114, start: 1, end: 6 },
+    ],
+  },
+  sihir_jin: {
+    title: 'Tolak Sihir & Gangguan Jin',
+    shortLabel: 'Sihir & Jin',
+    desc: 'Ikhtiar membentengi diri dari gangguan sihir, was-was berat, dan gangguan makhluk halus. Diawali Basmalah & Al-Fatihah.',
+    tracks: [
+      { label: 'Al-Fatihah (1–7) · Basmalah & Pembuka', surah: 1, start: 1, end: 7 },
+      { label: 'Al-Baqarah (1–5) · Pembuka Al-Baqarah', surah: 2, start: 1, end: 5 },
+      { label: 'Al-Baqarah (102) · Batalnya Tipu Daya Sihir', surah: 2, start: 102, end: 102 },
+      { label: 'Ayat Kursi (Al-Baqarah 255)', surah: 2, start: 255, end: 255 },
+      { label: "Al-A'raf (117–122) · Ayat Pembatal Sihir", surah: 7, start: 117, end: 122 },
+      { label: 'Yunus (81–82) · Allah Membatalkan Sihir', surah: 10, start: 81, end: 82 },
+      { label: 'Taha (69) · Tidak Beruntung Penyihir', surah: 20, start: 69, end: 69 },
+      { label: "Al-Mu'minun (97–98) · Berlindung dari Bisikan Setan", surah: 23, start: 97, end: 98 },
+      { label: 'As-Saffat (1–10) · Penjaga Langit', surah: 37, start: 1, end: 10 },
+      { label: "Al-Ahqaf (29–32) · Jin Mendengar Al-Qur'an", surah: 46, start: 29, end: 32 },
+      { label: 'Ar-Rahman (33–36) · Ketidakberdayaan Jin & Manusia', surah: 55, start: 33, end: 36 },
+      { label: 'Al-Hasyr (21–24) · Keagungan Kalam Allah', surah: 59, start: 21, end: 24 },
+      { label: 'Al-Jinn (1–9) · Pengakuan Bangsa Jin', surah: 72, start: 1, end: 9 },
+      { label: 'Al-Kafirun (1–6)', surah: 109, start: 1, end: 6 },
+      { label: 'Al-Ikhlas (1–4)', surah: 112, start: 1, end: 4 },
+      { label: 'Al-Falaq (1–5)', surah: 113, start: 1, end: 5 },
+      { label: 'An-Nas (1–6)', surah: 114, start: 1, end: 6 },
+    ],
+  },
+  rezeki_usaha: {
+    title: 'Kelancaran Rezeki & Usaha',
+    shortLabel: 'Rezeki & Usaha',
+    desc: 'Menenangkan hati saat menghadapi ujian ekonomi, melapangkan jalan ikhtiar, dan mengundang keberkahan rezeki yang halal.',
+    tracks: [
+      { label: 'Al-Fatihah (1–7) · Basmalah & Pembuka Kebaikan', surah: 1, start: 1, end: 7 },
+      { label: "Ali 'Imran (26–27) · Pemilik Kerajaan & Rezeki", surah: 3, start: 26, end: 27 },
+      { label: 'At-Talaq (2–3) · Jalan Keluar & Rezeki Tak Terduga', surah: 65, start: 2, end: 3 },
+      { label: 'Al-Insyirah (1–8) · Kemudahan Bersama Kesulitan', surah: 94, start: 1, end: 8 },
+      { label: 'Al-Quraish (1–4) · Kecukupan & Rasa Aman', surah: 106, start: 1, end: 4 },
+      { label: 'Al-Ikhlas (1–4)', surah: 112, start: 1, end: 4 },
+      { label: 'Al-Falaq (1–5)', surah: 113, start: 1, end: 5 },
+      { label: 'An-Nas (1–6)', surah: 114, start: 1, end: 6 },
+    ],
+  },
+  anak_keluarga: {
+    title: 'Ketenangan Anak & Keluarga',
+    shortLabel: 'Anak & Keluarga',
+    desc: 'Menenangkan anak yang rewel/gelisah di malam hari, memohon perlindungan keluarga, dan menghadirkan suasana rumah yang penuh sakinah.',
+    tracks: [
+      { label: 'Al-Fatihah (1–7) · Basmalah & Pembuka', surah: 1, start: 1, end: 7 },
+      { label: 'Ayat Kursi (Al-Baqarah 255)', surah: 2, start: 255, end: 255 },
+      { label: 'Al-Furqan (74) · Doa Keluarga Penyejuk Hati', surah: 25, start: 74, end: 74 },
+      { label: 'Al-Ikhlas (1–4)', surah: 112, start: 1, end: 4 },
+      { label: 'Al-Falaq (1–5)', surah: 113, start: 1, end: 5 },
+      { label: 'An-Nas (1–6)', surah: 114, start: 1, end: 6 },
+    ],
+  },
+};
+
+function buildAllRuqyahTracks(): RuqyahTrack[] {
+  const seen = new Set<string>();
+  const allTracks: RuqyahTrack[] = [];
+  const order: Exclude<RuqyahCategoryKey, 'semua'>[] = [
+    'anxiety_gerd',
+    'tenang',
+    'fisik',
+    'ain',
+    'perlindungan',
+    'sihir_jin',
+    'rezeki_usaha',
+    'anak_keluarga',
+  ];
+  for (const key of order) {
+    for (const tr of RUQYAH_BASE[key].tracks) {
+      const uid = `${tr.surah}:${tr.start}:${tr.end}`;
+      if (!seen.has(uid)) {
+        seen.add(uid);
+        allTracks.push({ ...tr });
+      }
+    }
+  }
+  return allTracks;
+}
+
+export const RUQYAH_CATALOG: Record<RuqyahCategoryKey, RuqyahCategory> = {
+  semua: {
+    title: 'Semua Bacaan Ruqyah Lengkap',
+    shortLabel: 'Semua Bacaan',
+    desc: "Seluruh rangkaian ayat Ruqyah Syar'iyyah dari semua kategori digabung berurutan tanpa duplikat. Mendukung putar di latar belakang.",
+    tracks: buildAllRuqyahTracks(),
+  },
+  ...RUQYAH_BASE,
+};
+
+export const RUQYAH_CATEGORY_ORDER: RuqyahCategoryKey[] = [
+  'semua',
+  'anxiety_gerd',
+  'tenang',
+  'fisik',
+  'ain',
+  'perlindungan',
+  'sihir_jin',
+  'rezeki_usaha',
+  'anak_keluarga',
+];
+
+export const RQ_SILENT_WAV =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';

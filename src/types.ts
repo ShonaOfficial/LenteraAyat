@@ -1,0 +1,224 @@
+export type TabId = 'quran' | 'jadwal' | 'tasbih' | 'dzikir' | 'settings';
+
+export type ThemeMode = 'default' | 'theme-sepia' | 'theme-night';
+export type FontLevel = 'font-sm' | 'font-md' | 'font-lg';
+export type TransMode = 'trans-all' | 'trans-arti' | 'trans-latin' | 'trans-none';
+export type SurahFilter = 'all' | 'juz' | 'Mekah' | 'Madinah';
+
+export interface SurahSummary {
+  nomor: number;
+  nama: string;
+  namaLatin: string;
+  jumlahAyat: number;
+  tempatTurun: string;
+  arti: string;
+  deskripsi?: string;
+}
+
+export interface WordData {
+  pos: number;
+  text: string;
+  latin: string;
+  arti: string;
+}
+
+export interface AyatAudioMap {
+  '01'?: string;
+  '02'?: string;
+  '03'?: string;
+  '04'?: string;
+  '05'?: string;
+  [key: string]: string | undefined;
+}
+
+export interface Ayat {
+  nomorAyat: number;
+  teksArab: string;
+  teksLatin: string;
+  teksIndonesia: string;
+  audio?: AyatAudioMap;
+  words?: WordData[];
+  juzNumber?: number;
+  pageNumber?: number;
+}
+
+export interface SurahDetail extends SurahSummary {
+  audioFull?: Record<string, string>;
+  ayat: Ayat[];
+  suratSebelumnya?: { nomor: number; namaLatin: string } | false;
+  suratSelanjutnya?: { nomor: number; namaLatin: string } | false;
+}
+
+export interface SegmentTiming {
+  pos: number;
+  start: number;
+  end: number;
+}
+
+export interface VerseTiming {
+  ayatNo: number;
+  verseKey: string;
+  timestampFrom: number;
+  timestampTo: number;
+  segments: SegmentTiming[];
+}
+
+export interface ChapterAudioData {
+  audioUrl: string;
+  timings: Record<number, VerseTiming>;
+  verseBounds: VerseTiming[];
+}
+
+export interface BookmarkItem {
+  id: string;
+  surahNo: number;
+  surahName: string;
+  ayatNo: number;
+  arab: string;
+  arti: string;
+  savedAt: number;
+}
+
+export interface LastRead {
+  surahNo: number;
+  surahName: string;
+  ayatNo: number;
+  savedAt?: number;
+}
+
+export interface DzikirItem {
+  id: string;
+  title: string;
+  arab: string;
+  latin: string;
+  arti: string;
+  target: number;
+  isCustom?: boolean;
+}
+
+export interface TasbihState {
+  presetId: string;
+  count: number;
+  target: number;
+  countsMap: Record<string, number>;
+  targetsMap: Record<string, number>;
+  lifetimeTotal: number;
+  lastSyncedLifetime: number;
+  lastResetDate: string;
+  updatedAt: number;
+  sound: boolean;
+  vibe: boolean;
+}
+
+export interface MurottalStats {
+  dailySec: Record<string, number>;
+  totalSec: number;
+  lastSyncedSec: number;
+  updatedAt: number;
+}
+
+export interface KhatamState {
+  dailyTarget: number;
+  todayDate: string;
+  todayCount: number;
+  streak: number;
+  lastActiveDate: string;
+  readAyatKeys: Record<string, boolean>;
+  completedJuz: Record<number, boolean>;
+}
+
+export interface CloudUser {
+  id?: string;
+  email: string;
+  name: string;
+  picture?: string;
+}
+
+export interface CloudAuth {
+  token: string;
+  user: CloudUser | null;
+}
+
+export interface GlobalStats {
+  totalDzikir: number;
+  totalMurotalSeconds: number;
+  totalUsers: number;
+}
+
+export interface LoopConfig {
+  active: boolean;
+  from: number;
+  to: number;
+  maxRepeats: number; // 0 = infinity
+  currentCount: number;
+}
+
+export interface JuzStartEntry {
+  juz: number;
+  surah: number;
+  ayat: number;
+  label: string;
+}
+
+export interface TajwidRuleInfo {
+  name: string;
+  reason: string;
+  how: string;
+  colorClass: string;
+  dotColor: string;
+}
+
+export type RuqyahCategoryKey =
+  | 'semua'
+  | 'anxiety_gerd'
+  | 'tenang'
+  | 'fisik'
+  | 'ain'
+  | 'perlindungan'
+  | 'sihir_jin'
+  | 'rezeki_usaha'
+  | 'anak_keluarga';
+
+export interface RuqyahTrack {
+  label: string;
+  surah: number;
+  start: number;
+  end: number;
+}
+
+export interface RuqyahCategory {
+  title: string;
+  shortLabel: string;
+  desc: string;
+  tracks: RuqyahTrack[];
+}
+
+export type QuizMode = 'mix' | 'sambung' | 'puzzle' | 'audio' | 'text';
+export type QuizScope = 'all' | 'juz30' | 'current';
+
+export interface QuizQuestion {
+  mode: 'sambung' | 'puzzle' | 'audio' | 'text';
+  surahNo: number;
+  surahName: string;
+  ayatNo: number;
+  targetAyat: Ayat;
+  promptArab?: string;
+  promptLatin?: string;
+  promptLabel: string;
+  options?: { label: string; sub?: string; isCorrect: boolean }[];
+  puzzleTokens?: string[];
+  puzzleAnswer?: string[];
+  audioUrl?: string;
+}
+
+export interface UserPrefs {
+  themeMode: ThemeMode;
+  fontLevel: FontLevel;
+  transMode: TransMode;
+  tajwidOn: boolean;
+  tartilSyncMode: boolean;
+  autoNextSurah: boolean;
+  qariId: string;
+  speedRate: number;
+  ruqyahQari: string;
+}

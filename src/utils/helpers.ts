@@ -1,0 +1,350 @@
+import { JUZ_START_MAP } from '../data/constants';
+import type { MurottalStats } from '../types';
+
+export function toArabicDigits(num: number | string): string {
+  const map = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return String(num).replace(/[0-9]/g, (d) => map[Number(d)]);
+}
+
+export function getTodayDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getYesterdayDateKey(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return getTodayDateKey(d);
+}
+
+export function fmtTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '00:00';
+  const total = Math.floor(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function formatDurationCompact(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec || 0));
+  if (s === 0) return '0 dtk';
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const remSec = s % 60;
+  if (hrs > 0) return `${hrs}j ${mins}m`;
+  if (mins > 0) return `${mins}m ${remSec}d`;
+  return `${remSec} dtk`;
+}
+
+export function formatDurationLong(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec || 0));
+  if (s === 0) return '0 detik';
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const remSec = s % 60;
+  const parts: string[] = [];
+  if (hrs > 0) parts.push(`${hrs} jam`);
+  if (mins > 0) parts.push(`${mins} menit`);
+  if (hrs === 0 && remSec > 0) parts.push(`${remSec} detik`);
+  return parts.join(' ') || '0 detik';
+}
+
+export function sumMurottalDays(stats: MurottalStats, days: number): number {
+  const daily = stats.dailySec || {};
+  let sum = 0;
+  const now = new Date();
+  for (let i = 0; i < days; i++) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    const key = getTodayDateKey(d);
+    sum += Number(daily[key] || 0);
+  }
+  return Math.floor(sum);
+}
+
+export function resolveJuzBySurahAyat(surahNo: number, ayatNo: number): number {
+  let result = 1;
+  for (const entry of JUZ_START_MAP) {
+    if (
+      surahNo > entry.surah ||
+      (surahNo === entry.surah && ayatNo >= entry.ayat)
+    ) {
+      result = entry.juz;
+    } else {
+      break;
+    }
+  }
+  return result;
+}
+
+export function splitArabicClusters(wordText: string): string[] {
+  return wordText.match(/[ء-يٮ-ۓۺ-ۿ][ً-ٰٟۖ-ۭ]*/g) || [wordText];
+}
+
+export interface TajwidSegment {
+  text: string;
+  rule: string | null;
+}
+
+const TAJWID_PATTERNS: Array<{ cls: string; regex: RegExp }> = [
+  { cls: 'tj-mad', regex: /([اويىٰ][ً-ٟ]*ٓ)/g },
+  { cls: 'tj-ghunnah', regex: /([نم]ّ[ً-ِٰ]*)/g },
+  { cls: 'tj-iqlab', regex: /((?:ن[ْۡ]?|[ًٌٍ])[اوى]?\s*ب)/g },
+  { cls: 'tj-ghunnah', regex: /((?:ن[ْۡ]?|[ًٌٍ])[اوى]?\s*[ينمو]ّ?)/g },
+  { cls: 'tj-idgham', regex: /((?:ن[ْۡ]?|[ًٌٍ])[اوى]?\s*[لر]ّ?)/g },
+  { cls: 'tj-ikhfa', regex: /((?:ن[ْۡ]?|[ًٌٍ])[اوى]?\s*[تثجدذزسشصضطظفقك])/g },
+  { cls: 'tj-qalqalah', regex: /([قطبجد][ْۡ])/g },
+];
+
+/**
+ * Safely tokenizes Arabic text into React-renderable tajwid rule spans
+ * (avoids raw innerHTML / dangerouslySetInnerHTML).
+ */
+export function parseTajwidSegments(text: string): TajwidSegment[] {
+  if (!text) return [];
+  const tokens: TajwidSegment[] = [];
+  let working = text;
+
+  for (const pattern of TAJWID_PATTERNS) {
+    working = working.replace(pattern.regex, (match) => {
+      const idx = tokens.length;
+      tokens.push({ text: match, rule: pattern.cls });
+      return `\u0000TJ${idx}\u0000`;
+    });
+  }
+
+  const parts = working.split(/(\u0000TJ\d+\u0000)/g);
+  const out: TajwidSegment[] = [];
+  for (const part of parts) {
+    if (!part) continue;
+    const m = part.match(/^\u0000TJ(\d+)\u0000$/);
+    if (m) {
+      out.push(tokens[Number(m[1])]);
+    } else {
+      out.push({ text: part, rule: null });
+    }
+  }
+  return out;
+}
+
+export function highlightQueryParts(
+  text: string,
+  query: string
+): Array<{ text: string; match: boolean }> {
+  const q = query.trim();
+  if (!q || q.length < 2) return [{ text, match: false }];
+  const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`(${esc})`, 'gi');
+  const parts = text.split(regex);
+  return parts
+    .filter((p) => p.length > 0)
+    .map((p) => ({
+      text: p,
+      match: p.toLowerCase() === q.toLowerCase(),
+    }));
+}
+
+export function parseJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const jsonStr = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    );
+    return JSON.parse(jsonStr);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = 10000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+let sharedAudioCtx: AudioContext | null = null;
+
+export function playTapTone(
+  type: 'normal' | 'fasilah' | 'target' | 'minus' = 'normal'
+): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+    const ctx = sharedAudioCtx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (type === 'target') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      osc.start(now);
+      osc.stop(now + 0.38);
+    } else if (type === 'fasilah') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(587.33, now);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    } else if (type === 'minus') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(260, now + 0.08);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.start(now);
+      osc.stop(now + 0.11);
+    } else {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(420, now + 0.055);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.start(now);
+      osc.stop(now + 0.085);
+    }
+  } catch {
+    // Ignore audio context errors silently
+  }
+}
+
+export function triggerHaptic(pattern: number | number[]): void {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // Ignore unsupported vibration
+  }
+}
+
+export function readJsonStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeJsonStorage<T>(key: string, value: T): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export interface MemorialStats {
+  dayCount: number; // Hari ke-X (hari wafat dihitung hari ke-1)
+  daysElapsed: number;
+  durationLabel: string; // e.g. "4 bulan 7 hari"
+  milestone: string | null; // e.g. "Haul ke-1" / "100 Hari"
+  ageYears: number;
+  isUpcoming: boolean;
+}
+
+const MEMORIAL_BIRTH_DATE = new Date(1965, 3, 11); // 11 April 1965
+const MEMORIAL_DEATH_DATE = new Date(2026, 7, 16); // 16 Agustus 2026
+
+export function getMemorialStats(now = new Date()): MemorialStats {
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const deathMidnight = new Date(
+    MEMORIAL_DEATH_DATE.getFullYear(),
+    MEMORIAL_DEATH_DATE.getMonth(),
+    MEMORIAL_DEATH_DATE.getDate()
+  );
+
+  // Age at passing (or current)
+  let ageYears = deathMidnight.getFullYear() - MEMORIAL_BIRTH_DATE.getFullYear();
+  const mDiffAge = deathMidnight.getMonth() - MEMORIAL_BIRTH_DATE.getMonth();
+  if (
+    mDiffAge < 0 ||
+    (mDiffAge === 0 && deathMidnight.getDate() < MEMORIAL_BIRTH_DATE.getDate())
+  ) {
+    ageYears -= 1;
+  }
+
+  const rawDiffMs = todayMidnight.getTime() - deathMidnight.getTime();
+  const daysElapsed = Math.floor(rawDiffMs / 86400000);
+
+  if (daysElapsed < 0) {
+    return {
+      dayCount: 0,
+      daysElapsed: 0,
+      durationLabel: 'Dalam doa dan kenangan',
+      milestone: null,
+      ageYears,
+      isUpcoming: true,
+    };
+  }
+
+  const dayCount = daysElapsed + 1;
+
+  // Accurate calendar years/months/days breakdown
+  let years = todayMidnight.getFullYear() - deathMidnight.getFullYear();
+  let months = todayMidnight.getMonth() - deathMidnight.getMonth();
+  let days = todayMidnight.getDate() - deathMidnight.getDate();
+
+  if (days < 0) {
+    months -= 1;
+    const prevMonthEnd = new Date(todayMidnight.getFullYear(), todayMidnight.getMonth(), 0);
+    days += prevMonthEnd.getDate();
+  }
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+
+  const parts: string[] = [];
+  if (years > 0) parts.push(`${years} tahun`);
+  if (months > 0) parts.push(`${months} bulan`);
+  if (days > 0 || parts.length === 0) parts.push(`${days} hari`);
+
+  let milestone: string | null = null;
+  if (dayCount === 7) milestone = 'Peringatan 7 Hari';
+  else if (dayCount === 40) milestone = 'Peringatan 40 Hari';
+  else if (dayCount === 100) milestone = 'Peringatan 100 Hari';
+  else if (dayCount === 1000) milestone = 'Peringatan 1000 Hari';
+  else if (years >= 1 && months === 0 && days === 0) milestone = `Haul ke-${years}`;
+
+  return {
+    dayCount,
+    daysElapsed,
+    durationLabel: parts.join(' '),
+    milestone,
+    ageYears,
+    isUpcoming: false,
+  };
+}
+

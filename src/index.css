@@ -1,0 +1,245 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #eef6ff;
+  --bg-grad: radial-gradient(circle at 10% 6%, #cfe6ff 0%, #e6f2ff 36%, #f8fbff 100%);
+  --surface: rgba(255, 255, 255, 0.82);
+  --surface-strong: rgba(255, 255, 255, 0.96);
+  --surface-soft: rgba(2, 132, 199, 0.08);
+  --paper-bg: #fcfdff;
+  --paper-frame: rgba(255, 255, 255, 0.9);
+  --border-subtle: rgba(15, 76, 129, 0.13);
+  --border-strong: rgba(2, 132, 199, 0.28);
+  --primary: #0284c7;
+  --primary-deep: #0369a1;
+  --primary-soft: rgba(2, 132, 199, 0.11);
+  --primary-ink: #0369a1;
+  --emerald: #0f766e;
+  --emerald-soft: rgba(13, 148, 136, 0.12);
+  --gold: #b45309;
+  --gold-accent: #d97706;
+  --gold-soft: rgba(245, 158, 11, 0.14);
+  --ink: #0f172a;
+  --arab-ink: #091526;
+  --arti-ink: #334155;
+  --ink-muted: #64748b;
+  --shadow-soft: 0 12px 32px rgba(3, 105, 161, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --arab-size: 27px;
+  --arab-lh: 2.35;
+}
+
+html.theme-sepia {
+  --bg-canvas: #f5ede0;
+  --bg-grad: radial-gradient(circle at 14% 10%, #ede0c4 0%, #f5ede0 52%, #fbf6ec 100%);
+  --surface: rgba(252, 246, 234, 0.86);
+  --surface-strong: rgba(253, 249, 240, 0.97);
+  --surface-soft: rgba(180, 83, 9, 0.08);
+  --paper-bg: #fcf7ec;
+  --paper-frame: rgba(254, 250, 241, 0.92);
+  --border-subtle: rgba(146, 105, 40, 0.2);
+  --border-strong: rgba(180, 120, 40, 0.38);
+  --primary: #b45309;
+  --primary-deep: #92400e;
+  --primary-soft: rgba(180, 83, 9, 0.11);
+  --primary-ink: #92400e;
+  --emerald: #0f766e;
+  --emerald-soft: rgba(15, 118, 110, 0.12);
+  --gold: #9a5806;
+  --gold-accent: #c47a13;
+  --gold-soft: rgba(217, 119, 6, 0.13);
+  --ink: #271a0c;
+  --arab-ink: #1f1307;
+  --arti-ink: #43301c;
+  --ink-muted: #786148;
+  --shadow-soft: 0 12px 30px rgba(120, 74, 15, 0.09), inset 0 1px 0 rgba(255, 252, 244, 0.9);
+}
+
+html.dark {
+  --bg-canvas: #060c18;
+  --bg-grad: radial-gradient(circle at 18% 8%, #0f2544 0%, #091326 48%, #050914 100%);
+  --surface: rgba(15, 23, 42, 0.78);
+  --surface-strong: rgba(15, 23, 42, 0.94);
+  --surface-soft: rgba(56, 189, 248, 0.1);
+  --paper-bg: #0c172a;
+  --paper-frame: rgba(15, 23, 42, 0.86);
+  --border-subtle: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(56, 189, 248, 0.3);
+  --primary: #38bdf8;
+  --primary-deep: #0284c7;
+  --primary-soft: rgba(56, 189, 248, 0.14);
+  --primary-ink: #7dd3fc;
+  --emerald: #2dd4bf;
+  --emerald-soft: rgba(45, 212, 191, 0.14);
+  --gold: #fbbf24;
+  --gold-accent: #fbbf24;
+  --gold-soft: rgba(251, 191, 36, 0.15);
+  --ink: #f1f5f9;
+  --arab-ink: #f8fafc;
+  --arti-ink: #cbd5e1;
+  --ink-muted: #94a3b8;
+  --shadow-soft: 0 16px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html.font-sm { --arab-size: 22px; --arab-lh: 2.2; }
+html.font-md { --arab-size: 27px; --arab-lh: 2.38; }
+html.font-lg { --arab-size: 33px; --arab-lh: 2.52; }
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background: var(--bg-grad);
+    background-color: var(--bg-canvas);
+    color: var(--ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+}
+
+.font-arabic {
+  font-family: 'Amiri Quran', 'Amiri', serif;
+}
+
+.font-amiri {
+  font-family: 'Amiri', serif;
+}
+
+.ayat-arab {
+  font-family: 'Amiri Quran', 'Amiri', serif;
+  font-size: var(--arab-size);
+  line-height: var(--arab-lh);
+  direction: rtl;
+  text-align: right;
+  color: var(--arab-ink);
+  word-spacing: 3px;
+}
+
+/* Tajwid Color System */
+.tajwid-on .tj-ghunnah { color: #15803d; font-weight: 700; cursor: pointer; }
+.tajwid-on .tj-ikhfa { color: #c2410c; cursor: pointer; }
+.tajwid-on .tj-iqlab { color: #1d4ed8; cursor: pointer; }
+.tajwid-on .tj-qalqalah { color: #b91c1c; cursor: pointer; }
+.tajwid-on .tj-idgham { color: #64748b; cursor: pointer; }
+.tajwid-on .tj-mad { color: #7e22ce; cursor: pointer; }
+
+html.dark .tajwid-on .tj-ghunnah { color: #4ade80; }
+html.dark .tajwid-on .tj-ikhfa { color: #fb923c; }
+html.dark .tajwid-on .tj-iqlab { color: #60a5fa; }
+html.dark .tajwid-on .tj-qalqalah { color: #f87171; }
+html.dark .tajwid-on .tj-idgham { color: #94a3b8; }
+html.dark .tajwid-on .tj-mad { color: #c084fc; }
+
+/* Tartil Sync Highlighting */
+.q-word {
+  display: inline;
+  padding: 1px 2px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.q-word:hover {
+  background-color: var(--primary-soft);
+}
+.tartil-sync-on .q-word.word-passed {
+  color: var(--primary-ink);
+}
+.tartil-sync-on .q-word.word-active {
+  background-color: rgba(14, 165, 233, 0.12);
+}
+
+.q-char {
+  display: inline;
+  border-radius: 3px;
+  transition: color 0.08s ease, background-color 0.08s ease;
+}
+.tartil-sync-on .q-char.char-passed {
+  color: var(--primary-ink);
+}
+.tartil-sync-on .q-char.char-active {
+  background-color: rgba(56, 189, 248, 0.24);
+  box-shadow: inset 0 -2px 0 var(--primary);
+  border-radius: 3px;
+}
+
+.latin-word,
+.arti-word {
+  display: inline;
+  padding: 1px 2px;
+  border-radius: 4px;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.tartil-sync-on .latin-word.word-passed,
+.tartil-sync-on .arti-word.word-passed {
+  color: var(--primary-ink);
+}
+.tartil-sync-on .latin-word.word-active,
+.tartil-sync-on .arti-word.word-active {
+  background-color: rgba(250, 204, 21, 0.3);
+  box-shadow: inset 0 -2px 0 #d97706;
+  font-weight: 700;
+}
+
+/* Inline Search Highlight */
+mark.inline-hl {
+  background-color: #fde047;
+  color: #0f172a;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+/* Hifz / Hafalan Blur */
+.hifz-blur {
+  filter: blur(8px);
+  opacity: 0.3;
+  user-select: none;
+  transition: filter 0.2s ease, opacity 0.2s ease;
+}
+
+/* Splash Cover Foil Pattern */
+.cover-foil-pattern {
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(212, 175, 55, 0.16) 0%, transparent 58%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(212, 175, 55, 0.03) 0px,
+      rgba(212, 175, 55, 0.03) 2px,
+      transparent 2px,
+      transparent 12px
+    );
+}
+
+/* Safe area bottom padding */
+.pb-safe {
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+}
+
+/* Custom Range Slider */
+input[type="range"].lentera-range {
+  accent-color: var(--primary);
+}
+
+/* Subtle keyframes */
+@keyframes rippleExpand {
+  0% { transform: scale(0.2); opacity: 0.55; }
+  100% { transform: scale(2.8); opacity: 0; }
+}
+.animate-ripple {
+  animation: rippleExpand 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes modalRise {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-modal-rise {
+  animation: modalRise 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

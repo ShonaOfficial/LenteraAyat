@@ -1,0 +1,1010 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  CalendarClock,
+  CircleDot,
+  NotebookPen,
+  Settings,
+} from 'lucide-react';
+import { DzikirView } from './components/DzikirView';
+import { JadwalView } from './components/JadwalView';
+import { BookmarksModal } from './components/modals/BookmarksModal';
+import { QuizModal } from './components/modals/QuizModal';
+import { RuqyahModal } from './components/modals/RuqyahModal';
+import { SearchModal } from './components/modals/SearchModal';
+import { SurahModal } from './components/modals/SurahModal';
+import { TafsirModal } from './components/modals/TafsirModal';
+import { MushafView } from './components/MushafView';
+import { SettingsView } from './components/SettingsView';
+import { SplashCover } from './components/SplashCover';
+import { TasbihView } from './components/TasbihView';
+import {
+  AL_FATIHAH_FALLBACK,
+  EQURAN_API,
+  QURAN_COM_API,
+  SPEED_RATES,
+  STORAGE_KEYS,
+  TASBIH_PRESETS,
+} from './data/constants';
+import type {
+  Ayat,
+  BookmarkItem,
+  ChapterAudioData,
+  CloudAuth,
+  DzikirItem,
+  FontLevel,
+  GlobalStats,
+  KhatamState,
+  LastRead,
+  MurottalStats,
+  SurahDetail,
+  SurahSummary,
+  TabId,
+  TasbihState,
+  ThemeMode,
+  TransMode,
+  UserPrefs,
+  VerseTiming,
+  WordData,
+} from './types';
+import {
+  authenticateWithWorker,
+  fetchWorkerGlobalStats,
+  fetchWorkerSync,
+  logoutWorker,
+  pushWorkerProgress,
+  syncWorkerCustomDzikir,
+} from './utils/cloudSync';
+import {
+  getTodayDateKey,
+  getYesterdayDateKey,
+  parseJwtPayload,
+  readJsonStorage,
+  writeJsonStorage,
+} from './utils/helpers';
+
+const DEFAULT_PREFS: UserPrefs = {
+  themeMode: 'default',
+  fontLevel: 'font-md',
+  transMode: 'trans-all',
+  tajwidOn: true,
+  tartilSyncMode: true,
+  autoNextSurah: true,
+  qariId: '7',
+  speedRate: 1,
+  ruqyahQari: '05',
+};
+
+const DEFAULT_TASBIH: TasbihState = {
+  presetId: 'preset_0',
+  count: 0,
+  target: 100,
+  countsMap: {},
+  targetsMap: {},
+  lifetimeTotal: 0,
+  lastSyncedLifetime: 0,
+  lastResetDate: getTodayDateKey(),
+  updatedAt: 0,
+  sound: true,
+  vibe: true,
+};
+
+const DEFAULT_MUROTTAL: MurottalStats = {
+  dailySec: {},
+  totalSec: 0,
+  lastSyncedSec: 0,
+  updatedAt: 0,
+};
+
+const DEFAULT_KHATAM: KhatamState = {
+  dailyTarget: 20,
+  todayDate: getTodayDateKey(),
+  todayCount: 0,
+  streak: 0,
+  lastActiveDate: '',
+  readAyatKeys: {},
+  completedJuz: {},
+};
+
+const THEME_ORDER: ThemeMode[] = ['default', 'theme-sepia', 'theme-night'];
+const FONT_ORDER: FontLevel[] = ['font-sm', 'font-md', 'font-lg'];
+const TRANS_ORDER: TransMode[] = ['trans-all', 'trans-arti', 'trans-latin', 'trans-none'];
+
+export default function App() {
+  const [showCover, setShowCover] = useState(true);
+  const [coverProgress, setCoverProgress] = useState(30);
+  const [coverStatus, setCoverStatus] = useState('Menyiapkan mushaf...');
+
+  const [activeTab, setActiveTab] = useState<TabId>('quran');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Preferences
+  const [prefs, setPrefs] = useState<UserPrefs>(() => ({
+    ...DEFAULT_PREFS,
+    ...readJsonStorage<Partial<UserPrefs>>(STORAGE_KEYS.PREFS, {}),
+  }));
+
+  // Quran data
+  const [surahList, setSurahList] = useState<SurahSummary[]>([]);
+  const [currentSurah, setCurrentSurah] = useState<SurahDetail | null>(null);
+  const [chapterAudio, setChapterAudio] = useState<ChapterAudioData | null>(null);
+  const [surahLoading, setSurahLoading] = useState(true);
+  const [surahLoadingText, setSurahLoadingText] = useState('Memuat Al-Fatihah...');
+  const [targetAyatJump, setTargetAyatJump] = useState<number | null>(null);
+  const [autoPlayOnLoad, setAutoPlayOnLoad] = useState(false);
+  const [pauseMurottalSignal, setPauseMurottalSignal] = useState(0);
+
+  // Bookmarks, Last Read, Khatam
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() =>
+    readJsonStorage<BookmarkItem[]>(STORAGE_KEYS.BOOKMARKS, [])
+  );
+  const [lastRead, setLastRead] = useState<LastRead | null>(() =>
+    readJsonStorage<LastRead | null>(STORAGE_KEYS.LAST_READ, null)
+  );
+  const [khatam, setKhatam] = useState<KhatamState>(() => {
+    const saved = readJsonStorage<Partial<KhatamState>>(STORAGE_KEYS.KHATAM, {});
+    const today = getTodayDateKey();
+    const base: KhatamState = { ...DEFAULT_KHATAM, ...saved };
+    if (base.todayDate !== today) {
+      base.todayDate = today;
+      base.todayCount = 0;
+    }
+    return base;
+  });
+
+  // Tasbih & Custom Dzikir
+  const [customDzikir, setCustomDzikir] = useState<DzikirItem[]>(() =>
+    readJsonStorage<DzikirItem[]>(STORAGE_KEYS.CUSTOM_DZIKIR, [])
+  );
+  const [tasbih, setTasbih] = useState<TasbihState>(() => {
+    const saved = readJsonStorage<Partial<TasbihState>>(STORAGE_KEYS.TASBIH, {});
+    const today = getTodayDateKey();
+    const base: TasbihState = { ...DEFAULT_TASBIH, ...saved };
+    if (base.lastResetDate && base.lastResetDate !== today) {
+      base.count = 0;
+      base.countsMap = {};
+      base.lastResetDate = today;
+    }
+    return base;
+  });
+
+  // Murottal stats
+  const [murottalStats, setMurottalStats] = useState<MurottalStats>(() => ({
+    ...DEFAULT_MUROTTAL,
+    ...readJsonStorage<Partial<MurottalStats>>(STORAGE_KEYS.MUROTTAL_STATS, {}),
+  }));
+
+  // Cloud auth & global stats
+  const [cloudAuth, setCloudAuth] = useState<CloudAuth>(() =>
+    readJsonStorage<CloudAuth>(STORAGE_KEYS.CLOUD_AUTH, { token: '', user: null })
+  );
+  const [syncing, setSyncing] = useState(false);
+  const [globalStats, setGlobalStats] = useState<GlobalStats>(() =>
+    readJsonStorage<GlobalStats>(STORAGE_KEYS.GLOBAL_CACHE, {
+      totalDzikir: 0,
+      totalMurotalSeconds: 0,
+      totalUsers: 0,
+    })
+  );
+
+  // Modals
+  const [surahModalOpen, setSurahModalOpen] = useState(false);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [bookmarksModalOpen, setBookmarksModalOpen] = useState(false);
+  const [quizModalOpen, setQuizModalOpen] = useState(false);
+  const [ruqyahModalOpen, setRuqyahModalOpen] = useState(false);
+  const [tafsirModal, setTafsirModal] = useState<{
+    open: boolean;
+    ayat: Ayat | null;
+    text: string;
+    loading: boolean;
+  }>({ open: false, ayat: null, text: '', loading: false });
+  const tafsirCacheRef = useRef<Record<number, Record<number, string>>>({});
+
+  // Toast
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2600);
+  }, []);
+
+  // Combined Dzikir items
+  const allDzikirItems = useMemo(
+    () => [...TASBIH_PRESETS, ...customDzikir],
+    [customDzikir]
+  );
+
+  // Apply theme & font level classes on <html>
+  useEffect(() => {
+    const html = document.documentElement;
+    html.classList.remove('theme-sepia', 'dark');
+    if (prefs.themeMode === 'theme-sepia') html.classList.add('theme-sepia');
+    if (prefs.themeMode === 'theme-night') html.classList.add('dark');
+
+    html.classList.remove('font-sm', 'font-md', 'font-lg');
+    html.classList.add(prefs.fontLevel);
+  }, [prefs.themeMode, prefs.fontLevel]);
+
+  // Persist state to localStorage
+  useEffect(() => writeJsonStorage(STORAGE_KEYS.PREFS, prefs), [prefs]);
+  useEffect(() => writeJsonStorage(STORAGE_KEYS.BOOKMARKS, bookmarks), [bookmarks]);
+  useEffect(() => {
+    if (lastRead) writeJsonStorage(STORAGE_KEYS.LAST_READ, lastRead);
+  }, [lastRead]);
+  useEffect(() => writeJsonStorage(STORAGE_KEYS.KHATAM, khatam), [khatam]);
+  useEffect(() => writeJsonStorage(STORAGE_KEYS.CUSTOM_DZIKIR, customDzikir), [customDzikir]);
+  useEffect(() => writeJsonStorage(STORAGE_KEYS.TASBIH, tasbih), [tasbih]);
+  useEffect(() => writeJsonStorage(STORAGE_KEYS.MUROTTAL_STATS, murottalStats), [murottalStats]);
+  useEffect(() => writeJsonStorage(STORAGE_KEYS.CLOUD_AUTH, cloudAuth), [cloudAuth]);
+  useEffect(() => writeJsonStorage(STORAGE_KEYS.GLOBAL_CACHE, globalStats), [globalStats]);
+
+  // Fetch chapter recitation audio & word-level timestamps
+  const fetchChapterAudio = useCallback(async (surahNo: number, qariId: string) => {
+    try {
+      const res = await fetch(
+        `${QURAN_COM_API}/chapter_recitations/${qariId}/${surahNo}?segments=true`
+      );
+      const data = (await res.json()) as {
+        audio_file?: {
+          audio_url?: string;
+          timestamps?: Array<{
+            verse_key: string;
+            timestamp_from: number;
+            timestamp_to: number;
+            segments?: number[][];
+          }>;
+        };
+      };
+      const af = data.audio_file;
+      if (!af?.audio_url) {
+        setChapterAudio(null);
+        return;
+      }
+      const timings: Record<number, VerseTiming> = {};
+      const verseBounds: VerseTiming[] = [];
+      for (const t of af.timestamps || []) {
+        const ayatNo = Number(t.verse_key.split(':')[1]);
+        const segments = (t.segments || [])
+          .filter((s) => s.length >= 3)
+          .map((s) => ({ pos: s[0], start: s[1], end: s[2] }));
+        const vt: VerseTiming = {
+          ayatNo,
+          verseKey: t.verse_key,
+          timestampFrom: t.timestamp_from,
+          timestampTo: t.timestamp_to,
+          segments,
+        };
+        timings[ayatNo] = vt;
+        verseBounds.push(vt);
+      }
+      setChapterAudio({
+        audioUrl: af.audio_url,
+        timings,
+        verseBounds,
+      });
+    } catch {
+      setChapterAudio(null);
+    }
+  }, []);
+
+  // Load full surah with word-by-word data + audio timings
+  const loadSurah = useCallback(
+    async (surahNo: number, ayatNo?: number, autoPlay = false) => {
+      setSurahLoading(true);
+      setSurahLoadingText(`Memuat Surat ke-${surahNo}...`);
+      setActiveTab('quran');
+      setTargetAyatJump(ayatNo ?? 1);
+      setAutoPlayOnLoad(autoPlay);
+
+      const eqPromise = fetch(`${EQURAN_API}/surat/${surahNo}`).then((r) => r.json());
+      const qcWordsPromise = fetch(
+        `${QURAN_COM_API}/verses/by_chapter/${surahNo}?language=id&words=true&word_fields=text_uthmani,transliteration,translation&per_page=300`
+      )
+        .then((r) => r.json())
+        .catch(() => null);
+
+      fetchChapterAudio(surahNo, prefs.qariId);
+
+      try {
+        const [eqRes, qcRes] = await Promise.all([eqPromise, qcWordsPromise]);
+        const sData = (eqRes as { data?: SurahDetail }).data;
+        if (!sData) throw new Error('Data surat kosong');
+
+        const qcVerses = (
+          qcRes as {
+            verses?: Array<{
+              verse_number: number;
+              juz_number?: number;
+              page_number?: number;
+              words?: Array<{
+                position: number;
+                char_type_name?: string;
+                text_uthmani?: string;
+                transliteration?: { text?: string };
+                translation?: { text?: string };
+              }>;
+            }>;
+          } | null
+        )?.verses;
+
+        if (qcVerses?.length) {
+          const mapByNo = new Map(qcVerses.map((v) => [v.verse_number, v]));
+          sData.ayat = sData.ayat.map((a) => {
+            const qv = mapByNo.get(a.nomorAyat);
+            if (!qv) return a;
+            const words: WordData[] = (qv.words || [])
+              .filter((w) => w.char_type_name === 'word')
+              .map((w) => ({
+                pos: w.position,
+                text: w.text_uthmani || '',
+                latin: w.transliteration?.text || '',
+                arti: w.translation?.text || '',
+              }));
+            return {
+              ...a,
+              juzNumber: qv.juz_number,
+              pageNumber: qv.page_number,
+              words,
+            };
+          });
+        }
+
+        setCurrentSurah(sData);
+        setCoverProgress(100);
+        setCoverStatus('Mushaf siap dibuka');
+      } catch {
+        if (surahNo === 1) {
+          setCurrentSurah(AL_FATIHAH_FALLBACK);
+          setCoverProgress(100);
+          setCoverStatus('Siap (mode offline Al-Fatihah)');
+        } else {
+          showToast('Gagal memuat surat. Periksa koneksi internet.');
+        }
+      } finally {
+        setSurahLoading(false);
+      }
+    },
+    [fetchChapterAudio, prefs.qariId, showToast]
+  );
+
+  // Initial boot: surah list + initial surah (lastRead or Al-Fatihah) + global stats
+  useEffect(() => {
+    setCoverProgress(55);
+    setCoverStatus('Memuat daftar 114 surat...');
+    fetch(`${EQURAN_API}/surat`)
+      .then((r) => r.json())
+      .then((res: { data?: SurahSummary[] }) => {
+        if (res.data) setSurahList(res.data);
+      })
+      .catch(() => {});
+
+    const startSurah = lastRead?.surahNo || 1;
+    const startAyat = lastRead?.ayatNo || 1;
+    loadSurah(startSurah, startAyat, false);
+
+    fetchWorkerGlobalStats().then((stats) => {
+      if (stats) setGlobalStats(stats);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Re-fetch recitation audio whenever qari changes
+  const prevQariRef = useRef(prefs.qariId);
+  useEffect(() => {
+    if (prevQariRef.current !== prefs.qariId && currentSurah) {
+      prevQariRef.current = prefs.qariId;
+      fetchChapterAudio(currentSurah.nomor, prefs.qariId);
+    }
+  }, [prefs.qariId, currentSurah, fetchChapterAudio]);
+
+  // Daily midnight rollover check every minute
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const today = getTodayDateKey();
+      setTasbih((prev) =>
+        prev.lastResetDate !== today
+          ? { ...prev, count: 0, countsMap: {}, lastResetDate: today }
+          : prev
+      );
+      setKhatam((prev) =>
+        prev.todayDate !== today ? { ...prev, todayDate: today, todayCount: 0 } : prev
+      );
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Handlers
+  const handleMarkAyatRead = useCallback((surahNo: number, ayatNo: number) => {
+    const today = getTodayDateKey();
+    const yesterday = getYesterdayDateKey();
+    const key = `${surahNo}:${ayatNo}`;
+    setKhatam((prev) => {
+      const already = Boolean(prev.readAyatKeys[key]);
+      const nextStreak =
+        prev.lastActiveDate === today
+          ? prev.streak
+          : prev.lastActiveDate === yesterday
+            ? prev.streak + 1
+            : 1;
+      return {
+        ...prev,
+        todayDate: today,
+        todayCount: prev.todayDate === today ? prev.todayCount + (already ? 0 : 1) : 1,
+        streak: Math.max(1, nextStreak),
+        lastActiveDate: today,
+        readAyatKeys: already ? prev.readAyatKeys : { ...prev.readAyatKeys, [key]: true },
+      };
+    });
+  }, []);
+
+  const handleToggleBookmark = useCallback(
+    (ayat: Ayat) => {
+      if (!currentSurah) return;
+      const id = `${currentSurah.nomor}:${ayat.nomorAyat}`;
+      setBookmarks((prev) => {
+        const exists = prev.some((b) => b.id === id);
+        if (exists) {
+          showToast(`Bookmark QS. ${currentSurah.namaLatin}:${ayat.nomorAyat} dihapus`);
+          return prev.filter((b) => b.id !== id);
+        }
+        showToast(`QS. ${currentSurah.namaLatin}:${ayat.nomorAyat} disimpan`);
+        return [
+          {
+            id,
+            surahNo: currentSurah.nomor,
+            surahName: currentSurah.namaLatin,
+            ayatNo: ayat.nomorAyat,
+            arab: ayat.teksArab,
+            arti: ayat.teksIndonesia,
+            savedAt: Date.now(),
+          },
+          ...prev,
+        ];
+      });
+    },
+    [currentSurah, showToast]
+  );
+
+  const handleSetLastRead = useCallback(
+    (ayat: Ayat) => {
+      if (!currentSurah) return;
+      setLastRead({
+        surahNo: currentSurah.nomor,
+        surahName: currentSurah.namaLatin,
+        ayatNo: ayat.nomorAyat,
+        savedAt: Date.now(),
+      });
+      handleMarkAyatRead(currentSurah.nomor, ayat.nomorAyat);
+      showToast(`Terakhir dibaca: QS. ${currentSurah.namaLatin}:${ayat.nomorAyat}`);
+    },
+    [currentSurah, handleMarkAyatRead, showToast]
+  );
+
+  const handleOpenTafsir = useCallback(
+    async (ayat: Ayat) => {
+      if (!currentSurah) return;
+      const sNo = currentSurah.nomor;
+      if (tafsirCacheRef.current[sNo]) {
+        setTafsirModal({
+          open: true,
+          ayat,
+          text: tafsirCacheRef.current[sNo][ayat.nomorAyat] || '',
+          loading: false,
+        });
+        return;
+      }
+      setTafsirModal({ open: true, ayat, text: '', loading: true });
+      try {
+        const res = await fetch(`${EQURAN_API}/tafsir/${sNo}`);
+        const json = (await res.json()) as {
+          data?: { tafsir?: Array<{ ayat: number; teks: string }> };
+        };
+        const map: Record<number, string> = {};
+        for (const item of json.data?.tafsir || []) {
+          map[item.ayat] = item.teks;
+        }
+        tafsirCacheRef.current[sNo] = map;
+        setTafsirModal({
+          open: true,
+          ayat,
+          text: map[ayat.nomorAyat] || '',
+          loading: false,
+        });
+      } catch {
+        setTafsirModal({ open: true, ayat, text: '', loading: false });
+      }
+    },
+    [currentSurah]
+  );
+
+  const handleMurottalTick = useCallback((deltaSec: number) => {
+    if (deltaSec <= 0) return;
+    const today = getTodayDateKey();
+    setMurottalStats((prev) => ({
+      ...prev,
+      totalSec: prev.totalSec + deltaSec,
+      dailySec: {
+        ...prev.dailySec,
+        [today]: (prev.dailySec[today] || 0) + deltaSec,
+      },
+      updatedAt: Date.now(),
+    }));
+  }, []);
+
+  // Cloud Sync
+  const handleRefreshGlobalStats = useCallback(async () => {
+    const stats = await fetchWorkerGlobalStats();
+    if (stats) {
+      setGlobalStats(stats);
+      showToast('Statistik global diperbarui');
+    } else {
+      showToast('Gagal mengambil statistik global');
+    }
+  }, [showToast]);
+
+  const handleSyncNow = useCallback(async () => {
+    if (!cloudAuth.token) return;
+    setSyncing(true);
+    try {
+      const dzDelta = Math.max(0, tasbih.lifetimeTotal - tasbih.lastSyncedLifetime);
+      const mrDelta = Math.max(0, murottalStats.totalSec - murottalStats.lastSyncedSec);
+      await pushWorkerProgress(cloudAuth.token, {
+        dzikirDelta: dzDelta,
+        murotalDeltaSeconds: mrDelta,
+        lifetimeTotal: tasbih.lifetimeTotal,
+        murotalTotalSeconds: murottalStats.totalSec,
+        countsMap: tasbih.countsMap,
+        targetsMap: tasbih.targetsMap,
+      });
+      setTasbih((p) => ({ ...p, lastSyncedLifetime: p.lifetimeTotal }));
+      setMurottalStats((p) => ({ ...p, lastSyncedSec: p.totalSec }));
+
+      const remote = await fetchWorkerSync(cloudAuth.token);
+      if (remote?.globalStats) {
+        setGlobalStats((g) => ({
+          totalDzikir: Number(remote.globalStats?.totalDzikir ?? g.totalDzikir),
+          totalMurotalSeconds: Number(
+            remote.globalStats?.totalMurotalSeconds ?? g.totalMurotalSeconds
+          ),
+          totalUsers: Number(remote.globalStats?.totalUsers ?? g.totalUsers),
+        }));
+      }
+      showToast('Sinkronisasi berhasil');
+    } catch {
+      showToast('Sinkronisasi cloud gagal');
+    } finally {
+      setSyncing(false);
+    }
+  }, [cloudAuth.token, tasbih, murottalStats, showToast]);
+
+  const handleGoogleCredential = useCallback(
+    async (credential: string) => {
+      try {
+        const res = await authenticateWithWorker(credential);
+        if (res) {
+          setCloudAuth({ token: res.token, user: res.user });
+          showToast(`Selamat datang, ${res.user.name}`);
+          return;
+        }
+      } catch {
+        // Fallback to local JWT decode
+      }
+      const payload = parseJwtPayload(credential);
+      if (payload) {
+        const name = String(payload.name || payload.email || 'Pengguna');
+        setCloudAuth({
+          token: credential,
+          user: {
+            email: String(payload.email || ''),
+            name,
+            picture: payload.picture ? String(payload.picture) : undefined,
+          },
+        });
+        showToast(`Masuk sebagai ${name}`);
+      }
+    },
+    [showToast]
+  );
+
+  const handleLogout = useCallback(async () => {
+    if (cloudAuth.token) {
+      await logoutWorker(cloudAuth.token);
+    }
+    try {
+      window.google?.accounts?.id?.disableAutoSelect?.();
+    } catch {
+      // Ignore
+    }
+    setCloudAuth({ token: '', user: null });
+    showToast('Keluar dari akun Google');
+  }, [cloudAuth.token, showToast]);
+
+  // Tasbih handlers
+  const handleSelectTasbihPreset = useCallback(
+    (id: string) => {
+      const found = allDzikirItems.find((i) => i.id === id);
+      setTasbih((prev) => ({
+        ...prev,
+        presetId: id,
+        count: prev.countsMap[id] || 0,
+        target: prev.targetsMap[id] || found?.target || 33,
+      }));
+    },
+    [allDzikirItems]
+  );
+
+  const handleTasbihIncrement = useCallback(() => {
+    setTasbih((prev) => {
+      const nextCount = prev.count + 1;
+      return {
+        ...prev,
+        count: nextCount,
+        countsMap: { ...prev.countsMap, [prev.presetId]: nextCount },
+        lifetimeTotal: prev.lifetimeTotal + 1,
+        updatedAt: Date.now(),
+      };
+    });
+  }, []);
+
+  const handleTasbihDecrement = useCallback(() => {
+    setTasbih((prev) => {
+      if (prev.count <= 0) return prev;
+      const nextCount = prev.count - 1;
+      return {
+        ...prev,
+        count: nextCount,
+        countsMap: { ...prev.countsMap, [prev.presetId]: nextCount },
+        lifetimeTotal: Math.max(0, prev.lifetimeTotal - 1),
+        updatedAt: Date.now(),
+      };
+    });
+  }, []);
+
+  const handleAddCustomDzikir = useCallback(
+    (data: Omit<DzikirItem, 'id' | 'isCustom'>) => {
+      const item: DzikirItem = {
+        ...data,
+        id: `custom_${Date.now()}`,
+        isCustom: true,
+      };
+      setCustomDzikir((prev) => [item, ...prev]);
+      if (cloudAuth.token) {
+        syncWorkerCustomDzikir(cloudAuth.token, item, 'upsert');
+      }
+      showToast(`"${item.title}" ditambahkan`);
+    },
+    [cloudAuth.token, showToast]
+  );
+
+  const handleDeleteCustomDzikir = useCallback(
+    (id: string) => {
+      const found = customDzikir.find((i) => i.id === id);
+      setCustomDzikir((prev) => prev.filter((i) => i.id !== id));
+      if (found && cloudAuth.token) {
+        syncWorkerCustomDzikir(cloudAuth.token, found, 'delete');
+      }
+      showToast('Dzikir kustom dihapus');
+    },
+    [customDzikir, cloudAuth.token, showToast]
+  );
+
+  const navItems: Array<{ id: TabId; label: string; Icon: typeof BookOpen; center?: boolean }> = [
+    { id: 'quran', label: "Al-Qur'an", Icon: BookOpen },
+    { id: 'jadwal', label: 'Jadwal', Icon: CalendarClock },
+    { id: 'tasbih', label: 'Tasbih', Icon: CircleDot, center: true },
+    { id: 'dzikir', label: 'Dzikir & Doa', Icon: NotebookPen },
+    { id: 'settings', label: 'Pengaturan', Icon: Settings },
+  ];
+
+  return (
+    <div className="h-[100dvh] w-full flex flex-col overflow-hidden relative">
+      {/* Splash Cover */}
+      <SplashCover
+        visible={showCover}
+        progress={coverProgress}
+        statusText={coverStatus}
+        onEnter={() => setShowCover(false)}
+      />
+
+      {/* Main Active View */}
+      <main className="flex-1 min-h-0 overflow-hidden relative">
+        {activeTab === 'quran' && (
+          <MushafView
+            surah={currentSurah}
+            surahList={surahList}
+            chapterAudio={chapterAudio}
+            loading={surahLoading}
+            loadingText={surahLoadingText}
+            targetAyatJump={targetAyatJump}
+            onClearTargetJump={() => setTargetAyatJump(null)}
+            autoPlayOnLoad={autoPlayOnLoad}
+            onClearAutoPlay={() => setAutoPlayOnLoad(false)}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={() => setIsFullscreen((v) => !v)}
+            themeMode={prefs.themeMode}
+            onCycleTheme={() =>
+              setPrefs((p) => ({
+                ...p,
+                themeMode:
+                  THEME_ORDER[(THEME_ORDER.indexOf(p.themeMode) + 1) % THEME_ORDER.length],
+              }))
+            }
+            fontLevel={prefs.fontLevel}
+            onCycleFont={() =>
+              setPrefs((p) => ({
+                ...p,
+                fontLevel:
+                  FONT_ORDER[(FONT_ORDER.indexOf(p.fontLevel) + 1) % FONT_ORDER.length],
+              }))
+            }
+            transMode={prefs.transMode}
+            onCycleTrans={() =>
+              setPrefs((p) => ({
+                ...p,
+                transMode:
+                  TRANS_ORDER[(TRANS_ORDER.indexOf(p.transMode) + 1) % TRANS_ORDER.length],
+              }))
+            }
+            tajwidOn={prefs.tajwidOn}
+            onToggleTajwid={() => setPrefs((p) => ({ ...p, tajwidOn: !p.tajwidOn }))}
+            tartilSyncMode={prefs.tartilSyncMode}
+            onToggleTartilSync={() =>
+              setPrefs((p) => ({ ...p, tartilSyncMode: !p.tartilSyncMode }))
+            }
+            autoNextSurah={prefs.autoNextSurah}
+            onToggleAutoNext={() =>
+              setPrefs((p) => ({ ...p, autoNextSurah: !p.autoNextSurah }))
+            }
+            qariId={prefs.qariId}
+            onChangeQari={(qariId) => setPrefs((p) => ({ ...p, qariId }))}
+            speedRate={prefs.speedRate}
+            onCycleSpeed={() =>
+              setPrefs((p) => {
+                const idx = SPEED_RATES.indexOf(p.speedRate as (typeof SPEED_RATES)[number]);
+                return { ...p, speedRate: SPEED_RATES[(idx + 1) % SPEED_RATES.length] };
+              })
+            }
+            bookmarks={bookmarks}
+            lastRead={lastRead}
+            khatam={khatam}
+            onToggleBookmark={handleToggleBookmark}
+            onSetLastRead={handleSetLastRead}
+            onMarkAyatRead={handleMarkAyatRead}
+            onLoadSurah={loadSurah}
+            onOpenSurahModal={() => setSurahModalOpen(true)}
+            onOpenSearchModal={() => setSearchModalOpen(true)}
+            onOpenBookmarksModal={() => setBookmarksModalOpen(true)}
+            onOpenTafsir={handleOpenTafsir}
+            onOpenQuiz={() => setQuizModalOpen(true)}
+            onOpenRuqyah={() => setRuqyahModalOpen(true)}
+            onMurottalTick={handleMurottalTick}
+            onToast={showToast}
+            pauseSignal={pauseMurottalSignal}
+          />
+        )}
+
+        {activeTab === 'jadwal' && <JadwalView onToast={showToast} />}
+
+        {activeTab === 'tasbih' && (
+          <TasbihView
+            items={allDzikirItems}
+            tasbih={tasbih}
+            themeMode={prefs.themeMode}
+            active={activeTab === 'tasbih'}
+            onSelectPreset={handleSelectTasbihPreset}
+            onChangeTarget={(target) =>
+              setTasbih((prev) => ({
+                ...prev,
+                target,
+                targetsMap: { ...prev.targetsMap, [prev.presetId]: target },
+              }))
+            }
+            onIncrement={handleTasbihIncrement}
+            onDecrement={handleTasbihDecrement}
+            onResetCurrent={() =>
+              setTasbih((prev) => ({
+                ...prev,
+                count: 0,
+                countsMap: { ...prev.countsMap, [prev.presetId]: 0 },
+              }))
+            }
+            onToggleSound={() => setTasbih((p) => ({ ...p, sound: !p.sound }))}
+            onToggleVibe={() => setTasbih((p) => ({ ...p, vibe: !p.vibe }))}
+            onToast={showToast}
+          />
+        )}
+
+        {activeTab === 'dzikir' && (
+          <DzikirView
+            items={allDzikirItems}
+            onAddCustom={handleAddCustomDzikir}
+            onDeleteCustom={handleDeleteCustomDzikir}
+            onOpenInTasbih={(id) => {
+              handleSelectTasbihPreset(id);
+              setActiveTab('tasbih');
+            }}
+            onToast={showToast}
+          />
+        )}
+
+        {activeTab === 'settings' && (
+          <SettingsView
+            themeMode={prefs.themeMode}
+            onSetTheme={(themeMode) => setPrefs((p) => ({ ...p, themeMode }))}
+            autoNextSurah={prefs.autoNextSurah}
+            onToggleAutoNext={() =>
+              setPrefs((p) => ({ ...p, autoNextSurah: !p.autoNextSurah }))
+            }
+            cloudAuth={cloudAuth}
+            syncing={syncing}
+            onGoogleCredential={handleGoogleCredential}
+            onSyncNow={handleSyncNow}
+            onLogout={handleLogout}
+            murottalStats={murottalStats}
+            tasbih={tasbih}
+            customDzikirCount={customDzikir.length}
+            globalStats={globalStats}
+            onRefreshGlobalStats={handleRefreshGlobalStats}
+            onReopenCover={() => setShowCover(true)}
+          />
+        )}
+      </main>
+
+      {/* Bottom 5-Slot Navigation Dock */}
+      {!isFullscreen && (
+        <nav
+          aria-label="Navigasi utama"
+          className="shrink-0 bg-[var(--surface-strong)] backdrop-blur-xl border-t border-[var(--border-subtle)] px-2 pt-1.5 pb-safe z-40 shadow-[0_-4px_20px_rgba(3,105,161,0.06)]"
+        >
+          <div className="max-w-[680px] mx-auto grid grid-cols-5 items-end gap-0.5">
+            {navItems.map(({ id, label, Icon, center }) => {
+              const active = activeTab === id;
+              if (center) {
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    className="flex flex-col items-center justify-center -mt-6 pb-1 cursor-pointer group"
+                    aria-current={active ? 'page' : undefined}
+                  >
+                    <span
+                      className={`w-[50px] h-[50px] rounded-[16px] flex items-center justify-center text-white border-[3px] border-white dark:border-slate-900 shadow-[0_8px_20px_rgba(2,132,199,0.34)] transition-transform active:scale-95 ${
+                        active ? 'ring-2 ring-[var(--primary)]/35' : ''
+                      }`}
+                      style={{
+                        background:
+                          prefs.themeMode === 'theme-sepia'
+                            ? 'linear-gradient(135deg, #d97706 0%, #92400e 100%)'
+                            : 'linear-gradient(135deg, #0ea5e9 0%, #0284c7 55%, #0369a1 100%)',
+                      }}
+                    >
+                      {/* Tasbih Bead Ring Icon */}
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="w-6 h-6"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="5" r="1.5" />
+                        <circle cx="16.9" cy="7.1" r="1.5" />
+                        <circle cx="19" cy="12" r="1.5" />
+                        <circle cx="16.9" cy="16.9" r="1.5" />
+                        <circle cx="12" cy="19" r="1.5" />
+                        <circle cx="7.1" cy="16.9" r="1.5" />
+                        <circle cx="5" cy="12" r="1.5" />
+                        <circle cx="7.1" cy="7.1" r="1.5" />
+                      </svg>
+                    </span>
+                    <span
+                      className={`mt-1 text-[10.5px] font-bold tracking-tight whitespace-nowrap ${
+                        active ? 'text-[var(--primary-ink)]' : 'text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </button>
+                );
+              }
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`flex flex-col items-center justify-center min-h-[44px] py-1 rounded-xl cursor-pointer transition-colors ${
+                    active
+                      ? 'text-[var(--primary-ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  <Icon className="w-[21px] h-[21px]" strokeWidth={active ? 2.3 : 1.9} />
+                  <span className="mt-1 text-[10.5px] font-bold tracking-tight whitespace-nowrap">
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {/* Modals */}
+      <SurahModal
+        open={surahModalOpen}
+        surahList={surahList}
+        currentSurahNo={currentSurah?.nomor ?? null}
+        khatam={khatam}
+        onClose={() => setSurahModalOpen(false)}
+        onSelectSurah={(surahNo, ayatNo) => loadSurah(surahNo, ayatNo, false)}
+      />
+
+      <SearchModal
+        open={searchModalOpen}
+        currentSurah={currentSurah}
+        onClose={() => setSearchModalOpen(false)}
+        onJumpToAyat={(sNo, aNo) => loadSurah(sNo, aNo, false)}
+      />
+
+      <BookmarksModal
+        open={bookmarksModalOpen}
+        bookmarks={bookmarks}
+        lastRead={lastRead}
+        khatam={khatam}
+        onClose={() => setBookmarksModalOpen(false)}
+        onJumpToAyat={(sNo, aNo) => loadSurah(sNo, aNo, false)}
+        onDeleteBookmark={(id) =>
+          setBookmarks((prev) => prev.filter((b) => b.id !== id))
+        }
+        onChangeDailyTarget={(dailyTarget) =>
+          setKhatam((p) => ({ ...p, dailyTarget }))
+        }
+        onToggleJuzComplete={(juz) =>
+          setKhatam((p) => ({
+            ...p,
+            completedJuz: { ...p.completedJuz, [juz]: !p.completedJuz[juz] },
+          }))
+        }
+      />
+
+      <TafsirModal
+        open={tafsirModal.open}
+        surahName={currentSurah?.namaLatin || ''}
+        ayat={tafsirModal.ayat}
+        tafsirText={tafsirModal.text}
+        loading={tafsirModal.loading}
+        onClose={() => setTafsirModal((p) => ({ ...p, open: false }))}
+      />
+
+      <QuizModal
+        open={quizModalOpen}
+        currentSurah={currentSurah}
+        onClose={() => setQuizModalOpen(false)}
+        onJumpToAyat={(sNo, aNo) => loadSurah(sNo, aNo, false)}
+        onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
+      />
+
+      <RuqyahModal
+        open={ruqyahModalOpen}
+        qari={prefs.ruqyahQari}
+        onChangeQari={(ruqyahQari) => setPrefs((p) => ({ ...p, ruqyahQari }))}
+        onClose={() => setRuqyahModalOpen(false)}
+        onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
+      />
+
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[60] rounded-full bg-slate-900/92 text-white border border-white/15 px-4 py-2 text-[12px] font-semibold shadow-xl backdrop-blur-md whitespace-nowrap max-w-[90vw] truncate pointer-events-none"
+        >
+          {toastMsg}
+        </div>
+      )}
+    </div>
+  );
+}
