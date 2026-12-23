@@ -1,5 +1,6 @@
 // Unified Cloudflare Worker for Lentera Ayat
 // - Serves /api/* backed by Cloudflare D1 (binding: DB) + Google Cloud Console OAuth (GOOGLE_CLIENT_ID)
+// - Uses dedicated la_* table names so it never collides with legacy D1 tables
 // - Serves static frontend assets from ./dist via env.ASSETS
 
 const SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1000;
@@ -51,6 +52,63 @@ function missingDbResponse() {
   );
 }
 
+let schemaInitialized = false;
+
+async function ensureSchema(db) {
+  if (schemaInitialized) return;
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS la_users (
+      id TEXT PRIMARY KEY,
+      google_sub TEXT UNIQUE,
+      email TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      picture TEXT DEFAULT '',
+      created_at INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS la_sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES la_users(id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_sessions_user ON la_sessions(user_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_la_sessions_expires ON la_sessions(expires_at)`,
+    `CREATE TABLE IF NOT EXISTS la_user_progress (
+      user_id TEXT PRIMARY KEY,
+      bookmarks_json TEXT NOT NULL DEFAULT '[]',
+      last_read_json TEXT,
+      tasbih_json TEXT,
+      murotal_json TEXT,
+      prefs_json TEXT,
+      murotal_seconds INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (user_id) REFERENCES la_users(id) ON DELETE CASCADE
+    )`,
+    `CREATE TABLE IF NOT EXISTS la_custom_dzikir (
+      user_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      arab TEXT NOT NULL,
+      latin TEXT NOT NULL DEFAULT '',
+      arti TEXT NOT NULL DEFAULT '',
+      target INTEGER NOT NULL DEFAULT 33,
+      created_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, id),
+      FOREIGN KEY (user_id) REFERENCES la_users(id) ON DELETE CASCADE
+    )`,
+    `CREATE TABLE IF NOT EXISTS la_global_stats (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      total_dzikir INTEGER NOT NULL DEFAULT 0,
+      total_murotal_seconds INTEGER NOT NULL DEFAULT 0
+    )`,
+    `INSERT OR IGNORE INTO la_global_stats (id, total_dzikir, total_murotal_seconds) VALUES (1, 0, 0)`,
+  ];
+  await db.batch(statements.map((sql) => db.prepare(sql)));
+  schemaInitialized = true;
+}
+
 async function verifyGoogleIdToken(idToken, expectedClientId) {
   if (!idToken || typeof idToken !== 'string' || idToken.split('.').length !== 3) {
     return null;
@@ -94,7 +152,7 @@ async function createSession(db, userId) {
 
   await db
     .prepare(
-      'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
+      'INSERT INTO la_sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
     )
     .bind(tokenHash, userId, expiresAt, now)
     .run();
@@ -112,8 +170,8 @@ async function requireSession(request, db) {
   const row = await db
     .prepare(
       `SELECT s.token_hash, s.user_id, s.expires_at, u.email, u.name, u.picture
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
+       FROM la_sessions s
+       JOIN la_users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
     )
     .bind(tokenHash)
@@ -127,107 +185,14 @@ async function requireSession(request, db) {
 
 async function readGlobalStats(db) {
   const stats = await db
-    .prepare('SELECT total_dzikir, total_murotal_seconds FROM global_stats WHERE id = 1')
+    .prepare('SELECT total_dzikir, total_murotal_seconds FROM la_global_stats WHERE id = 1')
     .first();
-  const usersRow = await db.prepare('SELECT COUNT(*) AS cnt FROM users').first();
+  const usersRow = await db.prepare('SELECT COUNT(*) AS cnt FROM la_users').first();
   return {
     totalDzikir: Number(stats?.total_dzikir || 0),
     totalMurotalSeconds: Number(stats?.total_murotal_seconds || 0),
     totalUsers: Number(usersRow?.cnt || 0),
   };
-}
-
-let schemaInitialized = false;
-
-async function ensureColumn(db, tableName, columnName, columnDefSql) {
-  const info = await db.prepare(`PRAGMA table_info(${tableName})`).all();
-  const cols = new Set((info?.results || []).map((r) => String(r.name || '')));
-  if (!cols.has(columnName)) {
-    await db.prepare(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDefSql}`).run();
-  }
-}
-
-async function ensureSchema(db) {
-  if (schemaInitialized) return;
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY,
-      google_sub TEXT,
-      email TEXT NOT NULL UNIQUE,
-      name TEXT NOT NULL,
-      picture TEXT DEFAULT '',
-      created_at INTEGER NOT NULL DEFAULT 0,
-      updated_at INTEGER NOT NULL DEFAULT 0
-    )`,
-    `CREATE TABLE IF NOT EXISTS sessions (
-      token_hash TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      expires_at INTEGER NOT NULL,
-      created_at INTEGER NOT NULL,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)`,
-    `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)`,
-    `CREATE TABLE IF NOT EXISTS user_progress (
-      user_id TEXT PRIMARY KEY,
-      bookmarks_json TEXT NOT NULL DEFAULT '[]',
-      last_read_json TEXT,
-      tasbih_json TEXT,
-      murotal_json TEXT,
-      prefs_json TEXT,
-      murotal_seconds INTEGER NOT NULL DEFAULT 0,
-      updated_at INTEGER NOT NULL DEFAULT 0,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    )`,
-    `CREATE TABLE IF NOT EXISTS custom_dzikir (
-      user_id TEXT NOT NULL,
-      id TEXT NOT NULL,
-      title TEXT NOT NULL,
-      arab TEXT NOT NULL,
-      latin TEXT NOT NULL DEFAULT '',
-      arti TEXT NOT NULL DEFAULT '',
-      target INTEGER NOT NULL DEFAULT 33,
-      created_at INTEGER NOT NULL DEFAULT 0,
-      PRIMARY KEY (user_id, id),
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    )`,
-    `CREATE TABLE IF NOT EXISTS global_stats (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      total_dzikir INTEGER NOT NULL DEFAULT 0,
-      total_murotal_seconds INTEGER NOT NULL DEFAULT 0
-    )`,
-  ];
-  await db.batch(statements.map((sql) => db.prepare(sql)));
-
-  // Auto-migrate older D1 tables that may be missing newer columns
-  await ensureColumn(db, 'users', 'google_sub', 'TEXT');
-  await ensureColumn(db, 'users', 'picture', "TEXT DEFAULT ''");
-  await ensureColumn(db, 'users', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
-  await ensureColumn(db, 'users', 'updated_at', 'INTEGER NOT NULL DEFAULT 0');
-
-  await ensureColumn(db, 'user_progress', 'bookmarks_json', "TEXT NOT NULL DEFAULT '[]'");
-  await ensureColumn(db, 'user_progress', 'last_read_json', 'TEXT');
-  await ensureColumn(db, 'user_progress', 'tasbih_json', 'TEXT');
-  await ensureColumn(db, 'user_progress', 'murotal_json', 'TEXT');
-  await ensureColumn(db, 'user_progress', 'prefs_json', 'TEXT');
-  await ensureColumn(db, 'user_progress', 'murotal_seconds', 'INTEGER NOT NULL DEFAULT 0');
-  await ensureColumn(db, 'user_progress', 'updated_at', 'INTEGER NOT NULL DEFAULT 0');
-
-  await ensureColumn(db, 'custom_dzikir', 'latin', "TEXT NOT NULL DEFAULT ''");
-  await ensureColumn(db, 'custom_dzikir', 'arti', "TEXT NOT NULL DEFAULT ''");
-  await ensureColumn(db, 'custom_dzikir', 'target', 'INTEGER NOT NULL DEFAULT 33');
-  await ensureColumn(db, 'custom_dzikir', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
-
-  await ensureColumn(db, 'global_stats', 'total_dzikir', 'INTEGER NOT NULL DEFAULT 0');
-  await ensureColumn(db, 'global_stats', 'total_murotal_seconds', 'INTEGER NOT NULL DEFAULT 0');
-
-  await db
-    .prepare(
-      'INSERT OR IGNORE INTO global_stats (id, total_dzikir, total_murotal_seconds) VALUES (1, 0, 0)'
-    )
-    .run();
-
-  schemaInitialized = true;
 }
 
 async function handleApi(request, env, path) {
@@ -257,14 +222,14 @@ async function handleApi(request, env, path) {
 
     const now = Date.now();
     let user = await env.DB.prepare(
-      'SELECT id, email, name, picture FROM users WHERE google_sub = ? OR email = ? LIMIT 1'
+      'SELECT id, email, name, picture FROM la_users WHERE google_sub = ? OR email = ? LIMIT 1'
     )
       .bind(googleUser.sub, googleUser.email)
       .first();
 
     if (user) {
       await env.DB.prepare(
-        'UPDATE users SET google_sub = ?, email = ?, name = ?, picture = ?, updated_at = ? WHERE id = ?'
+        'UPDATE la_users SET google_sub = ?, email = ?, name = ?, picture = ?, updated_at = ? WHERE id = ?'
       )
         .bind(
           googleUser.sub,
@@ -284,7 +249,7 @@ async function handleApi(request, env, path) {
     } else {
       const newId = crypto.randomUUID();
       await env.DB.prepare(
-        'INSERT INTO users (id, google_sub, email, name, picture, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO la_users (id, google_sub, email, name, picture, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
       )
         .bind(
           newId,
@@ -311,7 +276,7 @@ async function handleApi(request, env, path) {
   if (path === '/api/auth/logout' && request.method === 'POST') {
     const session = await requireSession(request, env.DB);
     if (session) {
-      await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?')
+      await env.DB.prepare('DELETE FROM la_sessions WHERE token_hash = ?')
         .bind(session.token_hash)
         .run();
     }
@@ -323,13 +288,13 @@ async function handleApi(request, env, path) {
     if (!session) return jsonResponse({ ok: false, error: 'TOKEN_EXPIRED' }, 401);
 
     const row = await env.DB.prepare(
-      'SELECT bookmarks_json, last_read_json, tasbih_json, murotal_json, prefs_json, murotal_seconds FROM user_progress WHERE user_id = ?'
+      'SELECT bookmarks_json, last_read_json, tasbih_json, murotal_json, prefs_json, murotal_seconds FROM la_user_progress WHERE user_id = ?'
     )
       .bind(session.user_id)
       .first();
 
     const dzikirRes = await env.DB.prepare(
-      'SELECT id, title, arab, latin, arti, target, created_at FROM custom_dzikir WHERE user_id = ? ORDER BY created_at DESC'
+      'SELECT id, title, arab, latin, arti, target, created_at FROM la_custom_dzikir WHERE user_id = ? ORDER BY created_at DESC'
     )
       .bind(session.user_id)
       .all();
@@ -373,7 +338,7 @@ async function handleApi(request, env, path) {
     );
 
     await env.DB.prepare(
-      `INSERT INTO user_progress (user_id, bookmarks_json, last_read_json, tasbih_json, murotal_json, prefs_json, murotal_seconds, updated_at)
+      `INSERT INTO la_user_progress (user_id, bookmarks_json, last_read_json, tasbih_json, murotal_json, prefs_json, murotal_seconds, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET
          bookmarks_json = excluded.bookmarks_json,
@@ -398,7 +363,7 @@ async function handleApi(request, env, path) {
 
     if (deltaDzikir > 0 || deltaMurotal > 0) {
       await env.DB.prepare(
-        'UPDATE global_stats SET total_dzikir = total_dzikir + ?, total_murotal_seconds = total_murotal_seconds + ? WHERE id = 1'
+        'UPDATE la_global_stats SET total_dzikir = total_dzikir + ?, total_murotal_seconds = total_murotal_seconds + ? WHERE id = 1'
       )
         .bind(deltaDzikir, deltaMurotal)
         .run();
@@ -414,7 +379,7 @@ async function handleApi(request, env, path) {
 
     const body = await request.json().catch(() => ({}));
     if (body.action === 'delete' && body.id) {
-      await env.DB.prepare('DELETE FROM custom_dzikir WHERE user_id = ? AND id = ?')
+      await env.DB.prepare('DELETE FROM la_custom_dzikir WHERE user_id = ? AND id = ?')
         .bind(session.user_id, String(body.id))
         .run();
       return jsonResponse({ ok: true });
@@ -426,7 +391,7 @@ async function handleApi(request, env, path) {
     }
 
     await env.DB.prepare(
-      `INSERT INTO custom_dzikir (user_id, id, title, arab, latin, arti, target, created_at)
+      `INSERT INTO la_custom_dzikir (user_id, id, title, arab, latin, arti, target, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id, id) DO UPDATE SET
          title = excluded.title,
