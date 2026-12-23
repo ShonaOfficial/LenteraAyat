@@ -120,6 +120,43 @@ function sanitizeMemorialConfig(raw) {
   };
 }
 
+const DEFAULT_MENU_IDS = [
+  'susun_ayat',
+  'quran',
+  'iqra',
+  'doa',
+  'dzikir',
+  'kuis_ayat',
+  'ruqyah',
+  'kuis_hadits',
+  'ramadhan',
+  'kiblat',
+  'umroh',
+  'sholat',
+  'jenazah',
+  'support',
+  'kisah_nabi',
+  'kisah_sahabat',
+];
+
+function sanitizeMenuOrder(raw) {
+  const allowed = new Set(DEFAULT_MENU_IDS);
+  const seen = new Set();
+  const result = [];
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      const id = String(entry?.id || '').trim();
+      if (!allowed.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      result.push({ id, enabled: entry?.enabled !== false });
+    }
+  }
+  for (const id of DEFAULT_MENU_IDS) {
+    if (!seen.has(id)) result.push({ id, enabled: true });
+  }
+  return result;
+}
+
 function getCorsHeaders(request) {
   const origin = request.headers.get('Origin') || '';
   const reqUrl = new URL(request.url);
@@ -339,8 +376,8 @@ async function readGlobalStats(db) {
 
 async function readAppConfig(db) {
   const rows = await db
-    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?, ?, ?, ?)')
-    .bind('announcement', 'changelog', 'doaList', 'support', 'memorial')
+    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?, ?, ?, ?, ?)')
+    .bind('announcement', 'changelog', 'doaList', 'support', 'memorial', 'menuOrder')
     .all();
 
   const map = new Map();
@@ -381,6 +418,7 @@ async function readAppConfig(db) {
     doaList: sanitizeDoaList(map.get('doaList')),
     support: sanitizeSupportConfig(map.get('support')),
     memorial: sanitizeMemorialConfig(map.get('memorial')),
+    menuOrder: sanitizeMenuOrder(map.get('menuOrder')),
   };
 }
 
@@ -730,6 +768,16 @@ async function handleApi(request, env, path) {
              VALUES (?, ?, ?)
              ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
           ).bind('memorial', JSON.stringify(sanitizeMemorialConfig(body.memorial)), now)
+        );
+      }
+
+      if (Array.isArray(body.menuOrder)) {
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind('menuOrder', JSON.stringify(sanitizeMenuOrder(body.menuOrder)), now)
         );
       }
 

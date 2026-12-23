@@ -73,6 +73,11 @@ interface AppMemorialConfig {
   fatihah: string;
 }
 
+interface AppMenuItemConfig {
+  id: string;
+  enabled: boolean;
+}
+
 interface StoredUser {
   id: string;
   googleSub: string;
@@ -164,12 +169,32 @@ const globalStatsState = {
   totalDzikir: 0,
   totalMurotalSeconds: 0,
 };
+const DEFAULT_MENU_IDS = [
+  'susun_ayat',
+  'quran',
+  'iqra',
+  'doa',
+  'dzikir',
+  'kuis_ayat',
+  'ruqyah',
+  'kuis_hadits',
+  'ramadhan',
+  'kiblat',
+  'umroh',
+  'sholat',
+  'jenazah',
+  'support',
+  'kisah_nabi',
+  'kisah_sahabat',
+];
+
 const appSettings = new Map<string, unknown>([
   ['announcement', { ...DEFAULT_ANNOUNCEMENT }],
   ['changelog', { ...DEFAULT_CHANGELOG }],
   ['doaList', []],
   ['support', { ...DEFAULT_SUPPORT }],
   ['memorial', { ...DEFAULT_MEMORIAL }],
+  ['menuOrder', DEFAULT_MENU_IDS.map((id) => ({ id, enabled: true }))],
 ]);
 
 function readWranglerVar(name: string): string {
@@ -279,12 +304,32 @@ function sanitizeMemorialConfig(raw: unknown): AppMemorialConfig {
   };
 }
 
+function sanitizeMenuOrder(raw: unknown): AppMenuItemConfig[] {
+  const allowed = new Set(DEFAULT_MENU_IDS);
+  const seen = new Set<string>();
+  const result: AppMenuItemConfig[] = [];
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      const obj = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+      const id = String(obj.id || '').trim();
+      if (!allowed.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      result.push({ id, enabled: obj.enabled !== false });
+    }
+  }
+  for (const id of DEFAULT_MENU_IDS) {
+    if (!seen.has(id)) result.push({ id, enabled: true });
+  }
+  return result;
+}
+
 function getAppConfig(): {
   announcement: AppAnnouncement;
   changelog: AppChangelog;
   doaList: AppDoaItem[];
   support: AppSupportConfig;
   memorial: AppMemorialConfig;
+  menuOrder: AppMenuItemConfig[];
 } {
   const rawAnn = appSettings.get('announcement') as Partial<AppAnnouncement> | undefined;
   const announcement: AppAnnouncement =
@@ -319,6 +364,7 @@ function getAppConfig(): {
     doaList: sanitizeDoaList(appSettings.get('doaList')),
     support: sanitizeSupportConfig(appSettings.get('support')),
     memorial: sanitizeMemorialConfig(appSettings.get('memorial')),
+    menuOrder: sanitizeMenuOrder(appSettings.get('menuOrder')),
   };
 }
 
@@ -708,6 +754,11 @@ async function startServer() {
 
     if (body.memorial && typeof body.memorial === 'object') {
       appSettings.set('memorial', sanitizeMemorialConfig(body.memorial));
+      updated = true;
+    }
+
+    if (Array.isArray(body.menuOrder)) {
+      appSettings.set('menuOrder', sanitizeMenuOrder(body.menuOrder));
       updated = true;
     }
 

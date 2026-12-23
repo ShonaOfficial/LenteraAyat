@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen } from 'lucide-react';
 import { MEMORIAL_INFO } from '../data/constants';
 import { getMemorialStats } from '../utils/helpers';
 import { BrandLogo } from './BrandLogo';
-
 import type { AppMemorialConfig, ThemeMode } from '../types';
 
 interface SplashCoverProps {
@@ -106,11 +104,11 @@ export function SplashCover({
 
   const isSepia = themeMode === 'theme-sepia';
   const coverBackground = isSepia
-    ? 'radial-gradient(circle at 50% 18%, #4d3316 0%, #2b1b0a 58%, #180f05 100%)'
-    : 'radial-gradient(circle at 50% 18%, #195947 0%, #124638 42%, #0b3228 76%, #061c16 100%)';
-  const medallionInner = isSepia ? 'rgba(34, 21, 8, 0.88)' : 'rgba(11, 50, 40, 0.88)';
-  const infoBoxBg = isSepia ? 'rgba(28, 17, 6, 0.55)' : 'rgba(11, 50, 40, 0.55)';
-  const progressGrad = 'linear-gradient(90deg, #b57f1f 0%, #d99e32 45%, #f3d082 100%)';
+    ? 'radial-gradient(ellipse at top left, #4d3316 0%, #2b1b0a 56%, #180f05 100%)'
+    : 'radial-gradient(ellipse at top left, #0f4b46 0%, #06211f 44%, #03100f 100%)';
+  const progressGrad = isSepia
+    ? 'linear-gradient(90deg, #b57f1f 0%, #d99e32 45%, #fde68a 100%)'
+    : 'linear-gradient(90deg, #14b8a6 0%, #5eead4 48%, #f5b951 100%)';
 
   const statusText = ready
     ? 'LenteraAyat Siap Digunakan (100%)'
@@ -121,94 +119,134 @@ export function SplashCover({
       className="fixed inset-0 z-[100] w-full h-[100dvh] overflow-y-auto"
       style={{ background: coverBackground }}
     >
-      {/* Full-screen subtle emerald & gold lattice pattern */}
+      {/* Glass Neu Islamic Geometric Background Pattern */}
       <div
         aria-hidden="true"
         className="cover-foil-pattern pointer-events-none fixed inset-0 opacity-90"
       />
 
-      {/* Full-screen gilded double border frame */}
+      {/* Ambient Glow Orbs matching Glass Neu Theme */}
+      {!isSepia && (
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed -top-24 -left-24 h-80 w-80 rounded-full bg-teal-400/20 blur-[110px]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed top-1/4 -right-20 h-96 w-96 rounded-full bg-emerald-400/14 blur-[125px]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed -bottom-24 left-1/3 h-80 w-80 rounded-full bg-amber-400/12 blur-[120px]"
+          />
+        </>
+      )}
+
+      {/* Subtle Glass Frame Border */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-2.5 sm:inset-5 rounded-[22px] sm:rounded-[28px]"
+        className="pointer-events-none fixed inset-2.5 sm:inset-5 rounded-[24px] sm:rounded-[30px]"
         style={{
-          border: '1.5px solid rgba(217, 158, 50, 0.58)',
-          boxShadow: 'inset 0 0 36px rgba(217, 158, 50, 0.12)',
+          border: isSepia
+            ? '1px solid rgba(217, 158, 50, 0.45)'
+            : '1px solid rgba(167, 243, 208, 0.16)',
+          boxShadow: isSepia
+            ? 'inset 0 0 36px rgba(217, 158, 50, 0.12)'
+            : 'inset 0 0 42px rgba(45, 212, 191, 0.08)',
         }}
       >
-        <div
-          className="absolute inset-1.5 rounded-[16px] sm:rounded-[22px]"
-          style={{ border: '1px dashed rgba(243, 208, 130, 0.28)' }}
+        <span
+          className={`absolute -top-[1px] -left-[1px] w-7 h-7 sm:w-9 sm:h-9 border-t-2 border-l-2 rounded-tl-[24px] sm:rounded-tl-[30px] ${
+            isSepia ? 'border-[#f3d082]' : 'border-teal-300/70'
+          }`}
         />
-        {/* Corner flourishes */}
-        <span className="absolute -top-[1.5px] -left-[1.5px] w-7 h-7 sm:w-9 sm:h-9 border-t-2 border-l-2 border-[#f3d082] rounded-tl-[22px] sm:rounded-tl-[28px]" />
-        <span className="absolute -top-[1.5px] -right-[1.5px] w-7 h-7 sm:w-9 sm:h-9 border-t-2 border-r-2 border-[#f3d082] rounded-tr-[22px] sm:rounded-tr-[28px]" />
-        <span className="absolute -bottom-[1.5px] -left-[1.5px] w-7 h-7 sm:w-9 sm:h-9 border-b-2 border-l-2 border-[#f3d082] rounded-bl-[22px] sm:rounded-bl-[28px]" />
-        <span className="absolute -bottom-[1.5px] -right-[1.5px] w-7 h-7 sm:w-9 sm:h-9 border-b-2 border-r-2 border-[#f3d082] rounded-br-[22px] sm:rounded-br-[28px]" />
+        <span
+          className={`absolute -top-[1px] -right-[1px] w-7 h-7 sm:w-9 sm:h-9 border-t-2 border-r-2 rounded-tr-[24px] sm:rounded-tr-[30px] ${
+            isSepia ? 'border-[#f3d082]' : 'border-teal-300/70'
+          }`}
+        />
+        <span
+          className={`absolute -bottom-[1px] -left-[1px] w-7 h-7 sm:w-9 sm:h-9 border-b-2 border-l-2 rounded-bl-[24px] sm:rounded-bl-[30px] ${
+            isSepia ? 'border-[#f3d082]' : 'border-amber-300/60'
+          }`}
+        />
+        <span
+          className={`absolute -bottom-[1px] -right-[1px] w-7 h-7 sm:w-9 sm:h-9 border-b-2 border-r-2 rounded-br-[24px] sm:rounded-br-[30px] ${
+            isSepia ? 'border-[#f3d082]' : 'border-amber-300/60'
+          }`}
+        />
       </div>
 
-      {/* Centered full-screen content */}
-      <div className="relative z-10 min-h-[100dvh] w-full flex flex-col items-center justify-center text-center px-6 sm:px-10 py-10">
-        <div className="w-full max-w-[460px] flex flex-col items-center animate-modal-rise">
-          {/* Rub el Hizb Gold Medallion */}
-          <div className="relative flex items-center justify-center w-[76px] h-[76px] sm:w-[88px] sm:h-[88px] mb-5">
-            <svg
-              viewBox="0 0 80 80"
-              className="absolute inset-0 w-full h-full"
-              aria-hidden="true"
+      {/* Centered Glass Neu Card */}
+      <div className="relative z-10 min-h-[100dvh] w-full flex flex-col items-center justify-center text-center px-5 sm:px-8 py-9">
+        <div
+          className="w-full max-w-[490px] rounded-[28px] px-6 sm:px-9 py-8 sm:py-9 flex flex-col items-center animate-modal-rise"
+          style={{
+            background: isSepia
+              ? 'linear-gradient(155deg, rgba(58, 36, 14, 0.72), rgba(28, 17, 6, 0.84))'
+              : 'linear-gradient(145deg, rgba(16, 56, 53, 0.56), rgba(6, 26, 24, 0.72))',
+            backdropFilter: 'blur(24px)',
+            WebkitBackdropFilter: 'blur(24px)',
+            border: isSepia
+              ? '1px solid rgba(217, 158, 50, 0.36)'
+              : '1px solid rgba(167, 243, 208, 0.16)',
+            boxShadow: isSepia
+              ? '0 22px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(253, 230, 138, 0.15)'
+              : '0 24px 56px rgba(0, 0, 0, 0.46), 0 0 36px rgba(45, 212, 191, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+          }}
+        >
+          {/* Glass Neu Medallion preserving exact BrandLogo */}
+          <div className="relative flex items-center justify-center w-[80px] h-[80px] sm:w-[88px] sm:h-[88px] mb-5">
+            <div
+              className="w-full h-full rounded-[24px] flex items-center justify-center"
+              style={{
+                background: isSepia
+                  ? 'linear-gradient(145deg, rgba(217, 158, 50, 0.22), rgba(34, 21, 8, 0.82))'
+                  : 'linear-gradient(145deg, rgba(45, 212, 191, 0.2), rgba(6, 31, 29, 0.82))',
+                border: isSepia
+                  ? '1.5px solid rgba(243, 208, 130, 0.5)'
+                  : '1.5px solid rgba(94, 234, 212, 0.38)',
+                boxShadow: isSepia
+                  ? '0 10px 26px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18)'
+                  : '0 10px 26px rgba(0, 0, 0, 0.38), 0 0 24px rgba(45, 212, 191, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
+              }}
             >
-              <rect
-                x="14"
-                y="14"
-                width="52"
-                height="52"
-                rx="8"
-                fill="rgba(217, 158, 50, 0.16)"
-                stroke="#d99e32"
-                strokeWidth="1.5"
-              />
-              <rect
-                x="14"
-                y="14"
-                width="52"
-                height="52"
-                rx="8"
-                transform="rotate(45 40 40)"
-                fill="rgba(217, 158, 50, 0.16)"
-                stroke="#d99e32"
-                strokeWidth="1.5"
-              />
-              <circle
-                cx="40"
-                cy="40"
-                r="20"
-                fill={medallionInner}
-                stroke="#f3d082"
-                strokeWidth="1.1"
-              />
-            </svg>
-            <BrandLogo variant="mark" className="relative z-10 w-9 h-9 sm:w-10 sm:h-10 drop-shadow-md" />
+              <BrandLogo variant="mark" className="w-12 h-12 sm:w-14 sm:h-14 drop-shadow-md" />
+            </div>
           </div>
 
           <p
             dir="rtl"
-            className="font-arabic text-[21px] sm:text-[25px] leading-[1.8] text-[#f3d082] mb-2"
+            className={`font-arabic text-[21px] sm:text-[24px] leading-[1.8] mb-2 ${
+              isSepia ? 'text-[#f3d082]' : 'text-teal-200'
+            }`}
           >
             {mem.arabicFull}
           </p>
 
-          <p className="text-[10.5px] font-extrabold uppercase tracking-[0.22em] text-[#f3d082]/90 mb-3">
+          <p
+            className={`text-[10.5px] font-extrabold uppercase tracking-[0.2em] mb-3 ${
+              isSepia ? 'text-[#f3d082]/90' : 'text-amber-300/95'
+            }`}
+          >
             {mem.badge}
           </p>
 
-          <p className="font-amiri text-[18px] sm:text-[20px] text-[#e2c275] leading-tight">
+          <p
+            className={`font-amiri text-[17px] sm:text-[19px] leading-tight ${
+              isSepia ? 'text-[#e2c275]' : 'text-teal-200/90'
+            }`}
+          >
             {mem.heading}
           </p>
           <h1
-            className="text-[24px] sm:text-[30px] font-bold text-[#fdfbf6] tracking-tight whitespace-nowrap mt-0.5 mb-5"
+            className="text-[24px] sm:text-[29px] font-bold text-white tracking-tight whitespace-nowrap mt-0.5 mb-5"
             style={{
               fontFamily: "Georgia, 'Times New Roman', serif",
-              textShadow: '0 2px 14px rgba(217, 158, 50, 0.3)',
+              textShadow: isSepia
+                ? '0 2px 14px rgba(217, 158, 50, 0.3)'
+                : '0 2px 18px rgba(45, 212, 191, 0.28)',
             }}
           >
             {mem.name}
@@ -216,38 +254,54 @@ export function SplashCover({
 
           {/* Symmetrical Birth & Passing Grid */}
           <div
-            className="w-full max-w-[380px] grid grid-cols-2 rounded-2xl overflow-hidden mb-3.5"
+            className="w-full max-w-[390px] grid grid-cols-2 rounded-2xl overflow-hidden mb-3.5"
             style={{
-              border: '1px solid rgba(217, 158, 50, 0.42)',
-              background: infoBoxBg,
+              border: isSepia
+                ? '1px solid rgba(217, 158, 50, 0.36)'
+                : '1px solid rgba(167, 243, 208, 0.14)',
+              background: isSepia ? 'rgba(28, 17, 6, 0.5)' : 'rgba(4, 20, 19, 0.56)',
+              boxShadow:
+                'inset 2px 2px 6px rgba(0, 0, 0, 0.35), inset -1px -1px 4px rgba(153, 246, 228, 0.06)',
             }}
           >
             <div className="px-3 py-3 text-center">
-              <span className="block text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-[#f3d082] mb-1">
+              <span
+                className={`block text-[9.5px] font-extrabold uppercase tracking-[0.16em] mb-1 ${
+                  isSepia ? 'text-[#f3d082]' : 'text-teal-300'
+                }`}
+              >
                 Lahir
               </span>
               {birthInfo.place && (
-                <span className="block text-[12px] font-semibold text-emerald-100/80 leading-tight">
+                <span className="block text-[12px] font-semibold text-emerald-100/75 leading-tight">
                   {birthInfo.place}
                 </span>
               )}
-              <span className="block text-[13px] font-bold text-[#fdfbf6] mt-0.5 tabular-nums">
+              <span className="block text-[13px] font-bold text-white mt-0.5 tabular-nums">
                 {birthInfo.date}
               </span>
             </div>
             <div
               className="px-3 py-3 text-center"
-              style={{ borderLeft: '1px solid rgba(217, 158, 50, 0.3)' }}
+              style={{
+                borderLeft: isSepia
+                  ? '1px solid rgba(217, 158, 50, 0.28)'
+                  : '1px solid rgba(167, 243, 208, 0.12)',
+              }}
             >
-              <span className="block text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-[#f3d082] mb-1">
+              <span
+                className={`block text-[9.5px] font-extrabold uppercase tracking-[0.16em] mb-1 ${
+                  isSepia ? 'text-[#f3d082]' : 'text-amber-300'
+                }`}
+              >
                 Wafat
               </span>
               {deathInfo.place && (
-                <span className="block text-[12px] font-semibold text-emerald-100/80 leading-tight">
+                <span className="block text-[12px] font-semibold text-emerald-100/75 leading-tight">
                   {deathInfo.place}
                 </span>
               )}
-              <span className="block text-[13px] font-bold text-[#fdfbf6] mt-0.5 tabular-nums">
+              <span className="block text-[13px] font-bold text-white mt-0.5 tabular-nums">
                 {deathInfo.date}
               </span>
             </div>
@@ -256,69 +310,98 @@ export function SplashCover({
           {/* Automatic Hari Mengenang Counter */}
           {!memorial.isUpcoming && (
             <div
-              className="w-full max-w-[380px] py-2.5 px-4 mb-5"
+              className="w-full max-w-[390px] py-2.5 px-4 mb-4 rounded-xl"
               style={{
-                borderTop: '1px solid rgba(217, 158, 50, 0.34)',
-                borderBottom: '1px solid rgba(217, 158, 50, 0.34)',
+                borderTop: isSepia
+                  ? '1px solid rgba(217, 158, 50, 0.28)'
+                  : '1px solid rgba(94, 234, 212, 0.22)',
+                borderBottom: isSepia
+                  ? '1px solid rgba(217, 158, 50, 0.28)'
+                  : '1px solid rgba(94, 234, 212, 0.22)',
               }}
             >
-              <p className="text-[14px] sm:text-[15px] font-extrabold text-[#f3d082] tracking-wide tabular-nums">
+              <p
+                className={`text-[14px] font-extrabold tracking-wide tabular-nums ${
+                  isSepia ? 'text-[#f3d082]' : 'text-amber-300'
+                }`}
+              >
                 {memorial.milestone
                   ? `${memorial.milestone} · Hari ke-${memorial.dayCount}`
                   : `Mengenang Hari ke-${memorial.dayCount}`}
               </p>
-              <p className="text-[11.5px] font-medium text-emerald-100/80 mt-0.5 tabular-nums">
+              <p className="text-[11.5px] font-medium text-emerald-100/75 mt-0.5 tabular-nums">
                 {memorial.durationLabel} telah berlalu · Usia {memorial.ageYears} tahun
               </p>
             </div>
           )}
 
-          <p className="text-[12.5px] sm:text-[13px] leading-[1.7] text-[#f3efe2]/85 italic max-w-[380px] mb-6">
+          <p className="text-[12.5px] sm:text-[13px] leading-[1.7] text-emerald-50/85 italic max-w-[395px] mb-5">
             &ldquo;{mem.prayer}&rdquo;
           </p>
 
-          <p className="font-amiri text-[14.5px] font-bold uppercase tracking-[0.16em] text-[#f3d082] mb-2.5">
-            LenteraAyat · Dashboard Belajar
+          <p className="font-amiri text-[14px] font-bold uppercase tracking-[0.16em] text-teal-300 mb-2.5">
+            Lentera<span className="text-amber-300">Ayat</span> · Dashboard Belajar
           </p>
 
-          {/* Animated Loading Progress Bar (Matched to Emerald & Gold Theme) */}
-          <div className="w-[248px] max-w-[85%] h-[8px] rounded-full bg-black/25 overflow-hidden border border-[#d99e32]/55 mb-2 shadow-inner">
+          {/* Glass Neu Loader Progress Bar */}
+          <div
+            className="w-[264px] max-w-[90%] h-[10px] rounded-full overflow-hidden mb-2 p-[1.5px]"
+            style={{
+              background: 'rgba(4, 20, 19, 0.65)',
+              border: isSepia
+                ? '1px solid rgba(217, 158, 50, 0.45)'
+                : '1px solid rgba(94, 234, 212, 0.28)',
+              boxShadow: 'inset 2px 2px 5px rgba(0, 0, 0, 0.45)',
+            }}
+          >
             <div
               className="h-full rounded-full transition-[width] duration-150 ease-linear"
               style={{
                 width: `${Math.min(100, Math.max(0, pct))}%`,
                 background: progressGrad,
+                boxShadow: isSepia
+                  ? '0 0 12px rgba(243, 208, 130, 0.45)'
+                  : '0 0 12px rgba(94, 234, 212, 0.55)',
               }}
             />
           </div>
-          <p className="text-[11.5px] font-semibold text-[#f3d082]/90 mb-5 tabular-nums">
+          <p
+            className={`text-[11.5px] font-semibold mb-5 tabular-nums ${
+              ready ? 'text-teal-200' : 'text-emerald-100/75'
+            }`}
+          >
             {statusText}
           </p>
 
+          {/* "Buka LenteraAyat" button with BrandLogo */}
           <button
             type="button"
             disabled={!ready}
             onClick={onEnter}
-            className={`inline-flex items-center justify-center gap-2 rounded-full px-8 py-3.5 text-[14px] font-extrabold whitespace-nowrap shrink-0 transition-all duration-300 ${
+            className={`inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-3 text-[14px] font-extrabold whitespace-nowrap shrink-0 transition-all duration-300 ${
               ready
-                ? 'btn-gold text-[#0b3228] cursor-pointer active:scale-[0.97]'
+                ? 'btn-gold-neu text-[#1f1606] cursor-pointer active:scale-[0.97]'
                 : 'text-emerald-100/50 cursor-not-allowed opacity-85'
             }`}
             style={
               ready
                 ? undefined
                 : {
-                    background: 'rgba(11, 50, 40, 0.72)',
-                    border: '1.5px solid rgba(217, 158, 50, 0.28)',
-                    boxShadow: 'none',
+                    background: 'rgba(4, 20, 19, 0.65)',
+                    border: '1px solid rgba(94, 234, 212, 0.2)',
+                    boxShadow: 'inset 2px 2px 6px rgba(0, 0, 0, 0.35)',
                   }
             }
           >
-            <BookOpen className="w-4 h-4" />
-            Buka LenteraAyat
+            <BrandLogo variant="mark" className="w-6 h-6 shrink-0" />
+            <span>Buka LenteraAyat</span>
           </button>
 
-          <p className="mt-4 text-[11px] font-semibold text-[#f3d082]/80">
+          <p
+            className={`mt-4 text-[11px] font-semibold ${
+              isSepia ? 'text-[#f3d082]/80' : 'text-amber-200/80'
+            }`}
+          >
             {mem.fatihah}
           </p>
         </div>

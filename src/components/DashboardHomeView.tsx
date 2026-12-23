@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRight,
   BookOpen,
   BookText,
   Calendar,
@@ -13,20 +14,30 @@ import {
   Info,
   Landmark,
   LayoutGrid,
-  ListFilter,
   LogIn,
   MapPin,
   Moon,
   ScrollText,
+  Search,
+  SearchX,
   ShieldCheck,
-  User,
+  SlidersHorizontal,
+  UserCircle,
+  X,
 } from 'lucide-react';
 import {
   calculateQiblaBearing,
   INDONESIAN_CITIES,
   PRAYER_METHODS,
 } from '../data/learningContent';
-import type { AppAnnouncement, CloudAuth, KhatamState, LastRead, TabId } from '../types';
+import type {
+  AppAnnouncement,
+  AppMenuItemConfig,
+  CloudAuth,
+  KhatamState,
+  LastRead,
+  TabId,
+} from '../types';
 import { fetchWithTimeout } from '../utils/helpers';
 import { BrandLogo } from './BrandLogo';
 
@@ -72,6 +83,7 @@ interface DashboardHomeViewProps {
   lastRead: LastRead | null;
   khatam: KhatamState;
   announcement?: AppAnnouncement;
+  menuOrder?: AppMenuItemConfig[];
   onSelectTab: (tab: TabId) => void;
   onOpenSusunAyat: () => void;
   onOpenQuiz: () => void;
@@ -79,6 +91,7 @@ interface DashboardHomeViewProps {
   onOpenSupport: () => void;
   onOpenComingSoon: (title: string) => void;
   onOpenAccount: () => void;
+  onOpenLogin: () => void;
 }
 
 export function DashboardHomeView({
@@ -87,6 +100,7 @@ export function DashboardHomeView({
   cloudAuth,
   khatam,
   announcement,
+  menuOrder,
   onSelectTab,
   onOpenSusunAyat,
   onOpenQuiz,
@@ -94,12 +108,15 @@ export function DashboardHomeView({
   onOpenSupport,
   onOpenComingSoon,
   onOpenAccount,
+  onOpenLogin,
 }: DashboardHomeViewProps) {
   const [calendarMode, setCalendarMode] = useState<'hijri' | 'masehi'>('hijri');
   const [methodId, setMethodId] = useState<number>(20);
   const [now, setNow] = useState(() => new Date());
   const [timings, setTimings] = useState<PrayerTimings | null>(null);
   const [hijriLabel, setHijriLabel] = useState('Memuat kalender Hijriyah...');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const city = useMemo(
     () => INDONESIAN_CITIES.find((c) => c.id === selectedCityId) || INDONESIAN_CITIES[0],
@@ -111,9 +128,9 @@ export function DashboardHomeView({
     [city.lat, city.lng]
   );
 
-  // Live clock tick every 15s
+  // Live digital clock tick every second
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 15000);
+    const id = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -152,6 +169,7 @@ export function DashboardHomeView({
   const clockText = `${String(now.getHours()).padStart(2, '0')}:${String(
     now.getMinutes()
   ).padStart(2, '0')}`;
+  const secondsText = String(now.getSeconds()).padStart(2, '0');
 
   const dateText = now.toLocaleDateString('id-ID', {
     weekday: 'long',
@@ -197,356 +215,480 @@ export function DashboardHomeView({
   }, [khatam.readAyatKeys]);
 
   const tiles: Array<{
+    id: string;
     title: string;
     subtitle: string;
     badge?: string;
     comingSoon?: boolean;
-    rose?: boolean;
+    tone?: 'emerald' | 'gold' | 'rose' | 'muted';
     icon: React.ReactNode;
     onClick: () => void;
   }> = [
     {
+      id: 'susun_ayat',
       title: 'Susun Ayat',
       subtitle: `${surahReadCount}/114 surah`,
-      icon: <LayoutGrid className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'emerald',
+      icon: <LayoutGrid className="w-5 h-5" strokeWidth={1.8} />,
       onClick: onOpenSusunAyat,
     },
     {
+      id: 'quran',
       title: "Al-Qur'an",
       subtitle: 'Mushaf & Tajwid',
-      icon: <BookOpen className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'emerald',
+      icon: <BookOpen className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('quran'),
     },
     {
+      id: 'iqra',
       title: 'Iqra & Tajwid',
       subtitle: 'Hijaiyah & Kuis',
-      icon: <BookText className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'emerald',
+      icon: <BookText className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('iqra'),
     },
     {
+      id: 'doa',
       title: 'Doa-Doa',
       subtitle: 'Kumpulan doa harian',
-      icon: <Heart className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'emerald',
+      icon: <Heart className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('dzikir'),
     },
     {
+      id: 'dzikir',
       title: 'Dzikir & Wirid',
       subtitle: 'Pagi, petang & tasbih',
-      icon: <CircleDot className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'emerald',
+      icon: <CircleDot className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('tasbih'),
     },
     {
+      id: 'kuis_ayat',
       title: 'Kuis Ayat',
       subtitle: 'Tebak ayat & arti',
-      icon: <HelpCircle className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'emerald',
+      icon: <HelpCircle className="w-5 h-5" strokeWidth={1.8} />,
       onClick: onOpenQuiz,
     },
     {
+      id: 'ruqyah',
       title: 'Ruqyah',
-      subtitle: 'Audio & ayat syifa\'',
-      icon: <ShieldCheck className="w-8 h-8" strokeWidth={1.6} />,
+      subtitle: "Audio & ayat syifa'",
+      tone: 'emerald',
+      icon: <ShieldCheck className="w-5 h-5" strokeWidth={1.8} />,
       onClick: onOpenRuqyah,
     },
     {
+      id: 'kuis_hadits',
       title: 'Kuis Hadits',
       subtitle: 'Uji wawasan',
-      icon: <FileQuestion className="w-8 h-8" strokeWidth={1.6} />,
+      badge: 'BARU',
+      tone: 'gold',
+      icon: <FileQuestion className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('hadits'),
     },
     {
+      id: 'ramadhan',
       title: 'Ramadhan',
       subtitle: 'Imsakiyah & Khatam',
       badge: 'BARU',
-      icon: <Moon className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'gold',
+      icon: <Moon className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('ramadhan'),
     },
     {
+      id: 'kiblat',
       title: 'Arah Kiblat',
       subtitle: `${qiblaBearing}° dari Utara`,
       badge: 'BARU',
-      icon: <Compass className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'gold',
+      icon: <Compass className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('kiblat'),
     },
     {
+      id: 'umroh',
       title: 'Panduan Umroh',
       subtitle: 'Manasik & Thawaf',
       badge: 'BARU',
-      icon: <Landmark className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'gold',
+      icon: <Landmark className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('umroh'),
     },
     {
+      id: 'sholat',
       title: 'Panduan Sholat',
       subtitle: 'Panduan lengkap',
       badge: 'BARU',
-      icon: <BookOpen className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'gold',
+      icon: <BookOpen className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('sholat'),
     },
     {
+      id: 'jenazah',
       title: 'Panduan Jenazah',
       subtitle: 'Mandikan s/d Kuburkan',
       badge: 'BARU',
-      icon: <ScrollText className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'gold',
+      icon: <ScrollText className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('jenazah'),
     },
     {
+      id: 'support',
       title: 'Support',
       subtitle: 'Dukung aplikasi',
-      rose: true,
-      icon: <Heart className="w-8 h-8 fill-current" />,
+      tone: 'rose',
+      icon: <Heart className="w-5 h-5 fill-current" />,
       onClick: onOpenSupport,
     },
     {
+      id: 'kisah_nabi',
       title: 'Kisah Nabi',
-      subtitle: 'Coming Soon',
+      subtitle: 'Segera hadir',
       comingSoon: true,
-      icon: <BookText className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'muted',
+      icon: <BookText className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onOpenComingSoon('Kisah Nabi'),
     },
     {
+      id: 'kisah_sahabat',
       title: 'Kisah Sahabat',
-      subtitle: 'Coming Soon',
+      subtitle: 'Segera hadir',
       comingSoon: true,
-      icon: <ScrollText className="w-8 h-8" strokeWidth={1.6} />,
+      tone: 'muted',
+      icon: <ScrollText className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onOpenComingSoon('Kisah Sahabat'),
     },
   ];
 
+  const orderedTiles = useMemo(() => {
+    if (!menuOrder || menuOrder.length === 0) return tiles;
+    const byId = new Map(tiles.map((t) => [t.id, t]));
+    const seen = new Set<string>();
+    const result: typeof tiles = [];
+    for (const cfg of menuOrder) {
+      const tile = byId.get(cfg.id);
+      if (!tile || seen.has(cfg.id)) continue;
+      seen.add(cfg.id);
+      if (cfg.enabled !== false) result.push(tile);
+    }
+    for (const tile of tiles) {
+      if (!seen.has(tile.id)) result.push(tile);
+    }
+    return result;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuOrder, surahReadCount, qiblaBearing]);
+
+  const filteredTiles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return orderedTiles;
+    return orderedTiles.filter(
+      (t) => t.title.toLowerCase().includes(q) || t.subtitle.toLowerCase().includes(q)
+    );
+  }, [orderedTiles, searchQuery]);
+
   return (
     <div className="h-full overflow-y-auto">
-      <div className="p-4 sm:p-6 lg:p-7 max-w-[1220px] mx-auto w-full space-y-5">
-        {/* Top Mint Info Banner (admin-managed) */}
-        {(announcement?.enabled ?? true) && (
-          <button
-            type="button"
-            onClick={() => onSelectTab('iqra')}
-            className="w-full text-left cursor-pointer bg-mintBanner hover:bg-[#dcf3ea] dark:bg-emerald-950/60 dark:border-emerald-800/60 border border-[#b9e6d5] rounded-2xl px-4 py-3 flex items-center gap-3 transition"
-            style={{ boxShadow: 'var(--shadow-card)' }}
-          >
-            <span className="w-7 h-7 rounded-full border border-emerald-500/40 bg-white dark:bg-emerald-900 text-emerald-700 dark:text-emerald-200 flex items-center justify-center shrink-0">
-              <Info className="w-3.5 h-3.5" />
-            </span>
-            <div className="text-xs sm:text-[13px] min-w-0">
-              <div className="font-extrabold text-emeraldDeep dark:text-emerald-200 uppercase tracking-wide">
-                {announcement?.title || "Belajar Iqra' lebih interaktif cobain deh!"}
+      <div className="p-3 sm:p-4 lg:p-1 max-w-[1320px] mx-auto w-full space-y-4 lg:space-y-5 pb-6">
+        {/* Top Glass Notification Banner (admin-managed) */}
+        {(announcement?.enabled ?? true) && !bannerDismissed && (
+          <div className="glass-panel rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border-teal-300/20">
+            <button
+              type="button"
+              onClick={() => onSelectTab('iqra')}
+              className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+            >
+              <div className="h-9 w-9 rounded-xl bg-teal-400/15 border border-teal-300/30 flex items-center justify-center text-teal-300 shrink-0 [html.theme-sepia_&]:text-[#92400e] [html.theme-sepia_&]:border-[#92400e33]">
+                <Info className="w-4 h-4" />
               </div>
-              <div className="text-emerald-900/80 dark:text-emerald-100/80 text-[11.5px] sm:text-xs truncate">
-                {announcement?.message || 'Klik menu Iqra & tajwid -> Latihan Baca Iqra Jilid 1-6...'}
+              <div className="min-w-0">
+                <p className="text-xs sm:text-[13px] font-bold tracking-wide text-[var(--ink)] uppercase truncate">
+                  {announcement?.title || "Belajar Iqra' Lebih Interaktif, Cobain Deh!"}
+                </p>
+                <p className="text-xs text-[var(--ink-muted)] truncate sm:whitespace-normal">
+                  {announcement?.message ||
+                    'Klik menu Iqra & Tajwid -> Latihan Baca Iqra Jilid 1-6.'}
+                </p>
               </div>
+            </button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onSelectTab('iqra')}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-400/15 hover:bg-teal-400/25 border border-teal-300/30 text-xs font-semibold text-teal-200 transition cursor-pointer [html.theme-sepia_&]:text-[#92400e] [html.theme-sepia_&]:border-[#92400e44]"
+              >
+                Coba Sekarang
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setBannerDismissed(true)}
+                className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-white/10 transition cursor-pointer"
+                aria-label="Tutup banner"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-          </button>
+          </div>
         )}
 
-        {/* Emerald Hero Card: Greeting + Live Clock + Real Prayer Times */}
-        <section
-          className="hero-pattern rounded-3xl p-5 sm:p-6 text-white border border-[#1d5e4c] grid grid-cols-1 xl:grid-cols-12 gap-6 items-center"
-          style={{ boxShadow: 'var(--shadow-soft)' }}
-        >
-          {/* Left: Greeting & Dropdowns */}
-          <div className="xl:col-span-4 space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={onOpenAccount}
-                className="flex items-center gap-2 min-w-0 cursor-pointer text-left"
-              >
-                <span className="w-8 h-8 rounded-full border border-goldAccent/70 bg-white/5 text-goldLight flex items-center justify-center shrink-0">
-                  <User className="w-4 h-4" />
-                </span>
-                <span className="font-bold text-sm sm:text-[15px] truncate">
-                  {firstName ? `${greeting}, ${firstName}` : `${greeting},...`}
-                </span>
-                <ChevronRight className="w-3.5 h-3.5 text-goldLight shrink-0" />
-              </button>
+        {/* Hero Card Jadwal Sholat & Waktu (Glass Neu) */}
+        <section className="glass-panel rounded-[26px] p-5 sm:p-6 relative overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-teal-400/15 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/3 -bottom-16 h-48 w-64 rounded-full bg-amber-300/10 blur-3xl"
+          />
 
-              {!cloudAuth.user && (
+          <div className="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-6 items-center">
+            {/* Left: Greeting & Dropdown Pills */}
+            <div className="xl:col-span-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <button
                   type="button"
-                  onClick={onOpenAccount}
-                  className="bg-[#1fa362] hover:bg-[#198c53] text-white text-xs font-bold px-3.5 py-1.5 rounded-full shadow-sm transition inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                  onClick={() => (cloudAuth.user ? onOpenAccount() : onOpenLogin())}
+                  className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left"
                 >
-                  <LogIn className="w-3.5 h-3.5" />
-                  Login
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <div className="relative">
-                <select
-                  aria-label="Pilih Kalender"
-                  value={calendarMode}
-                  onChange={(e) => setCalendarMode(e.target.value as 'hijri' | 'masehi')}
-                  className="w-full appearance-none bg-emeraldDark/70 border border-goldAccent/40 rounded-xl pl-8 pr-8 py-2 text-xs font-medium text-emerald-50 focus:outline-none focus:border-goldLight cursor-pointer"
-                >
-                  <option value="hijri" className="bg-emeraldDark text-white">
-                    Kalender Hijriyah
-                  </option>
-                  <option value="masehi" className="bg-emeraldDark text-white">
-                    Kalender Masehi
-                  </option>
-                </select>
-                <Calendar className="w-3.5 h-3.5 text-goldLight absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <ChevronDown className="w-3.5 h-3.5 text-emerald-200 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
-
-              <div className="relative">
-                <select
-                  aria-label="Metode Perhitungan"
-                  value={methodId}
-                  onChange={(e) => setMethodId(Number(e.target.value))}
-                  className="w-full appearance-none bg-emeraldDark/70 border border-goldAccent/40 rounded-xl pl-8 pr-8 py-2 text-xs font-medium text-emerald-50 focus:outline-none focus:border-goldLight cursor-pointer"
-                >
-                  {PRAYER_METHODS.map((m) => (
-                    <option key={m.id} value={m.id} className="bg-emeraldDark text-white">
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-                <ListFilter className="w-3.5 h-3.5 text-goldLight absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <ChevronDown className="w-3.5 h-3.5 text-emerald-200 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
-
-              <div className="relative">
-                <select
-                  aria-label="Lokasi Kota"
-                  value={selectedCityId}
-                  onChange={(e) => onChangeCity(e.target.value)}
-                  className="w-full appearance-none bg-emeraldDark/70 border border-goldAccent/40 rounded-xl pl-8 pr-8 py-2 text-xs font-medium text-emerald-50 focus:outline-none focus:border-goldLight cursor-pointer"
-                >
-                  {INDONESIAN_CITIES.map((c) => (
-                    <option key={c.id} value={c.id} className="bg-emeraldDark text-white">
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <MapPin className="w-3.5 h-3.5 text-goldLight absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <ChevronDown className="w-3.5 h-3.5 text-emerald-200 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
-            </div>
-          </div>
-
-          {/* Center: Live Clock */}
-          <div className="xl:col-span-4 text-center py-2 xl:border-x xl:border-white/10">
-            <div className="text-goldLight text-xs sm:text-sm font-bold tracking-wide">
-              {calendarMode === 'hijri' ? hijriLabel : dateText}
-            </div>
-            <div className="text-emerald-100/90 text-xs mt-0.5">
-              {calendarMode === 'hijri' ? dateText : hijriLabel}
-            </div>
-            <div className="text-5xl sm:text-[56px] font-extrabold tracking-tight leading-none my-2 tabular-nums">
-              {clockText}
-            </div>
-            <div className="text-xs sm:text-sm font-bold text-goldLight">
-              {nextPrayer ? (
-                <>
-                  {nextPrayer.label}{' '}
-                  <span className="text-emerald-100 font-medium">{nextPrayer.countdown}</span>
-                </>
-              ) : (
-                <span className="text-emerald-100/80 font-medium">
-                  Menyelaraskan jadwal {city.name}...
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Right: 6 Prayer Times */}
-          <div className="xl:col-span-4 grid grid-cols-3 gap-y-4 gap-x-2 text-center">
-            {HERO_PRAYERS.map((p) => {
-              const isNext = nextPrayer?.key === p.key;
-              return (
-                <button
-                  key={p.key}
-                  type="button"
-                  onClick={() => onSelectTab('jadwal')}
-                  className={`cursor-pointer rounded-xl py-1.5 transition ${
-                    isNext
-                      ? 'bg-white/10 border border-goldAccent/50'
-                      : 'hover:bg-white/5 border border-transparent'
-                  }`}
-                >
-                  <div
-                    className={`text-[11px] ${
-                      isNext ? 'text-goldLight font-bold' : 'text-emerald-100/80'
-                    }`}
-                  >
-                    {p.label}
+                  <div className="h-8 w-8 rounded-full neu-inset flex items-center justify-center text-[var(--primary-ink)] shrink-0">
+                    <UserCircle className="w-4 h-4" />
                   </div>
-                  <div
-                    className={`text-sm mt-0.5 tabular-nums ${
-                      isNext ? 'font-extrabold text-goldLight' : 'font-bold text-white'
-                    }`}
-                  >
-                    {cleanTime(timings?.[p.key])}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Menu Ibadah & Belajar 5-Col Grid */}
-        <section
-          className="bg-[var(--surface-strong)] border border-[var(--border-subtle)] rounded-3xl p-5 sm:p-7"
-          style={{ boxShadow: 'var(--shadow-card)' }}
-        >
-          <div className="mb-6">
-            <h2 className="text-lg sm:text-xl font-extrabold text-[var(--primary-ink)]">
-              Menu Ibadah &amp; Belajar
-            </h2>
-            <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
-              Pilih fitur untuk mulai belajar Al-Qur&apos;an, hadits, atau berdzikir.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-y-7 gap-x-4 text-center">
-            {tiles.map((tile) => (
-              <button
-                key={tile.title}
-                type="button"
-                onClick={tile.onClick}
-                className={`menu-tile flex flex-col items-center cursor-pointer ${
-                  tile.comingSoon ? 'opacity-90' : ''
-                }`}
-              >
-                <div
-                  className={`tile-box relative w-16 h-16 rounded-2xl flex items-center justify-center shadow-sm transition-colors ${
-                    tile.rose
-                      ? 'bg-[#fdecf1] dark:bg-rose-950/45 border border-[#f5c2d1] dark:border-rose-900/50 text-rose-500'
-                      : 'bg-[var(--surface)] border border-[var(--border-subtle)] text-[var(--primary-ink)]'
-                  }`}
-                >
-                  {tile.badge && (
-                    <span className="absolute -top-2 -right-2 bg-amber-400 text-amber-950 text-[8.5px] font-extrabold px-1.5 py-0.5 rounded-full shadow-sm">
-                      {tile.badge}
+                  <h2 className="text-base sm:text-lg font-semibold text-[var(--ink)] tracking-tight truncate">
+                    {greeting},{' '}
+                    <span className="text-[var(--primary-ink)]">
+                      {firstName || 'Sahabat'}
                     </span>
-                  )}
-                  {tile.icon}
-                </div>
-                <div className="font-bold text-[13px] text-[var(--primary-ink)] mt-2.5">
-                  {tile.title}
-                </div>
-                {tile.comingSoon ? (
-                  <span className="mt-1 bg-amber-100 text-amber-800 border border-amber-300/70 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                    Coming Soon
-                  </span>
-                ) : (
-                  <div className="text-[11px] text-[var(--ink-muted)]">{tile.subtitle}</div>
+                  </h2>
+                </button>
+
+                {!cloudAuth.user && (
+                  <button
+                    type="button"
+                    onClick={onOpenLogin}
+                    className="inline-flex items-center gap-1 rounded-xl bg-teal-400/20 hover:bg-teal-400/30 border border-teal-300/35 text-teal-100 text-xs font-bold px-3 py-1.5 transition cursor-pointer shrink-0 [html.theme-sepia_&]:bg-[#92400e] [html.theme-sepia_&]:text-white [html.theme-sepia_&]:border-[#92400e]"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    Login
+                  </button>
                 )}
-              </button>
-            ))}
+              </div>
+
+              <div className="space-y-2">
+                <div className="relative">
+                  <Calendar className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    aria-label="Pilih Kalender"
+                    value={calendarMode}
+                    onChange={(e) => setCalendarMode(e.target.value as 'hijri' | 'masehi')}
+                    className="w-full appearance-none neu-inset rounded-xl pl-10 pr-9 py-2.5 text-xs sm:text-sm font-medium text-[var(--ink)] focus:outline-none focus:border-teal-300/50 cursor-pointer"
+                  >
+                    <option value="hijri">Kalender Hijriyah</option>
+                    <option value="masehi">Kalender Masehi</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-[var(--ink-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+
+                <div className="relative">
+                  <SlidersHorizontal className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    aria-label="Metode Perhitungan"
+                    value={methodId}
+                    onChange={(e) => setMethodId(Number(e.target.value))}
+                    className="w-full appearance-none neu-inset rounded-xl pl-10 pr-9 py-2.5 text-xs sm:text-sm font-medium text-[var(--ink)] focus:outline-none focus:border-teal-300/50 cursor-pointer"
+                  >
+                    {PRAYER_METHODS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-[var(--ink-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+
+                <div className="relative">
+                  <MapPin className="w-4 h-4 text-amber-300/90 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none [html.theme-sepia_&]:text-amber-700" />
+                  <select
+                    aria-label="Lokasi Kota"
+                    value={selectedCityId}
+                    onChange={(e) => onChangeCity(e.target.value)}
+                    className="w-full appearance-none neu-inset rounded-xl pl-10 pr-9 py-2.5 text-xs sm:text-sm font-medium text-[var(--ink)] focus:outline-none focus:border-teal-300/50 cursor-pointer"
+                  >
+                    {INDONESIAN_CITIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-[var(--ink-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              </div>
+            </div>
+
+            {/* Center: Date & Live Digital Clock with Seconds */}
+            <div className="xl:col-span-4 text-center flex flex-col items-center justify-center py-2 xl:border-x xl:border-[var(--border-subtle)] xl:px-4">
+              <p className="text-sm font-semibold text-amber-300 tracking-wide [html.theme-sepia_&]:text-amber-800">
+                {calendarMode === 'hijri' ? hijriLabel : dateText}
+              </p>
+              <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
+                {calendarMode === 'hijri' ? dateText : hijriLabel}
+              </p>
+
+              <div className="my-2 flex items-baseline justify-center gap-1">
+                <span className="text-5xl sm:text-6xl font-extrabold tracking-tight text-[var(--ink)] tabular-nums drop-shadow-[0_4px_18px_rgba(45,212,191,0.25)]">
+                  {clockText}
+                </span>
+                <span className="text-base font-semibold text-[var(--primary-ink)] opacity-85 tabular-nums">
+                  {secondsText}
+                </span>
+              </div>
+
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full neu-inset text-xs">
+                <span className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] animate-pulse" />
+                {nextPrayer ? (
+                  <>
+                    <span className="font-bold text-amber-300 [html.theme-sepia_&]:text-amber-800">
+                      {nextPrayer.label}
+                    </span>
+                    <span className="text-[var(--arti-ink)]">{nextPrayer.countdown}</span>
+                  </>
+                ) : (
+                  <span className="text-[var(--ink-muted)]">
+                    Menyelaraskan jadwal {city.name}...
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Right: 2x3 Glass Neu Prayer Time Grid */}
+            <div className="xl:col-span-4 grid grid-cols-3 gap-2.5 sm:gap-3">
+              {HERO_PRAYERS.map((p) => {
+                const isNext = nextPrayer?.key === p.key;
+                return (
+                  <button
+                    key={p.key}
+                    type="button"
+                    onClick={() => onSelectTab('jadwal')}
+                    className={`rounded-2xl p-3 text-center transition-all cursor-pointer ${
+                      isNext
+                        ? 'prayer-active hover:-translate-y-0.5'
+                        : 'neu-inset hover:border-teal-300/30'
+                    }`}
+                  >
+                    <div
+                      className={`text-[11px] font-medium ${
+                        isNext
+                          ? 'text-amber-200/95 [html.theme-sepia_&]:text-amber-900'
+                          : 'text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      {p.label}
+                    </div>
+                    <div
+                      className={`text-base sm:text-lg font-bold mt-1 tabular-nums ${
+                        isNext
+                          ? 'text-amber-300 [html.theme-sepia_&]:text-amber-800'
+                          : 'text-[var(--ink)]'
+                      }`}
+                    >
+                      {cleanTime(timings?.[p.key])}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
 
-        {/* Bottom Support Banner */}
-        <section
-          className="bg-[var(--surface-strong)] border border-[var(--border-subtle)] rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-          style={{ boxShadow: 'var(--shadow-card)' }}
-        >
+        {/* Menu Ibadah & Belajar (Glass Neu Grid + Search) */}
+        <section className="glass-panel rounded-[26px] p-5 sm:p-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-bold text-[var(--primary-ink)] tracking-tight">
+                Menu Ibadah &amp; Belajar
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-1">
+                Pilih fitur untuk mulai belajar Al-Qur&apos;an, hadits, atau berdzikir.
+              </p>
+            </div>
+
+            <div className="relative w-full md:w-72">
+              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari fitur belajar..."
+                className="w-full neu-inset rounded-2xl pl-10 pr-4 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] placeholder:opacity-70 focus:outline-none focus:border-teal-300/45 transition-colors"
+              />
+            </div>
+          </div>
+
+          {filteredTiles.length === 0 ? (
+            <div className="py-12 text-center">
+              <div className="mx-auto h-12 w-12 rounded-2xl neu-inset flex items-center justify-center text-[var(--primary-ink)] opacity-70 mb-3">
+                <SearchX className="w-6 h-6" />
+              </div>
+              <p className="text-sm font-semibold text-[var(--ink)]">Fitur tidak ditemukan</p>
+              <p className="text-xs text-[var(--ink-muted)] mt-1">
+                Coba kata kunci lain seperti Al-Qur&apos;an, Doa, atau Kiblat.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
+              {filteredTiles.map((tile) => {
+                const iconBoxClass =
+                  tile.tone === 'rose'
+                    ? 'bg-gradient-to-br from-rose-500/35 to-pink-900/50 border border-rose-400/35 shadow-[0_6px_16px_rgba(244,63,94,0.22)] text-rose-400'
+                    : tile.tone === 'gold'
+                      ? 'icon-neu-box text-amber-200 [html.theme-sepia_&]:text-amber-800'
+                      : 'icon-neu-box text-teal-300 [html.theme-sepia_&]:text-[#92400e]';
+
+                return (
+                  <button
+                    key={tile.title}
+                    type="button"
+                    onClick={tile.onClick}
+                    className="glass-card rounded-[22px] p-4 sm:p-5 flex flex-col items-center justify-center text-center relative group focus:outline-none focus:ring-2 focus:ring-teal-300/40 min-h-[144px] cursor-pointer"
+                  >
+                    {tile.badge && (
+                      <span className="absolute top-3 right-3 text-[9px] font-extrabold tracking-wider uppercase px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shadow-[0_2px_10px_rgba(245,185,81,0.4)]">
+                        {tile.badge}
+                      </span>
+                    )}
+                    <div
+                      className={`h-12 w-12 rounded-2xl ${iconBoxClass} flex items-center justify-center mb-3 transition-transform duration-300 group-hover:scale-105`}
+                    >
+                      {tile.icon}
+                    </div>
+                    <h3 className="text-sm font-semibold text-[var(--primary-ink)] group-hover:text-[var(--ink)] transition-colors leading-snug">
+                      {tile.title}
+                    </h3>
+                    {tile.comingSoon ? (
+                      <span className="mt-2 inline-block text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-200/90 text-amber-950 shadow-sm">
+                        Coming Soon
+                      </span>
+                    ) : (
+                      <p className="text-[11px] text-[var(--ink-muted)] mt-0.5 line-clamp-1">
+                        {tile.subtitle}
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Bottom Support Banner (keeps exact BrandLogo unchanged) */}
+        <section className="glass-panel rounded-[26px] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <BrandLogo className="w-12 h-12 rounded-2xl shadow-sm" />
             <div>
-              <h3 className="font-extrabold text-sm sm:text-base text-[var(--primary-ink)]">
+              <h3 className="font-bold text-sm sm:text-base text-[var(--ink)]">
                 Gratis Tanpa Iklan &amp; Langganan
               </h3>
               <p className="text-xs text-[var(--ink-muted)] mt-0.5 max-w-2xl">
@@ -557,15 +699,14 @@ export function DashboardHomeView({
           <button
             type="button"
             onClick={onOpenSupport}
-            className="shrink-0 bg-[#0d7c49] hover:bg-[#0a663b] text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-sm transition inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="shrink-0 bg-gradient-to-r from-teal-400 to-emerald-400 text-emerald-950 hover:brightness-110 shadow-[0_6px_18px_rgba(45,212,191,0.28)] text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl transition inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             Support
             <ChevronRight className="w-4 h-4" />
           </button>
         </section>
 
-        {/* Footer */}
-        <footer className="text-center text-[11px] text-[var(--ink-muted)] pb-4">
+        <footer className="text-center text-[11px] text-[var(--ink-muted)] pb-2">
           LenteraAyat &bull; Latihan Merangkai Urutan Kata Ayat Al-Qur&apos;an
         </footer>
       </div>

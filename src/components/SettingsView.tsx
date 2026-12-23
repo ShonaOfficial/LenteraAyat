@@ -6,7 +6,7 @@ import {
   Moon,
   RefreshCw,
   Shield,
-  Sun,
+  Sparkles,
   Sunset,
 } from 'lucide-react';
 import {
@@ -212,7 +212,7 @@ export function SettingsView({
             </h2>
             <div className="grid grid-cols-3 gap-2.5">
               {[
-                { id: 'default' as ThemeMode, label: 'Zamrud Hangat', Icon: Sun },
+                { id: 'default' as ThemeMode, label: 'Glass Neu', Icon: Sparkles },
                 { id: 'theme-sepia' as ThemeMode, label: 'Sepia Hangat', Icon: Sunset },
                 { id: 'theme-night' as ThemeMode, label: 'Mode Malam', Icon: Moon },
               ].map(({ id, label, Icon }) => {

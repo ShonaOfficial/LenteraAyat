@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Bookmark,
   BookOpenText,
   Clock,
+  Eye,
+  EyeOff,
+  GripVertical,
   Heart,
+  LayoutList,
   Megaphone,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Shield,
@@ -16,7 +23,12 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { DEFAULT_SUPPORT_CONFIG, MEMORIAL_INFO } from '../data/constants';
+import {
+  DEFAULT_MENU_ITEMS,
+  DEFAULT_MENU_ORDER,
+  DEFAULT_SUPPORT_CONFIG,
+  MEMORIAL_INFO,
+} from '../data/constants';
 import type {
   AdminOverviewData,
   AppAnnouncement,
@@ -24,6 +36,7 @@ import type {
   AppConfig,
   AppDoaItem,
   AppMemorialConfig,
+  AppMenuItemConfig,
   AppSupportConfig,
   CloudAuth,
 } from '../types';
@@ -41,11 +54,32 @@ interface AdminPanelViewProps {
 
 type AdminSection =
   | 'overview'
+  | 'menu'
   | 'announcement'
   | 'doa'
   | 'support'
   | 'memorial'
   | 'changelog';
+
+const MENU_LABEL_MAP = new Map<string, { label: string; subtitle: string }>(
+  DEFAULT_MENU_ITEMS.map((item) => [item.id, { label: item.label, subtitle: item.subtitle }])
+);
+
+function normalizeMenuOrder(raw?: AppMenuItemConfig[]): AppMenuItemConfig[] {
+  const seen = new Set<string>();
+  const out: AppMenuItemConfig[] = [];
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (!MENU_LABEL_MAP.has(entry.id) || seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      out.push({ id: entry.id, enabled: entry.enabled !== false });
+    }
+  }
+  for (const def of DEFAULT_MENU_ORDER) {
+    if (!seen.has(def.id)) out.push({ id: def.id, enabled: true });
+  }
+  return out;
+}
 
 const DEFAULT_MEMORIAL_STATE: AppMemorialConfig = {
   badge: MEMORIAL_INFO.badge,
@@ -116,6 +150,12 @@ export function AdminPanelView({
   // Editable Memorial state
   const [memorial, setMemorial] = useState<AppMemorialConfig>({ ...DEFAULT_MEMORIAL_STATE });
 
+  // Editable Menu Order state
+  const [menuOrder, setMenuOrder] = useState<AppMenuItemConfig[]>(() =>
+    normalizeMenuOrder(DEFAULT_MENU_ORDER)
+  );
+  const [dragMenuIdx, setDragMenuIdx] = useState<number | null>(null);
+
   const loadOverview = useCallback(async () => {
     if (!cloudAuth.token || !isAdmin) return;
     setLoading(true);
@@ -128,6 +168,7 @@ export function AdminPanelView({
       setDoaList(Array.isArray(res.doaList) ? res.doaList : []);
       if (res.support) setSupport({ ...DEFAULT_SUPPORT_CONFIG, ...res.support });
       if (res.memorial) setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...res.memorial });
+      setMenuOrder(normalizeMenuOrder(res.menuOrder));
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg === 'FORBIDDEN') {
@@ -231,6 +272,32 @@ export function AdminPanelView({
       onToast('Pengaturan Support & Kotak Donasi berhasil disimpan');
     } catch {
       onToast('Gagal menyimpan pengaturan Support & Donasi');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleMoveMenuItem = (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= menuOrder.length || fromIdx === toIdx) return;
+    setMenuOrder((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
+  const handleSaveMenuOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cloudAuth.token) return;
+    setSaving(true);
+    try {
+      const updated = await saveAdminSettings(cloudAuth.token, { menuOrder });
+      setMenuOrder(normalizeMenuOrder(updated.menuOrder));
+      onConfigUpdated(updated);
+      onToast('Urutan Menu Ibadah & Belajar berhasil disimpan');
+    } catch {
+      onToast('Gagal menyimpan urutan menu ke server');
     } finally {
       setSaving(false);
     }
@@ -365,6 +432,7 @@ export function AdminPanelView({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {[
             { id: 'overview' as AdminSection, label: 'Ringkasan & Pengguna', Icon: Users },
+            { id: 'menu' as AdminSection, label: 'Urutan Menu', Icon: LayoutList },
             { id: 'doa' as AdminSection, label: 'Doa & Dzikir', Icon: BookOpenText },
             { id: 'support' as AdminSection, label: 'Support & Donasi', Icon: Wallet },
             { id: 'memorial' as AdminSection, label: 'Dedikasi Ayah', Icon: Heart },
@@ -526,6 +594,134 @@ export function AdminPanelView({
               </div>
             )}
           </section>
+        )}
+
+        {/* MENU ORDER MANAGER */}
+        {section === 'menu' && (
+          <form
+            onSubmit={handleSaveMenuOrder}
+            className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-4"
+            style={{ boxShadow: 'var(--shadow-card)' }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
+                  Susun Urutan Menu Ibadah &amp; Belajar
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  Seret kartu (drag &amp; drop) atau gunakan tombol panah untuk mengatur posisi. Klik ikon mata untuk menampilkan atau menyembunyikan menu di halaman Beranda.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMenuOrder(normalizeMenuOrder(DEFAULT_MENU_ORDER))}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-bold text-[var(--ink)] hover:border-teal-300/50 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Bawaan
+              </button>
+            </div>
+
+            <ul className="space-y-2">
+              {menuOrder.map((entry, idx) => {
+                const meta = MENU_LABEL_MAP.get(entry.id);
+                if (!meta) return null;
+                return (
+                  <li
+                    key={entry.id}
+                    draggable
+                    onDragStart={() => setDragMenuIdx(idx)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      if (dragMenuIdx !== null && dragMenuIdx !== idx) {
+                        handleMoveMenuItem(dragMenuIdx, idx);
+                      }
+                      setDragMenuIdx(null);
+                    }}
+                    onDragEnd={() => setDragMenuIdx(null)}
+                    className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition select-none ${
+                      dragMenuIdx === idx
+                        ? 'border-teal-300/70 bg-teal-400/15 scale-[1.01]'
+                        : entry.enabled
+                          ? 'border-[var(--border-subtle)] bg-[var(--surface)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--surface)]/45 opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="text-[var(--ink-muted)] cursor-grab active:cursor-grabbing shrink-0"
+                        title="Seret untuk mengurutkan"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                      <span className="w-6 h-6 rounded-lg neu-inset text-[11px] font-extrabold text-[var(--primary-ink)] flex items-center justify-center tabular-nums shrink-0">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-bold text-[var(--ink)] truncate">
+                          {meta.label}
+                        </p>
+                        <p className="text-[11px] text-[var(--ink-muted)] truncate">
+                          {meta.subtitle}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleMoveMenuItem(idx, idx - 1)}
+                        disabled={idx === 0}
+                        aria-label={`Geser ${meta.label} ke atas`}
+                        className="w-8 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink)] hover:border-teal-300/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer transition"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveMenuItem(idx, idx + 1)}
+                        disabled={idx === menuOrder.length - 1}
+                        aria-label={`Geser ${meta.label} ke bawah`}
+                        className="w-8 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink)] hover:border-teal-300/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer transition"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMenuOrder((prev) =>
+                            prev.map((m) =>
+                              m.id === entry.id ? { ...m, enabled: !m.enabled } : m
+                            )
+                          )
+                        }
+                        aria-label={entry.enabled ? `Sembunyikan ${meta.label}` : `Tampilkan ${meta.label}`}
+                        title={entry.enabled ? 'Tampil di Beranda' : 'Disembunyikan'}
+                        className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition ${
+                          entry.enabled
+                            ? 'border-teal-400/40 bg-teal-400/15 text-[var(--primary-ink)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {entry.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan Urutan Menu'}
+              </button>
+            </div>
+          </form>
         )}
 
         {/* DOA & DZIKIR MANAGER */}

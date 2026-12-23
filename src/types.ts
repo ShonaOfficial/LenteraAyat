@@ -298,12 +298,18 @@ export interface AppMemorialConfig {
   fatihah: string;
 }
 
+export interface AppMenuItemConfig {
+  id: string;
+  enabled: boolean;
+}
+
 export interface AppConfig {
   announcement: AppAnnouncement;
   changelog: AppChangelog;
   doaList: AppDoaItem[];
   support: AppSupportConfig;
   memorial: AppMemorialConfig;
+  menuOrder: AppMenuItemConfig[];
 }
 
 export interface AdminUserRow {
@@ -327,5 +333,6 @@ export interface AdminOverviewData {
   doaList: AppDoaItem[];
   support: AppSupportConfig;
   memorial: AppMemorialConfig;
+  menuOrder: AppMenuItemConfig[];
 }
 
