@@ -1386,6 +1386,12 @@ export default function App() {
             onChangeQari={(ruqyahQari) => setPrefs((p) => ({ ...p, ruqyahQari }))}
             volume={prefs.volume ?? 1}
             onChangeVolume={(volume) => setPrefs((p) => ({ ...p, volume }))}
+            tajwidOn={prefs.tajwidOn}
+            onToggleTajwid={() => setPrefs((p) => ({ ...p, tajwidOn: !p.tajwidOn }))}
+            tartilSyncMode={prefs.tartilSyncMode}
+            onToggleTartilSync={() =>
+              setPrefs((p) => ({ ...p, tartilSyncMode: !p.tartilSyncMode }))
+            }
             onBack={() => setActiveTab('home')}
             onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
           />
