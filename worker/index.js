@@ -19,6 +19,107 @@ const DEFAULT_CHANGELOG = {
   items: [],
 };
 
+const DEFAULT_SUPPORT = {
+  enabled: true,
+  title: 'Dukung LenteraAyat',
+  description:
+    'LenteraAyat berkomitmen selalu gratis, bersih tanpa iklan, dan tanpa langganan agar dapat terus menemani ibadah harian dengan nyaman.',
+  closingNote:
+    'Doa tulus dan berbagi manfaat aplikasi ini kepada keluarga serta sahabat sudah menjadi dukungan terbaik bagi kami.',
+  donationEnabled: false,
+  donationTitle: 'Kotak Donasi & Sedekah Jariyah',
+  donationNote:
+    'Salurkan infak terbaik Anda untuk membantu biaya operasional server dan pengembangan fitur ibadah LenteraAyat.',
+  bankName: '',
+  accountNumber: '',
+  accountName: '',
+  ewalletName: '',
+  ewalletNumber: '',
+  donationLinkLabel: '',
+  donationLinkUrl: '',
+  qrisImageUrl: '',
+};
+
+const DEFAULT_MEMORIAL = {
+  badge: 'Dedikasi & Amal Jariyah untuk Ayah Tercinta',
+  arabicFull: 'اَللّٰهُمَّ اغْفِرْ لَهُ وَارْحَمْهُ وَعَافِهِ وَاعْفُ عَنْهُ',
+  heading: 'Mengenang Ayahanda Tercinta',
+  name: 'Alm. Kamri bin Jawani',
+  birth: 'Sambas, 11 April 1965',
+  death: 'Singkawang, 16 Agustus 2026',
+  prayer:
+    "Ayah, terima kasih atas setiap peluh, doa, dan kasih sayang yang tak pernah putus. Semoga Allah SWT melapangkan kuburmu, mengampuni segala khilafmu, dan menjadikan setiap ayat Al-Qur'an, doa, serta dzikir yang terucap di LenteraAyat ini sebagai cahaya penerang dan amal jariyah yang terus mengalir untukmu.",
+  fatihah: "Aamiin Ya Rabbal 'Alamin · Al-Fatihah untuk Ayah",
+};
+
+function sanitizeSafeUrl(raw) {
+  const s = String(raw || '').trim().slice(0, 500);
+  if (!s) return '';
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeDoaList(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 100)
+    .map((it, idx) => {
+      const title = String(it?.title || '').trim().slice(0, 120);
+      if (!title) return null;
+      return {
+        id: String(it?.id || `admin_doa_${Date.now()}_${idx}`).trim().slice(0, 100),
+        title,
+        category: String(it?.category || 'Doa Harian').trim().slice(0, 60),
+        arab: String(it?.arab || '').trim().slice(0, 2000),
+        latin: String(it?.latin || '').trim().slice(0, 2000),
+        arti: String(it?.arti || '').trim().slice(0, 2000),
+        target: Math.max(1, Math.min(10000, Math.floor(Number(it?.target || 33)))),
+        createdAt: Number(it?.createdAt || Date.now()),
+      };
+    })
+    .filter(Boolean);
+}
+
+function sanitizeSupportConfig(raw) {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  return {
+    enabled: obj.enabled !== false,
+    title: String(obj.title || DEFAULT_SUPPORT.title).trim().slice(0, 120),
+    description: String(obj.description || DEFAULT_SUPPORT.description).trim().slice(0, 500),
+    closingNote: String(obj.closingNote || DEFAULT_SUPPORT.closingNote).trim().slice(0, 320),
+    donationEnabled: Boolean(obj.donationEnabled),
+    donationTitle: String(obj.donationTitle || DEFAULT_SUPPORT.donationTitle).trim().slice(0, 120),
+    donationNote: String(obj.donationNote || DEFAULT_SUPPORT.donationNote).trim().slice(0, 400),
+    bankName: String(obj.bankName || '').trim().slice(0, 80),
+    accountNumber: String(obj.accountNumber || '').trim().slice(0, 60),
+    accountName: String(obj.accountName || '').trim().slice(0, 120),
+    ewalletName: String(obj.ewalletName || '').trim().slice(0, 60),
+    ewalletNumber: String(obj.ewalletNumber || '').trim().slice(0, 60),
+    donationLinkLabel: String(obj.donationLinkLabel || '').trim().slice(0, 80),
+    donationLinkUrl: sanitizeSafeUrl(obj.donationLinkUrl),
+    qrisImageUrl: sanitizeSafeUrl(obj.qrisImageUrl),
+  };
+}
+
+function sanitizeMemorialConfig(raw) {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  return {
+    badge: String(obj.badge || DEFAULT_MEMORIAL.badge).trim().slice(0, 120),
+    arabicFull: String(obj.arabicFull || DEFAULT_MEMORIAL.arabicFull).trim().slice(0, 240),
+    heading: String(obj.heading || DEFAULT_MEMORIAL.heading).trim().slice(0, 120),
+    name: String(obj.name || DEFAULT_MEMORIAL.name).trim().slice(0, 120),
+    birth: String(obj.birth || DEFAULT_MEMORIAL.birth).trim().slice(0, 120),
+    death: String(obj.death || DEFAULT_MEMORIAL.death).trim().slice(0, 120),
+    prayer: String(obj.prayer || DEFAULT_MEMORIAL.prayer).trim().slice(0, 600),
+    fatihah: String(obj.fatihah || DEFAULT_MEMORIAL.fatihah).trim().slice(0, 160),
+  };
+}
+
 function getCorsHeaders(request) {
   const origin = request.headers.get('Origin') || '';
   const reqUrl = new URL(request.url);
@@ -238,8 +339,8 @@ async function readGlobalStats(db) {
 
 async function readAppConfig(db) {
   const rows = await db
-    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?)')
-    .bind('announcement', 'changelog')
+    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?, ?, ?, ?)')
+    .bind('announcement', 'changelog', 'doaList', 'support', 'memorial')
     .all();
 
   const map = new Map();
@@ -274,7 +375,13 @@ async function readAppConfig(db) {
         }
       : { ...DEFAULT_CHANGELOG };
 
-  return { announcement, changelog };
+  return {
+    announcement,
+    changelog,
+    doaList: sanitizeDoaList(map.get('doaList')),
+    support: sanitizeSupportConfig(map.get('support')),
+    memorial: sanitizeMemorialConfig(map.get('memorial')),
+  };
 }
 
 async function handleApi(request, env, path) {
@@ -593,6 +700,36 @@ async function handleApi(request, env, path) {
              VALUES (?, ?, ?)
              ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
           ).bind('changelog', JSON.stringify(cleanLog), now)
+        );
+      }
+
+      if (Array.isArray(body.doaList)) {
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind('doaList', JSON.stringify(sanitizeDoaList(body.doaList)), now)
+        );
+      }
+
+      if (body.support && typeof body.support === 'object') {
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind('support', JSON.stringify(sanitizeSupportConfig(body.support)), now)
+        );
+      }
+
+      if (body.memorial && typeof body.memorial === 'object') {
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind('memorial', JSON.stringify(sanitizeMemorialConfig(body.memorial)), now)
         );
       }
 

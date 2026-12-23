@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
+  BookOpenText,
   Clock,
+  Heart,
   Megaphone,
   Plus,
   RefreshCw,
@@ -12,12 +14,17 @@ import {
   Sparkles,
   Trash2,
   Users,
+  Wallet,
 } from 'lucide-react';
+import { DEFAULT_SUPPORT_CONFIG, MEMORIAL_INFO } from '../data/constants';
 import type {
   AdminOverviewData,
   AppAnnouncement,
   AppChangelog,
   AppConfig,
+  AppDoaItem,
+  AppMemorialConfig,
+  AppSupportConfig,
   CloudAuth,
 } from '../types';
 import { fetchAdminOverview, saveAdminSettings } from '../utils/cloudSync';
@@ -32,7 +39,24 @@ interface AdminPanelViewProps {
   onToast: (msg: string) => void;
 }
 
-type AdminSection = 'overview' | 'announcement' | 'changelog';
+type AdminSection =
+  | 'overview'
+  | 'announcement'
+  | 'doa'
+  | 'support'
+  | 'memorial'
+  | 'changelog';
+
+const DEFAULT_MEMORIAL_STATE: AppMemorialConfig = {
+  badge: MEMORIAL_INFO.badge,
+  arabicFull: MEMORIAL_INFO.arabicFull,
+  heading: MEMORIAL_INFO.heading,
+  name: MEMORIAL_INFO.name,
+  birth: MEMORIAL_INFO.birth,
+  death: MEMORIAL_INFO.death,
+  prayer: MEMORIAL_INFO.prayer,
+  fatihah: MEMORIAL_INFO.fatihah,
+};
 
 function formatDateShort(ms: number): string {
   if (!ms) return '—';
@@ -77,6 +101,21 @@ export function AdminPanelView({
   const [newLogTitle, setNewLogTitle] = useState('');
   const [newLogDesc, setNewLogDesc] = useState('');
 
+  // Editable Doa List state
+  const [doaList, setDoaList] = useState<AppDoaItem[]>([]);
+  const [newDoaTitle, setNewDoaTitle] = useState('');
+  const [newDoaCategory, setNewDoaCategory] = useState('Doa Harian');
+  const [newDoaTarget, setNewDoaTarget] = useState(33);
+  const [newDoaArab, setNewDoaArab] = useState('');
+  const [newDoaLatin, setNewDoaLatin] = useState('');
+  const [newDoaArti, setNewDoaArti] = useState('');
+
+  // Editable Support & Donation Box state
+  const [support, setSupport] = useState<AppSupportConfig>({ ...DEFAULT_SUPPORT_CONFIG });
+
+  // Editable Memorial state
+  const [memorial, setMemorial] = useState<AppMemorialConfig>({ ...DEFAULT_MEMORIAL_STATE });
+
   const loadOverview = useCallback(async () => {
     if (!cloudAuth.token || !isAdmin) return;
     setLoading(true);
@@ -86,6 +125,9 @@ export function AdminPanelView({
       setData(res);
       setAnnouncement(res.announcement);
       setChangelog(res.changelog);
+      setDoaList(Array.isArray(res.doaList) ? res.doaList : []);
+      if (res.support) setSupport({ ...DEFAULT_SUPPORT_CONFIG, ...res.support });
+      if (res.memorial) setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...res.memorial });
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg === 'FORBIDDEN') {
@@ -132,6 +174,79 @@ export function AdminPanelView({
       onToast('Pengumuman beranda berhasil diperbarui');
     } catch {
       onToast('Gagal menyimpan pengumuman ke server');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAddDoaItem = () => {
+    const t = newDoaTitle.trim();
+    if (!t) {
+      onToast('Judul doa wajib diisi');
+      return;
+    }
+    const newItem: AppDoaItem = {
+      id: `admin_doa_${Date.now()}`,
+      title: t,
+      category: newDoaCategory.trim() || 'Doa Harian',
+      arab: newDoaArab.trim(),
+      latin: newDoaLatin.trim(),
+      arti: newDoaArti.trim(),
+      target: Math.max(1, Math.min(10000, Number(newDoaTarget) || 33)),
+      createdAt: Date.now(),
+    };
+    setDoaList((prev) => [newItem, ...prev].slice(0, 100));
+    setNewDoaTitle('');
+    setNewDoaArab('');
+    setNewDoaLatin('');
+    setNewDoaArti('');
+    setNewDoaTarget(33);
+    onToast('Doa ditambahkan ke daftar — klik Simpan Daftar Doa untuk menerbitkan');
+  };
+
+  const handleSaveDoaList = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cloudAuth.token) return;
+    setSaving(true);
+    try {
+      const updated = await saveAdminSettings(cloudAuth.token, { doaList });
+      setDoaList(updated.doaList);
+      onConfigUpdated(updated);
+      onToast('Daftar doa berhasil diterbitkan untuk seluruh pengguna');
+    } catch {
+      onToast('Gagal menyimpan daftar doa ke server');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveSupport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cloudAuth.token) return;
+    setSaving(true);
+    try {
+      const updated = await saveAdminSettings(cloudAuth.token, { support });
+      setSupport({ ...DEFAULT_SUPPORT_CONFIG, ...updated.support });
+      onConfigUpdated(updated);
+      onToast('Pengaturan Support & Kotak Donasi berhasil disimpan');
+    } catch {
+      onToast('Gagal menyimpan pengaturan Support & Donasi');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveMemorial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cloudAuth.token) return;
+    setSaving(true);
+    try {
+      const updated = await saveAdminSettings(cloudAuth.token, { memorial });
+      setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...updated.memorial });
+      onConfigUpdated(updated);
+      onToast('Kata-kata dedikasi untuk Ayah berhasil diperbarui');
+    } catch {
+      onToast('Gagal menyimpan dedikasi & amal jariyah');
     } finally {
       setSaving(false);
     }
@@ -230,7 +345,7 @@ export function AdminPanelView({
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-[var(--ink-muted)] truncate">
-                Kelola statistik pengguna, pengumuman beranda, dan catatan pembaruan.
+                Kelola doa harian, support &amp; kotak donasi, dedikasi ayah, pengumuman, dan pembaruan.
               </p>
             </div>
           </div>
@@ -250,7 +365,10 @@ export function AdminPanelView({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {[
             { id: 'overview' as AdminSection, label: 'Ringkasan & Pengguna', Icon: Users },
-            { id: 'announcement' as AdminSection, label: 'Pengumuman Beranda', Icon: Megaphone },
+            { id: 'doa' as AdminSection, label: 'Doa & Dzikir', Icon: BookOpenText },
+            { id: 'support' as AdminSection, label: 'Support & Donasi', Icon: Wallet },
+            { id: 'memorial' as AdminSection, label: 'Dedikasi Ayah', Icon: Heart },
+            { id: 'announcement' as AdminSection, label: 'Pengumuman', Icon: Megaphone },
             { id: 'changelog' as AdminSection, label: 'Apa yang Baru', Icon: Sparkles },
           ].map(({ id, label, Icon }) => {
             const active = section === id;
@@ -297,8 +415,8 @@ export function AdminPanelView({
               Icon: Clock,
             },
             {
-              label: 'Dzikir Kustom',
-              value: data ? data.totalCustomDzikir.toLocaleString('id-ID') : '—',
+              label: 'Doa Pilihan Admin',
+              value: data ? doaList.length.toLocaleString('id-ID') : '—',
               Icon: Bookmark,
             },
           ].map(({ label, value, Icon }) => (
@@ -408,6 +526,490 @@ export function AdminPanelView({
               </div>
             )}
           </section>
+        )}
+
+        {/* DOA & DZIKIR MANAGER */}
+        {section === 'doa' && (
+          <form
+            onSubmit={handleSaveDoaList}
+            className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-4"
+            style={{ boxShadow: 'var(--shadow-card)' }}
+          >
+            <div>
+              <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
+                Kelola Doa Pilihan Admin
+              </h2>
+              <p className="text-xs text-[var(--ink-muted)]">
+                Doa yang ditambahkan di sini akan tampil untuk seluruh pengguna di halaman Dzikir &amp; Doa serta dapat langsung dihitung di Tasbih Digital.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
+              <p className="text-xs font-bold text-[var(--primary-ink)]">Tambah Doa Baru</p>
+              <div className="grid sm:grid-cols-[1fr_170px_110px] gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold text-[var(--ink-muted)]">Judul Doa *</span>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={newDoaTitle}
+                    onChange={(e) => setNewDoaTitle(e.target.value)}
+                    placeholder="Contoh: Doa untuk Kedua Orang Tua"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold text-[var(--ink-muted)]">Kategori</span>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={newDoaCategory}
+                    onChange={(e) => setNewDoaCategory(e.target.value)}
+                    placeholder="Doa Harian"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold text-[var(--ink-muted)]">Target Hitung</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={newDoaTarget}
+                    onChange={(e) => setNewDoaTarget(Number(e.target.value))}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep tabular-nums"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-bold text-[var(--ink-muted)]">Teks Arab</span>
+                <textarea
+                  rows={2}
+                  dir="rtl"
+                  maxLength={2000}
+                  value={newDoaArab}
+                  onChange={(e) => setNewDoaArab(e.target.value)}
+                  placeholder="رَبِّ اغْفِرْ لِيْ وَلِوَالِدَيَّ وَارْحَمْهُمَا كَمَا رَبَّيَانِيْ صَغِيْرَا"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 font-arabic text-[20px] leading-relaxed text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-bold text-[var(--ink-muted)]">Transliterasi Latin</span>
+                <input
+                  type="text"
+                  maxLength={2000}
+                  value={newDoaLatin}
+                  onChange={(e) => setNewDoaLatin(e.target.value)}
+                  placeholder="Rabbighfir lii waliwaalidayya warhamhumaa kamaa rabbayaanii shaghiiraa"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-bold text-[var(--ink-muted)]">Arti / Terjemahan</span>
+                <textarea
+                  rows={2}
+                  maxLength={2000}
+                  value={newDoaArti}
+                  onChange={(e) => setNewDoaArti(e.target.value)}
+                  placeholder="Ya Tuhanku, ampunilah dosaku dan dosa kedua orang tuaku, sayangilah mereka sebagaimana mereka menyayangiku di waktu kecil."
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleAddDoaItem}
+                className="inline-flex items-center gap-1 rounded-xl border border-emeraldDeep text-emeraldDeep hover:bg-emeraldDeep hover:text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tambahkan Doa ke Daftar
+              </button>
+            </div>
+
+            {doaList.length === 0 ? (
+              <p className="text-xs text-[var(--ink-muted)] text-center py-5 rounded-2xl border border-dashed border-[var(--border-subtle)]">
+                Belum ada doa pilihan admin. Tambahkan doa di atas lalu klik Simpan Daftar Doa.
+              </p>
+            ) : (
+              <ul className="space-y-2.5">
+                {doaList.map((item) => (
+                  <li
+                    key={item.id}
+                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs sm:text-sm font-bold text-[var(--primary-ink)]">
+                          {item.title}
+                        </p>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-goldAccent bg-goldAccent/15 px-2 py-0.5 rounded-md">
+                          {item.category || 'Doa Harian'} · {item.target}x
+                        </span>
+                      </div>
+                      {item.arab && (
+                        <p dir="rtl" className="font-arabic text-[19px] text-[var(--arab-ink)] text-right leading-relaxed">
+                          {item.arab}
+                        </p>
+                      )}
+                      {item.latin && (
+                        <p className="text-[11.5px] italic text-[var(--primary-ink)]">{item.latin}</p>
+                      )}
+                      {item.arti && (
+                        <p className="text-xs text-[var(--ink-muted)] leading-relaxed">{item.arti}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDoaList((prev) => prev.filter((d) => d.id !== item.id))}
+                      className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-rose-600 cursor-pointer shrink-0"
+                      aria-label={`Hapus ${item.title}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan Daftar Doa'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* SUPPORT & DONATION BOX */}
+        {section === 'support' && (
+          <form
+            onSubmit={handleSaveSupport}
+            className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-5"
+            style={{ boxShadow: 'var(--shadow-card)' }}
+          >
+            <div>
+              <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
+                Pengaturan Support &amp; Kotak Donasi
+              </h2>
+              <p className="text-xs text-[var(--ink-muted)]">
+                Atur teks pada dialog Dukung LenteraAyat serta informasi rekening, e-wallet, QRIS, dan tautan donasi.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--primary-ink)]">
+                Teks Utama Dialog Dukungan
+              </p>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Judul Dialog</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={support.title}
+                  onChange={(e) => setSupport((p) => ({ ...p, title: e.target.value }))}
+                  placeholder="Dukung LenteraAyat"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs sm:text-sm font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Deskripsi Pembuka</span>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={support.description}
+                  onChange={(e) => setSupport((p) => ({ ...p, description: e.target.value }))}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs sm:text-sm font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Catatan Penutup</span>
+                <textarea
+                  rows={2}
+                  maxLength={320}
+                  value={support.closingNote}
+                  onChange={(e) => setSupport((p) => ({ ...p, closingNote: e.target.value }))}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs sm:text-sm font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                />
+              </label>
+            </div>
+
+            <div className="border-t border-[var(--border-subtle)] pt-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--primary-ink)]">
+                    Kotak Donasi &amp; Sedekah Jariyah
+                  </p>
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    Aktifkan untuk menampilkan kotak rekening, e-wallet, QRIS, atau link donasi di dalam modal Dukungan.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={support.donationEnabled}
+                  onClick={() => setSupport((p) => ({ ...p, donationEnabled: !p.donationEnabled }))}
+                  className={`relative w-12 h-7 rounded-full transition cursor-pointer shrink-0 ${
+                    support.donationEnabled ? 'bg-emeraldDeep' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      support.donationEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">Judul Kotak Donasi</span>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={support.donationTitle}
+                    onChange={(e) => setSupport((p) => ({ ...p, donationTitle: e.target.value }))}
+                    placeholder="Kotak Donasi & Sedekah Jariyah"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">Catatan Donasi</span>
+                  <input
+                    type="text"
+                    maxLength={400}
+                    value={support.donationNote}
+                    onChange={(e) => setSupport((p) => ({ ...p, donationNote: e.target.value }))}
+                    placeholder="Bantu operasional server & pengembangan..."
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </label>
+              </div>
+
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
+                <p className="text-xs font-bold text-[var(--primary-ink)]">Transfer Bank</p>
+                <div className="grid sm:grid-cols-3 gap-2.5">
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={support.bankName}
+                    onChange={(e) => setSupport((p) => ({ ...p, bankName: e.target.value }))}
+                    placeholder="Nama Bank (misal: BSI)"
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={support.accountNumber}
+                    onChange={(e) => setSupport((p) => ({ ...p, accountNumber: e.target.value }))}
+                    placeholder="Nomor Rekening"
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-bold tabular-nums text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={support.accountName}
+                    onChange={(e) => setSupport((p) => ({ ...p, accountName: e.target.value }))}
+                    placeholder="Atas Nama"
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
+                <p className="text-xs font-bold text-[var(--primary-ink)]">E-Wallet</p>
+                <div className="grid sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={support.ewalletName}
+                    onChange={(e) => setSupport((p) => ({ ...p, ewalletName: e.target.value }))}
+                    placeholder="Nama E-Wallet (misal: GoPay / DANA / ShopeePay)"
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={support.ewalletNumber}
+                    onChange={(e) => setSupport((p) => ({ ...p, ewalletNumber: e.target.value }))}
+                    placeholder="Nomor E-Wallet"
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-bold tabular-nums text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
+                <p className="text-xs font-bold text-[var(--primary-ink)]">Tautan Donasi &amp; Gambar QRIS (Opsional)</p>
+                <div className="grid sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={support.donationLinkLabel}
+                    onChange={(e) => setSupport((p) => ({ ...p, donationLinkLabel: e.target.value }))}
+                    placeholder="Label Tombol (misal: Donasi via Saweria)"
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                  <input
+                    type="url"
+                    maxLength={500}
+                    value={support.donationLinkUrl}
+                    onChange={(e) => setSupport((p) => ({ ...p, donationLinkUrl: e.target.value }))}
+                    placeholder="https://..."
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </div>
+                <input
+                  type="url"
+                  maxLength={500}
+                  value={support.qrisImageUrl}
+                  onChange={(e) => setSupport((p) => ({ ...p, qrisImageUrl: e.target.value }))}
+                  placeholder="URL Gambar QRIS (https://...)"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan Support & Donasi'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* MEMORIAL DEDICATION FOR FATHER */}
+        {section === 'memorial' && (
+          <form
+            onSubmit={handleSaveMemorial}
+            className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-4"
+            style={{ boxShadow: 'var(--shadow-card)' }}
+          >
+            <div>
+              <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
+                Dedikasi &amp; Amal Jariyah untuk Ayah
+              </h2>
+              <p className="text-xs text-[var(--ink-muted)]">
+                Teks ini tampil di Sampul Mushaf, halaman Pengaturan, dan dialog Dukung LenteraAyat.
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Label Atas</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={memorial.badge}
+                  onChange={(e) => setMemorial((p) => ({ ...p, badge: e.target.value }))}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Judul Mengenang</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={memorial.heading}
+                  onChange={(e) => setMemorial((p) => ({ ...p, heading: e.target.value }))}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-[var(--ink)]">Doa Arab</span>
+              <input
+                type="text"
+                dir="rtl"
+                maxLength={240}
+                value={memorial.arabicFull}
+                onChange={(e) => setMemorial((p) => ({ ...p, arabicFull: e.target.value }))}
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 font-arabic text-[20px] text-[var(--ink)] outline-none focus:border-emeraldDeep"
+              />
+            </label>
+
+            <div className="grid sm:grid-cols-3 gap-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Nama Almarhum Ayah</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={memorial.name}
+                  onChange={(e) => setMemorial((p) => ({ ...p, name: e.target.value }))}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Tempat, Tanggal Lahir</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={memorial.birth}
+                  onChange={(e) => setMemorial((p) => ({ ...p, birth: e.target.value }))}
+                  placeholder="Kota, DD Bulan YYYY"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Tempat, Tanggal Wafat</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={memorial.death}
+                  onChange={(e) => setMemorial((p) => ({ ...p, death: e.target.value }))}
+                  placeholder="Kota, DD Bulan YYYY"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-[var(--ink)]">Untaian Doa &amp; Kata Kenangan</span>
+              <textarea
+                rows={4}
+                maxLength={600}
+                value={memorial.prayer}
+                onChange={(e) => setMemorial((p) => ({ ...p, prayer: e.target.value }))}
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-[var(--ink)]">Penutup / Al-Fatihah</span>
+              <input
+                type="text"
+                maxLength={160}
+                value={memorial.fatihah}
+                onChange={(e) => setMemorial((p) => ({ ...p, fatihah: e.target.value }))}
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMemorial({ ...DEFAULT_MEMORIAL_STATE })}
+                className="text-xs font-bold text-[var(--primary-ink)] hover:underline cursor-pointer"
+              >
+                Gunakan Teks Bawaan untuk Ayah
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan Dedikasi'}
+              </button>
+            </div>
+          </form>
         )}
 
         {/* ANNOUNCEMENT */}

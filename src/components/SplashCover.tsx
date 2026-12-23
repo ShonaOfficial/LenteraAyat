@@ -4,14 +4,23 @@ import { MEMORIAL_INFO } from '../data/constants';
 import { getMemorialStats } from '../utils/helpers';
 import { BrandLogo } from './BrandLogo';
 
-import type { ThemeMode } from '../types';
+import type { AppMemorialConfig, ThemeMode } from '../types';
 
 interface SplashCoverProps {
   visible: boolean;
   dataReady: boolean;
   skipAnimation?: boolean;
   themeMode?: ThemeMode;
+  memorialConfig?: AppMemorialConfig;
   onEnter: () => void;
+}
+
+function splitPlaceDate(value: string): { place: string; date: string } {
+  const parts = value.split(',');
+  if (parts.length >= 2) {
+    return { place: parts[0].trim(), date: parts.slice(1).join(',').trim() };
+  }
+  return { place: '', date: value.trim() };
 }
 
 export function SplashCover({
@@ -19,6 +28,7 @@ export function SplashCover({
   dataReady,
   skipAnimation = false,
   themeMode = 'default',
+  memorialConfig,
   onEnter,
 }: SplashCoverProps) {
   const [dateTick, setDateTick] = useState(() => new Date().toDateString());
@@ -79,6 +89,18 @@ export function SplashCover({
   }, [visible, skipAnimation, dataReady, pct, ready]);
 
   const memorial = useMemo(() => getMemorialStats(new Date()), [dateTick]);
+  const mem = {
+    badge: memorialConfig?.badge || MEMORIAL_INFO.badge,
+    arabicFull: memorialConfig?.arabicFull || MEMORIAL_INFO.arabicFull,
+    heading: memorialConfig?.heading || MEMORIAL_INFO.heading,
+    name: memorialConfig?.name || MEMORIAL_INFO.name,
+    birth: memorialConfig?.birth || MEMORIAL_INFO.birth,
+    death: memorialConfig?.death || MEMORIAL_INFO.death,
+    prayer: memorialConfig?.prayer || MEMORIAL_INFO.prayer,
+    fatihah: memorialConfig?.fatihah || MEMORIAL_INFO.fatihah,
+  };
+  const birthInfo = splitPlaceDate(mem.birth);
+  const deathInfo = splitPlaceDate(mem.death);
 
   if (!visible) return null;
 
@@ -172,15 +194,15 @@ export function SplashCover({
             dir="rtl"
             className="font-arabic text-[21px] sm:text-[25px] leading-[1.8] text-[#f3d082] mb-2"
           >
-            {MEMORIAL_INFO.arabicFull}
+            {mem.arabicFull}
           </p>
 
           <p className="text-[10.5px] font-extrabold uppercase tracking-[0.22em] text-[#f3d082]/90 mb-3">
-            {MEMORIAL_INFO.badge}
+            {mem.badge}
           </p>
 
           <p className="font-amiri text-[18px] sm:text-[20px] text-[#e2c275] leading-tight">
-            Mengenang
+            {mem.heading}
           </p>
           <h1
             className="text-[24px] sm:text-[30px] font-bold text-[#fdfbf6] tracking-tight whitespace-nowrap mt-0.5 mb-5"
@@ -189,7 +211,7 @@ export function SplashCover({
               textShadow: '0 2px 14px rgba(217, 158, 50, 0.3)',
             }}
           >
-            {MEMORIAL_INFO.name}
+            {mem.name}
           </h1>
 
           {/* Symmetrical Birth & Passing Grid */}
@@ -204,11 +226,13 @@ export function SplashCover({
               <span className="block text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-[#f3d082] mb-1">
                 Lahir
               </span>
-              <span className="block text-[12px] font-semibold text-emerald-100/80 leading-tight">
-                Sambas
-              </span>
+              {birthInfo.place && (
+                <span className="block text-[12px] font-semibold text-emerald-100/80 leading-tight">
+                  {birthInfo.place}
+                </span>
+              )}
               <span className="block text-[13px] font-bold text-[#fdfbf6] mt-0.5 tabular-nums">
-                11 April 1965
+                {birthInfo.date}
               </span>
             </div>
             <div
@@ -218,11 +242,13 @@ export function SplashCover({
               <span className="block text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-[#f3d082] mb-1">
                 Wafat
               </span>
-              <span className="block text-[12px] font-semibold text-emerald-100/80 leading-tight">
-                Singkawang
-              </span>
+              {deathInfo.place && (
+                <span className="block text-[12px] font-semibold text-emerald-100/80 leading-tight">
+                  {deathInfo.place}
+                </span>
+              )}
               <span className="block text-[13px] font-bold text-[#fdfbf6] mt-0.5 tabular-nums">
-                16 Agustus 2026
+                {deathInfo.date}
               </span>
             </div>
           </div>
@@ -248,7 +274,7 @@ export function SplashCover({
           )}
 
           <p className="text-[12.5px] sm:text-[13px] leading-[1.7] text-[#f3efe2]/85 italic max-w-[380px] mb-6">
-            &ldquo;{MEMORIAL_INFO.prayer}&rdquo;
+            &ldquo;{mem.prayer}&rdquo;
           </p>
 
           <p className="font-amiri text-[14.5px] font-bold uppercase tracking-[0.16em] text-[#f3d082] mb-2.5">
@@ -293,7 +319,7 @@ export function SplashCover({
           </button>
 
           <p className="mt-4 text-[11px] font-semibold text-[#f3d082]/80">
-            {MEMORIAL_INFO.fatihah}
+            {mem.fatihah}
           </p>
         </div>
       </div>

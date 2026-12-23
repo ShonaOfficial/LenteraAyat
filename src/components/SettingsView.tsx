@@ -14,6 +14,7 @@ import {
   MEMORIAL_INFO,
 } from '../data/constants';
 import type {
+  AppMemorialConfig,
   CloudAuth,
   GlobalStats,
   MurottalStats,
@@ -63,8 +64,17 @@ interface SettingsViewProps {
   globalStats: GlobalStats;
   isAdmin?: boolean;
   onOpenAdmin?: () => void;
+  memorialConfig?: AppMemorialConfig;
   onRefreshGlobalStats: () => void;
   onReopenCover: () => void;
+}
+
+function splitPlaceDate(value: string): { place: string; date: string } {
+  const parts = value.split(',');
+  if (parts.length >= 2) {
+    return { place: parts[0].trim(), date: parts.slice(1).join(',').trim() };
+  }
+  return { place: '', date: value.trim() };
 }
 
 export function SettingsView({
@@ -84,6 +94,7 @@ export function SettingsView({
   globalStats,
   isAdmin,
   onOpenAdmin,
+  memorialConfig,
   onRefreshGlobalStats,
   onReopenCover,
 }: SettingsViewProps) {
@@ -101,6 +112,18 @@ export function SettingsView({
   }, []);
 
   const memorial = useMemo(() => getMemorialStats(new Date()), [dateTick]);
+  const mem: AppMemorialConfig = {
+    badge: memorialConfig?.badge || MEMORIAL_INFO.badge,
+    arabicFull: memorialConfig?.arabicFull || MEMORIAL_INFO.arabicFull,
+    heading: memorialConfig?.heading || MEMORIAL_INFO.heading,
+    name: memorialConfig?.name || MEMORIAL_INFO.name,
+    birth: memorialConfig?.birth || MEMORIAL_INFO.birth,
+    death: memorialConfig?.death || MEMORIAL_INFO.death,
+    prayer: memorialConfig?.prayer || MEMORIAL_INFO.prayer,
+    fatihah: memorialConfig?.fatihah || MEMORIAL_INFO.fatihah,
+  };
+  const birthInfo = splitPlaceDate(mem.birth);
+  const deathInfo = splitPlaceDate(mem.death);
 
   useEffect(() => {
     if (cloudAuth.user || !googleBtnRef.current) return;
@@ -466,18 +489,18 @@ export function SettingsView({
 
           <div className="relative z-10 max-w-[440px] mx-auto">
             <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#fde68a] mb-3">
-              {MEMORIAL_INFO.badge}
+              {mem.badge}
             </p>
 
             <p
               dir="rtl"
               className="font-arabic text-[22px] sm:text-[25px] leading-[1.8] text-[#f3e5ab] mb-3"
             >
-              {MEMORIAL_INFO.arabicFull}
+              {mem.arabicFull}
             </p>
 
             <p className="font-amiri text-[16px] sm:text-[18px] text-[#e2c275] leading-tight">
-              Mengenang
+              {mem.heading}
             </p>
             <h3
               className="text-[22px] sm:text-[25px] font-bold text-[#fdfbf6] tracking-tight whitespace-nowrap mt-0.5 mb-5"
@@ -486,7 +509,7 @@ export function SettingsView({
                 textShadow: '0 2px 12px rgba(217, 158, 50, 0.28)',
               }}
             >
-              {MEMORIAL_INFO.name}
+              {mem.name}
             </h3>
 
             {/* Symmetrical Birth & Passing Box */}
@@ -501,11 +524,13 @@ export function SettingsView({
                 <span className="block text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-[#e2c275] mb-1">
                   Lahir
                 </span>
-                <span className="block text-[11.5px] font-semibold text-slate-300 leading-tight">
-                  Sambas
-                </span>
+                {birthInfo.place && (
+                  <span className="block text-[11.5px] font-semibold text-slate-300 leading-tight">
+                    {birthInfo.place}
+                  </span>
+                )}
                 <span className="block text-[13px] font-bold text-white mt-0.5 tabular-nums">
-                  11 April 1965
+                  {birthInfo.date}
                 </span>
               </div>
               <div
@@ -515,11 +540,13 @@ export function SettingsView({
                 <span className="block text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-[#e2c275] mb-1">
                   Wafat
                 </span>
-                <span className="block text-[11.5px] font-semibold text-slate-300 leading-tight">
-                  Singkawang
-                </span>
+                {deathInfo.place && (
+                  <span className="block text-[11.5px] font-semibold text-slate-300 leading-tight">
+                    {deathInfo.place}
+                  </span>
+                )}
                 <span className="block text-[13px] font-bold text-white mt-0.5 tabular-nums">
-                  16 Agustus 2026
+                  {deathInfo.date}
                 </span>
               </div>
             </div>
@@ -545,10 +572,10 @@ export function SettingsView({
             )}
 
             <p className="text-[12.5px] leading-[1.7] text-slate-300 italic max-w-[360px] mx-auto">
-              &ldquo;{MEMORIAL_INFO.prayer}&rdquo;
+              &ldquo;{mem.prayer}&rdquo;
             </p>
             <p className="mt-3.5 text-[11.5px] font-bold text-[#fde68a]">
-              {MEMORIAL_INFO.fatihah}
+              {mem.fatihah}
             </p>
             <button
               type="button"
