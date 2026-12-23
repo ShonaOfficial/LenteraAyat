@@ -77,8 +77,8 @@ export const DEFAULT_MENU_ITEMS = [
   { id: 'sholat', label: 'Panduan Sholat', subtitle: 'Panduan lengkap' },
   { id: 'jenazah', label: 'Panduan Jenazah', subtitle: 'Mandikan s/d Kuburkan' },
   { id: 'support', label: 'Support', subtitle: 'Dukung aplikasi' },
-  { id: 'kisah_nabi', label: 'Kisah Nabi', subtitle: 'Coming Soon' },
-  { id: 'kisah_sahabat', label: 'Kisah Sahabat', subtitle: 'Coming Soon' },
+  { id: 'kisah_nabi', label: 'Kisah Nabi', subtitle: '25 nabi, ayat & audio' },
+  { id: 'kisah_sahabat', label: 'Kisah Sahabat', subtitle: 'Teladan, ayat & audio' },
 ] as const;
 
 export const DEFAULT_MENU_ORDER = DEFAULT_MENU_ITEMS.map((item) => ({
