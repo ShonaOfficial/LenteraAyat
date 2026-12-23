@@ -139,17 +139,25 @@ async function readGlobalStats(db) {
 
 let schemaInitialized = false;
 
+async function ensureColumn(db, tableName, columnName, columnDefSql) {
+  const info = await db.prepare(`PRAGMA table_info(${tableName})`).all();
+  const cols = new Set((info?.results || []).map((r) => String(r.name || '')));
+  if (!cols.has(columnName)) {
+    await db.prepare(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDefSql}`).run();
+  }
+}
+
 async function ensureSchema(db) {
   if (schemaInitialized) return;
   const statements = [
     `CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
-      google_sub TEXT UNIQUE,
+      google_sub TEXT,
       email TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
       picture TEXT DEFAULT '',
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL DEFAULT 0
     )`,
     `CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
@@ -168,7 +176,7 @@ async function ensureSchema(db) {
       murotal_json TEXT,
       prefs_json TEXT,
       murotal_seconds INTEGER NOT NULL DEFAULT 0,
-      updated_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )`,
     `CREATE TABLE IF NOT EXISTS custom_dzikir (
@@ -179,7 +187,7 @@ async function ensureSchema(db) {
       latin TEXT NOT NULL DEFAULT '',
       arti TEXT NOT NULL DEFAULT '',
       target INTEGER NOT NULL DEFAULT 33,
-      created_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (user_id, id),
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )`,
@@ -188,9 +196,37 @@ async function ensureSchema(db) {
       total_dzikir INTEGER NOT NULL DEFAULT 0,
       total_murotal_seconds INTEGER NOT NULL DEFAULT 0
     )`,
-    `INSERT OR IGNORE INTO global_stats (id, total_dzikir, total_murotal_seconds) VALUES (1, 0, 0)`,
   ];
   await db.batch(statements.map((sql) => db.prepare(sql)));
+
+  // Auto-migrate older D1 tables that may be missing newer columns
+  await ensureColumn(db, 'users', 'google_sub', 'TEXT');
+  await ensureColumn(db, 'users', 'picture', "TEXT DEFAULT ''");
+  await ensureColumn(db, 'users', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
+  await ensureColumn(db, 'users', 'updated_at', 'INTEGER NOT NULL DEFAULT 0');
+
+  await ensureColumn(db, 'user_progress', 'bookmarks_json', "TEXT NOT NULL DEFAULT '[]'");
+  await ensureColumn(db, 'user_progress', 'last_read_json', 'TEXT');
+  await ensureColumn(db, 'user_progress', 'tasbih_json', 'TEXT');
+  await ensureColumn(db, 'user_progress', 'murotal_json', 'TEXT');
+  await ensureColumn(db, 'user_progress', 'prefs_json', 'TEXT');
+  await ensureColumn(db, 'user_progress', 'murotal_seconds', 'INTEGER NOT NULL DEFAULT 0');
+  await ensureColumn(db, 'user_progress', 'updated_at', 'INTEGER NOT NULL DEFAULT 0');
+
+  await ensureColumn(db, 'custom_dzikir', 'latin', "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, 'custom_dzikir', 'arti', "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, 'custom_dzikir', 'target', 'INTEGER NOT NULL DEFAULT 33');
+  await ensureColumn(db, 'custom_dzikir', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
+
+  await ensureColumn(db, 'global_stats', 'total_dzikir', 'INTEGER NOT NULL DEFAULT 0');
+  await ensureColumn(db, 'global_stats', 'total_murotal_seconds', 'INTEGER NOT NULL DEFAULT 0');
+
+  await db
+    .prepare(
+      'INSERT OR IGNORE INTO global_stats (id, total_dzikir, total_murotal_seconds) VALUES (1, 0, 0)'
+    )
+    .run();
+
   schemaInitialized = true;
 }
 
