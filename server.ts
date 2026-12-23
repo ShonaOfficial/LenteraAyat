@@ -1,0 +1,749 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express, { type Request, type Response } from 'express';
+import { createServer as createViteServer } from 'vite';
+
+// Express server porting worker/index.js (/api/*) for AI Studio Web (Node.js) runtime.
+// Uses an in-memory Map store mirroring the D1 schema (data resets on container restart).
+// For persistent production data, connect a database or deploy with Cloudflare D1.
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = '0.0.0.0';
+const SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+
+interface AppAnnouncement {
+  enabled: boolean;
+  title: string;
+  message: string;
+}
+
+interface AppChangelogItem {
+  title: string;
+  desc: string;
+}
+
+interface AppChangelog {
+  version: string;
+  items: AppChangelogItem[];
+}
+
+interface AppDoaItem {
+  id: string;
+  title: string;
+  category?: string;
+  arab: string;
+  latin: string;
+  arti: string;
+  target: number;
+  createdAt?: number;
+}
+
+interface AppSupportConfig {
+  enabled: boolean;
+  title: string;
+  description: string;
+  closingNote: string;
+  donationEnabled: boolean;
+  donationTitle: string;
+  donationNote: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  ewalletName: string;
+  ewalletNumber: string;
+  donationLinkLabel: string;
+  donationLinkUrl: string;
+  qrisImageUrl: string;
+}
+
+interface AppMemorialConfig {
+  badge: string;
+  arabicFull: string;
+  heading: string;
+  name: string;
+  birth: string;
+  death: string;
+  prayer: string;
+  fatihah: string;
+}
+
+interface StoredUser {
+  id: string;
+  googleSub: string;
+  email: string;
+  name: string;
+  picture: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface StoredSession {
+  tokenHash: string;
+  userId: string;
+  expiresAt: number;
+  createdAt: number;
+}
+
+interface StoredProgress {
+  bookmarks: unknown[];
+  lastRead: unknown;
+  tasbih: { lifetimeTotal?: number; [key: string]: unknown } | null;
+  murotal: Record<string, unknown> | null;
+  prefs: Record<string, unknown>;
+  murotalSeconds: number;
+  updatedAt: number;
+}
+
+interface StoredDzikir {
+  userId: string;
+  id: string;
+  title: string;
+  arab: string;
+  latin: string;
+  arti: string;
+  target: number;
+  createdAt: number;
+}
+
+const DEFAULT_ANNOUNCEMENT: AppAnnouncement = {
+  enabled: true,
+  title: "Belajar Iqra' lebih interaktif cobain deh!",
+  message: 'Klik menu Iqra & tajwid -> Latihan Baca Iqra Jilid 1-6...',
+};
+
+const DEFAULT_CHANGELOG: AppChangelog = {
+  version: '1.0.0',
+  items: [],
+};
+
+const DEFAULT_SUPPORT: AppSupportConfig = {
+  enabled: true,
+  title: 'Dukung LenteraAyat',
+  description:
+    'LenteraAyat berkomitmen selalu gratis, bersih tanpa iklan, dan tanpa langganan agar dapat terus menemani ibadah harian dengan nyaman.',
+  closingNote:
+    'Doa tulus dan berbagi manfaat aplikasi ini kepada keluarga serta sahabat sudah menjadi dukungan terbaik bagi kami.',
+  donationEnabled: false,
+  donationTitle: 'Kotak Donasi & Sedekah Jariyah',
+  donationNote:
+    'Salurkan infak terbaik Anda untuk membantu biaya operasional server dan pengembangan fitur ibadah LenteraAyat.',
+  bankName: '',
+  accountNumber: '',
+  accountName: '',
+  ewalletName: '',
+  ewalletNumber: '',
+  donationLinkLabel: '',
+  donationLinkUrl: '',
+  qrisImageUrl: '',
+};
+
+const DEFAULT_MEMORIAL: AppMemorialConfig = {
+  badge: 'Dedikasi & Amal Jariyah untuk Ayah Tercinta',
+  arabicFull: 'اَللّٰهُمَّ اغْفِرْ لَهُ وَارْحَمْهُ وَعَافِهِ وَاعْفُ عَنْهُ',
+  heading: 'Mengenang Ayahanda Tercinta',
+  name: 'Alm. Kamri bin Jawani',
+  birth: 'Sambas, 11 April 1965',
+  death: 'Singkawang, 16 Agustus 2026',
+  prayer:
+    "Ayah, terima kasih atas setiap peluh, doa, dan kasih sayang yang tak pernah putus. Semoga Allah SWT melapangkan kuburmu, mengampuni segala khilafmu, dan menjadikan setiap ayat Al-Qur'an, doa, serta dzikir yang terucap di LenteraAyat ini sebagai cahaya penerang dan amal jariyah yang terus mengalir untukmu.",
+  fatihah: "Aamiin Ya Rabbal 'Alamin · Al-Fatihah untuk Ayah",
+};
+
+// In-memory store (replaces Cloudflare D1 binding env.DB)
+const usersById = new Map<string, StoredUser>();
+const sessionsByHash = new Map<string, StoredSession>();
+const progressByUserId = new Map<string, StoredProgress>();
+const dzikirByUserId = new Map<string, Map<string, StoredDzikir>>();
+const globalStatsState = {
+  totalDzikir: 0,
+  totalMurotalSeconds: 0,
+};
+const appSettings = new Map<string, unknown>([
+  ['announcement', { ...DEFAULT_ANNOUNCEMENT }],
+  ['changelog', { ...DEFAULT_CHANGELOG }],
+  ['doaList', []],
+  ['support', { ...DEFAULT_SUPPORT }],
+  ['memorial', { ...DEFAULT_MEMORIAL }],
+]);
+
+function readWranglerVar(name: string): string {
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, 'wrangler.toml'), 'utf-8');
+    const match = raw.match(new RegExp(`^${name}\\s*=\\s*"([^"]*)"`, 'm'));
+    return match?.[1]?.trim() || '';
+  } catch {
+    return '';
+  }
+}
+
+const GOOGLE_CLIENT_ID =
+  process.env.GOOGLE_CLIENT_ID?.trim() || readWranglerVar('GOOGLE_CLIENT_ID');
+const ADMIN_EMAIL = (
+  process.env.ADMIN_EMAIL?.trim() || readWranglerVar('ADMIN_EMAIL')
+).toLowerCase();
+
+function sha256Hex(value: string): string {
+  return crypto.createHash('sha256').update(String(value)).digest('hex');
+}
+
+function isAdminEmail(email: string): boolean {
+  return Boolean(email) && Boolean(ADMIN_EMAIL) && email.trim().toLowerCase() === ADMIN_EMAIL;
+}
+
+function getGlobalStats() {
+  return {
+    totalDzikir: globalStatsState.totalDzikir,
+    totalMurotalSeconds: globalStatsState.totalMurotalSeconds,
+    totalUsers: usersById.size,
+  };
+}
+
+function sanitizeSafeUrl(raw: unknown): string {
+  const s = String(raw || '').trim().slice(0, 500);
+  if (!s) return '';
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeDoaList(raw: unknown): AppDoaItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 100)
+    .map((it, idx) => {
+      const obj = (it && typeof it === 'object' ? it : {}) as Record<string, unknown>;
+      const title = String(obj.title || '').trim().slice(0, 120);
+      if (!title) return null;
+      return {
+        id: String(obj.id || `admin_doa_${Date.now()}_${idx}`).trim().slice(0, 100),
+        title,
+        category: String(obj.category || 'Doa Harian').trim().slice(0, 60),
+        arab: String(obj.arab || '').trim().slice(0, 2000),
+        latin: String(obj.latin || '').trim().slice(0, 2000),
+        arti: String(obj.arti || '').trim().slice(0, 2000),
+        target: Math.max(1, Math.min(10000, Math.floor(Number(obj.target || 33)))),
+        createdAt: Number(obj.createdAt || Date.now()),
+      } as AppDoaItem;
+    })
+    .filter((it): it is AppDoaItem => it !== null);
+}
+
+function sanitizeSupportConfig(raw: unknown): AppSupportConfig {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    enabled: obj.enabled !== false,
+    title: String(obj.title || DEFAULT_SUPPORT.title).trim().slice(0, 120),
+    description: String(obj.description || DEFAULT_SUPPORT.description).trim().slice(0, 500),
+    closingNote: String(obj.closingNote || DEFAULT_SUPPORT.closingNote).trim().slice(0, 320),
+    donationEnabled: Boolean(obj.donationEnabled),
+    donationTitle: String(obj.donationTitle || DEFAULT_SUPPORT.donationTitle)
+      .trim()
+      .slice(0, 120),
+    donationNote: String(obj.donationNote || DEFAULT_SUPPORT.donationNote)
+      .trim()
+      .slice(0, 400),
+    bankName: String(obj.bankName || '').trim().slice(0, 80),
+    accountNumber: String(obj.accountNumber || '').trim().slice(0, 60),
+    accountName: String(obj.accountName || '').trim().slice(0, 120),
+    ewalletName: String(obj.ewalletName || '').trim().slice(0, 60),
+    ewalletNumber: String(obj.ewalletNumber || '').trim().slice(0, 60),
+    donationLinkLabel: String(obj.donationLinkLabel || '').trim().slice(0, 80),
+    donationLinkUrl: sanitizeSafeUrl(obj.donationLinkUrl),
+    qrisImageUrl: sanitizeSafeUrl(obj.qrisImageUrl),
+  };
+}
+
+function sanitizeMemorialConfig(raw: unknown): AppMemorialConfig {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    badge: String(obj.badge || DEFAULT_MEMORIAL.badge).trim().slice(0, 120),
+    arabicFull: String(obj.arabicFull || DEFAULT_MEMORIAL.arabicFull).trim().slice(0, 240),
+    heading: String(obj.heading || DEFAULT_MEMORIAL.heading).trim().slice(0, 120),
+    name: String(obj.name || DEFAULT_MEMORIAL.name).trim().slice(0, 120),
+    birth: String(obj.birth || DEFAULT_MEMORIAL.birth).trim().slice(0, 120),
+    death: String(obj.death || DEFAULT_MEMORIAL.death).trim().slice(0, 120),
+    prayer: String(obj.prayer || DEFAULT_MEMORIAL.prayer).trim().slice(0, 600),
+    fatihah: String(obj.fatihah || DEFAULT_MEMORIAL.fatihah).trim().slice(0, 160),
+  };
+}
+
+function getAppConfig(): {
+  announcement: AppAnnouncement;
+  changelog: AppChangelog;
+  doaList: AppDoaItem[];
+  support: AppSupportConfig;
+  memorial: AppMemorialConfig;
+} {
+  const rawAnn = appSettings.get('announcement') as Partial<AppAnnouncement> | undefined;
+  const announcement: AppAnnouncement =
+    rawAnn && typeof rawAnn === 'object'
+      ? {
+          enabled: rawAnn.enabled !== false,
+          title: String(rawAnn.title || DEFAULT_ANNOUNCEMENT.title).slice(0, 140),
+          message: String(rawAnn.message || DEFAULT_ANNOUNCEMENT.message).slice(0, 280),
+        }
+      : { ...DEFAULT_ANNOUNCEMENT };
+
+  const rawLog = appSettings.get('changelog') as Partial<AppChangelog> | undefined;
+  const changelog: AppChangelog =
+    rawLog && typeof rawLog === 'object'
+      ? {
+          version: String(rawLog.version || DEFAULT_CHANGELOG.version).slice(0, 24),
+          items: Array.isArray(rawLog.items)
+            ? rawLog.items
+                .slice(0, 20)
+                .map((it) => ({
+                  title: String(it?.title || '').trim().slice(0, 120),
+                  desc: String(it?.desc || '').trim().slice(0, 320),
+                }))
+                .filter((it) => it.title)
+            : [],
+        }
+      : { ...DEFAULT_CHANGELOG };
+
+  return {
+    announcement,
+    changelog,
+    doaList: sanitizeDoaList(appSettings.get('doaList')),
+    support: sanitizeSupportConfig(appSettings.get('support')),
+    memorial: sanitizeMemorialConfig(appSettings.get('memorial')),
+  };
+}
+
+function findUserBySubOrEmail(googleSub: string, email: string): StoredUser | undefined {
+  for (const user of usersById.values()) {
+    if (user.googleSub === googleSub || user.email === email) {
+      return user;
+    }
+  }
+  return undefined;
+}
+
+function createSession(userId: string): { sessionToken: string; expiresAt: number } {
+  const sessionToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = sha256Hex(sessionToken);
+  const now = Date.now();
+  const expiresAt = now + SESSION_TTL_MS;
+  sessionsByHash.set(tokenHash, {
+    tokenHash,
+    userId,
+    expiresAt,
+    createdAt: now,
+  });
+  return { sessionToken, expiresAt };
+}
+
+function requireSession(
+  req: Request
+): { session: StoredSession; user: StoredUser } | null {
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) return null;
+  const token = auth.slice(7).trim();
+  if (!token || token.length < 16) return null;
+
+  const tokenHash = sha256Hex(token);
+  const session = sessionsByHash.get(tokenHash);
+  if (!session || session.expiresAt < Date.now()) {
+    if (session) sessionsByHash.delete(tokenHash);
+    return null;
+  }
+  const user = usersById.get(session.userId);
+  if (!user) return null;
+  return { session, user };
+}
+
+async function verifyGoogleIdToken(
+  idToken: string
+): Promise<{ sub: string; email: string; name: string; picture: string } | null> {
+  if (!idToken || typeof idToken !== 'string' || idToken.split('.').length !== 3) {
+    return null;
+  }
+  const url = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`;
+  const res = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!res.ok) return null;
+
+  const info = (await res.json()) as Record<string, unknown>;
+  if (!info || !info.sub || !info.email) return null;
+
+  if (GOOGLE_CLIENT_ID && info.aud !== GOOGLE_CLIENT_ID) return null;
+
+  const iss = String(info.iss || '');
+  if (iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') {
+    return null;
+  }
+
+  const verified = info.email_verified === true || info.email_verified === 'true';
+  if (!verified) return null;
+
+  const exp = Number(info.exp || 0);
+  if (!exp || exp * 1000 < Date.now()) return null;
+
+  return {
+    sub: String(info.sub),
+    email: String(info.email).toLowerCase(),
+    name: String(info.name || info.email).slice(0, 120),
+    picture: String(info.picture || '').slice(0, 500),
+  };
+}
+
+function countAllCustomDzikir(): number {
+  let total = 0;
+  for (const map of dzikirByUserId.values()) {
+    total += map.size;
+  }
+  return total;
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+
+  app.get('/api/stats', (_req: Request, res: Response) => {
+    res.json({ ok: true, ...getGlobalStats() });
+  });
+
+  app.get('/api/config', (_req: Request, res: Response) => {
+    res.json({ ok: true, ...getAppConfig() });
+  });
+
+  app.post('/api/auth/google', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const idToken = String(body.idToken || body.credential || '').trim();
+      if (!idToken) {
+        res.status(400).json({ ok: false, error: 'MISSING_ID_TOKEN' });
+        return;
+      }
+
+      const googleUser = await verifyGoogleIdToken(idToken);
+      if (!googleUser) {
+        res.status(401).json({ ok: false, error: 'INVALID_GOOGLE_TOKEN' });
+        return;
+      }
+
+      const now = Date.now();
+      let stored = findUserBySubOrEmail(googleUser.sub, googleUser.email);
+      if (stored) {
+        stored.googleSub = googleUser.sub;
+        stored.email = googleUser.email;
+        stored.name = googleUser.name;
+        stored.picture = googleUser.picture;
+        stored.updatedAt = now;
+      } else {
+        stored = {
+          id: crypto.randomUUID(),
+          googleSub: googleUser.sub,
+          email: googleUser.email,
+          name: googleUser.name,
+          picture: googleUser.picture,
+          createdAt: now,
+          updatedAt: now,
+        };
+        usersById.set(stored.id, stored);
+      }
+
+      const { sessionToken, expiresAt } = createSession(stored.id);
+      res.json({
+        ok: true,
+        sessionToken,
+        expiresAt,
+        user: {
+          id: stored.id,
+          email: stored.email,
+          name: stored.name,
+          picture: stored.picture,
+          isAdmin: isAdminEmail(stored.email),
+        },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      res.status(500).json({
+        ok: false,
+        error: 'SERVER_ERROR',
+        detail: msg ? msg.slice(0, 180) : 'Terjadi gangguan pada server.',
+      });
+    }
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (auth) {
+      sessionsByHash.delete(auth.session.tokenHash);
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/sync', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+
+    const progress = progressByUserId.get(auth.user.id);
+    const userDzikir = dzikirByUserId.get(auth.user.id);
+    const customDzikir = userDzikir
+      ? Array.from(userDzikir.values())
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .map((r) => ({
+            id: r.id,
+            title: r.title,
+            arab: r.arab,
+            latin: r.latin,
+            arti: r.arti,
+            target: r.target,
+            isCustom: true,
+            createdAt: r.createdAt,
+          }))
+      : [];
+
+    res.json({
+      ok: true,
+      isAdmin: isAdminEmail(auth.user.email),
+      progress: {
+        bookmarks: progress?.bookmarks ?? [],
+        lastRead: progress?.lastRead ?? null,
+        tasbih: progress?.tasbih ?? null,
+        murotal: progress?.murotal ?? null,
+        prefs: progress?.prefs ?? {},
+        murotalSeconds: progress?.murotalSeconds ?? 0,
+      },
+      customDzikir,
+      globalStats: getGlobalStats(),
+    });
+  });
+
+  app.post('/api/progress', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const now = Date.now();
+    const murotalSec = Math.max(0, Math.floor(Number(body.murotalSeconds || 0)));
+    const deltaDzikir = Math.min(50000, Math.max(0, Math.floor(Number(body.deltaDzikir || 0))));
+    const deltaMurotal = Math.min(
+      86400,
+      Math.max(0, Math.floor(Number(body.deltaMurotalSeconds || 0)))
+    );
+
+    progressByUserId.set(auth.user.id, {
+      bookmarks: Array.isArray(body.bookmarks) ? body.bookmarks : [],
+      lastRead: body.lastRead ?? null,
+      tasbih: (body.tasbih && typeof body.tasbih === 'object'
+        ? body.tasbih
+        : null) as StoredProgress['tasbih'],
+      murotal: (body.murotal && typeof body.murotal === 'object'
+        ? body.murotal
+        : null) as StoredProgress['murotal'],
+      prefs: (body.prefs && typeof body.prefs === 'object' ? body.prefs : {}) as Record<
+        string,
+        unknown
+      >,
+      murotalSeconds: murotalSec,
+      updatedAt: now,
+    });
+
+    if (deltaDzikir > 0 || deltaMurotal > 0) {
+      globalStatsState.totalDzikir += deltaDzikir;
+      globalStatsState.totalMurotalSeconds += deltaMurotal;
+    }
+
+    res.json({ ok: true, globalStats: getGlobalStats() });
+  });
+
+  app.post('/api/dzikir', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    let userDzikir = dzikirByUserId.get(auth.user.id);
+    if (!userDzikir) {
+      userDzikir = new Map();
+      dzikirByUserId.set(auth.user.id, userDzikir);
+    }
+
+    if (body.action === 'delete' && body.id) {
+      userDzikir.delete(String(body.id));
+      res.json({ ok: true });
+      return;
+    }
+
+    const item = (body.item && typeof body.item === 'object' ? body.item : body) as Record<
+      string,
+      unknown
+    >;
+    if (!item || !item.id || !item.title || !item.arab) {
+      res.status(400).json({ ok: false, error: 'INVALID_DZIKIR_ITEM' });
+      return;
+    }
+
+    const id = String(item.id).slice(0, 100);
+    const existing = userDzikir.get(id);
+    userDzikir.set(id, {
+      userId: auth.user.id,
+      id,
+      title: String(item.title).slice(0, 120),
+      arab: String(item.arab).slice(0, 1500),
+      latin: String(item.latin || '').slice(0, 1500),
+      arti: String(item.arti || '').slice(0, 1500),
+      target: Math.max(1, Math.min(10000, Math.floor(Number(item.target || 33)))),
+      createdAt: existing?.createdAt ?? Date.now(),
+    });
+
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/overview', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    if (!isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+
+    const users = Array.from(usersById.values())
+      .map((u) => {
+        const p = progressByUserId.get(u.id);
+        return {
+          id: u.id,
+          email: u.email,
+          name: u.name,
+          picture: u.picture,
+          createdAt: u.createdAt,
+          lastActiveAt: p?.updatedAt || u.updatedAt,
+          bookmarkCount: Array.isArray(p?.bookmarks) ? p.bookmarks.length : 0,
+          totalDzikir: Number(p?.tasbih?.lifetimeTotal || 0),
+          murotalSeconds: Number(p?.murotalSeconds || 0),
+        };
+      })
+      .sort((a, b) => b.lastActiveAt - a.lastActiveAt)
+      .slice(0, 200);
+
+    res.json({
+      ok: true,
+      globalStats: getGlobalStats(),
+      totalCustomDzikir: countAllCustomDzikir(),
+      users,
+      ...getAppConfig(),
+    });
+  });
+
+  app.post('/api/admin/settings', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    if (!isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    let updated = false;
+
+    if (body.announcement && typeof body.announcement === 'object') {
+      const raw = body.announcement as Record<string, unknown>;
+      const cleanAnn: AppAnnouncement = {
+        enabled: Boolean(raw.enabled),
+        title: String(raw.title || '').trim().slice(0, 140),
+        message: String(raw.message || '').trim().slice(0, 280),
+      };
+      if (cleanAnn.enabled && !cleanAnn.title) {
+        res.status(400).json({ ok: false, error: 'INVALID_ANNOUNCEMENT' });
+        return;
+      }
+      appSettings.set('announcement', cleanAnn);
+      updated = true;
+    }
+
+    if (body.changelog && typeof body.changelog === 'object') {
+      const raw = body.changelog as Record<string, unknown>;
+      const version = String(raw.version || '1.0.0').trim().slice(0, 24) || '1.0.0';
+      const rawItems = Array.isArray(raw.items) ? raw.items : [];
+      const items = rawItems
+        .slice(0, 20)
+        .map((it) => {
+          const obj = (it && typeof it === 'object' ? it : {}) as Record<string, unknown>;
+          return {
+            title: String(obj.title || '').trim().slice(0, 120),
+            desc: String(obj.desc || '').trim().slice(0, 320),
+          };
+        })
+        .filter((it) => it.title);
+      appSettings.set('changelog', { version, items });
+      updated = true;
+    }
+
+    if (Array.isArray(body.doaList)) {
+      appSettings.set('doaList', sanitizeDoaList(body.doaList));
+      updated = true;
+    }
+
+    if (body.support && typeof body.support === 'object') {
+      appSettings.set('support', sanitizeSupportConfig(body.support));
+      updated = true;
+    }
+
+    if (body.memorial && typeof body.memorial === 'object') {
+      appSettings.set('memorial', sanitizeMemorialConfig(body.memorial));
+      updated = true;
+    }
+
+    if (!updated) {
+      res.status(400).json({ ok: false, error: 'NOTHING_TO_UPDATE' });
+      return;
+    }
+
+    res.json({ ok: true, ...getAppConfig() });
+  });
+
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  });
+
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, HOST, () => {
+    console.log(`[Lentera Ayat] Server running at http://${HOST}:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('[Lentera Ayat] Failed to start server:', err);
+  process.exit(1);
+});

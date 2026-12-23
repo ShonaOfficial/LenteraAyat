@@ -21,7 +21,9 @@ import { SupportModal, type InfoModalMode } from './components/SupportModal';
 import { TasbihView } from './components/TasbihView';
 import {
   AL_FATIHAH_FALLBACK,
+  DEFAULT_SUPPORT_CONFIG,
   EQURAN_API,
+  MEMORIAL_INFO,
   QURAN_COM_API,
   SPEED_RATES,
   STORAGE_KEYS,
@@ -211,6 +213,18 @@ export default function App() {
       version: '1.0.0',
       items: [],
     },
+    doaList: [],
+    support: { ...DEFAULT_SUPPORT_CONFIG },
+    memorial: {
+      badge: MEMORIAL_INFO.badge,
+      arabicFull: MEMORIAL_INFO.arabicFull,
+      heading: MEMORIAL_INFO.heading,
+      name: MEMORIAL_INFO.name,
+      birth: MEMORIAL_INFO.birth,
+      death: MEMORIAL_INFO.death,
+      prayer: MEMORIAL_INFO.prayer,
+      fatihah: MEMORIAL_INFO.fatihah,
+    },
   });
   const isAdmin = Boolean(cloudAuth.user?.isAdmin);
 
@@ -241,11 +255,27 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // Combined Dzikir items
-  const allDzikirItems = useMemo(
-    () => [...TASBIH_PRESETS, ...customDzikir],
-    [customDzikir]
-  );
+  // Combined Dzikir items (presets + admin-curated doa + user custom)
+  const adminDoaMeta = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const d of appConfig.doaList || []) {
+      map[d.id] = d.category || 'Doa Harian';
+    }
+    return map;
+  }, [appConfig.doaList]);
+
+  const allDzikirItems = useMemo(() => {
+    const adminItems: DzikirItem[] = (appConfig.doaList || []).map((d) => ({
+      id: d.id,
+      title: d.title,
+      arab: d.arab,
+      latin: d.latin,
+      arti: d.arti,
+      target: d.target,
+      isCustom: false,
+    }));
+    return [...TASBIH_PRESETS, ...adminItems, ...customDzikir];
+  }, [appConfig.doaList, customDzikir]);
 
   // Apply theme & font level classes on <html>
   useEffect(() => {
@@ -1245,6 +1275,7 @@ export default function App() {
         dataReady={coverDataReady}
         skipAnimation={coverReopened}
         themeMode={prefs.themeMode}
+        memorialConfig={appConfig.memorial}
         onEnter={() => setShowCover(false)}
       />
 
@@ -1468,6 +1499,7 @@ export default function App() {
         {activeTab === 'dzikir' && (
           <DzikirView
             items={allDzikirItems}
+            adminDoaMeta={adminDoaMeta}
             onAddCustom={handleAddCustomDzikir}
             onDeleteCustom={handleDeleteCustomDzikir}
             onOpenInTasbih={(id) => {
@@ -1498,6 +1530,7 @@ export default function App() {
             globalStats={globalStats}
             isAdmin={isAdmin}
             onOpenAdmin={() => setActiveTab('admin')}
+            memorialConfig={appConfig.memorial}
             onRefreshGlobalStats={handleRefreshGlobalStats}
             onReopenCover={() => {
               setCoverReopened(true);
@@ -1560,11 +1593,14 @@ export default function App() {
         mode={infoModal.mode}
         comingSoonTitle={infoModal.comingSoonTitle}
         changelog={appConfig.changelog}
+        support={appConfig.support}
+        memorialConfig={appConfig.memorial}
         onClose={() => setInfoModal((p) => ({ ...p, open: false }))}
         onReopenCover={() => {
           setCoverReopened(true);
           setShowCover(true);
         }}
+        onToast={showToast}
       />
 
       {/* Toast Notification */}

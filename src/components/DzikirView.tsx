@@ -4,6 +4,7 @@ import type { DzikirItem } from '../types';
 
 interface DzikirViewProps {
   items: DzikirItem[];
+  adminDoaMeta?: Record<string, string>;
   onAddCustom: (item: Omit<DzikirItem, 'id' | 'isCustom'>) => void;
   onDeleteCustom: (id: string) => void;
   onOpenInTasbih: (id: string) => void;
@@ -12,6 +13,7 @@ interface DzikirViewProps {
 
 export function DzikirView({
   items,
+  adminDoaMeta,
   onAddCustom,
   onDeleteCustom,
   onOpenInTasbih,
@@ -174,7 +176,12 @@ export function DzikirView({
                       {item.title}
                     </h3>
                     <p className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums">
-                      {item.isCustom ? 'Dzikir Kustom' : 'Bawaan'} · Target {item.target}x
+                      {item.isCustom
+                        ? 'Dzikir Kustom'
+                        : adminDoaMeta?.[item.id]
+                          ? `${adminDoaMeta[item.id]} · Pilihan Admin`
+                          : 'Bawaan'}{' '}
+                      · Target {item.target}x
                     </p>
                   </div>
                   {item.isCustom && (

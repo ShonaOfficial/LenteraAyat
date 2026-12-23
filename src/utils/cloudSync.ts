@@ -4,6 +4,9 @@ import type {
   AppAnnouncement,
   AppChangelog,
   AppConfig,
+  AppDoaItem,
+  AppMemorialConfig,
+  AppSupportConfig,
   BookmarkItem,
   CloudUser,
   DzikirItem,
@@ -256,6 +259,9 @@ export async function fetchAppConfig(): Promise<AppConfig | null> {
     return {
       announcement: data.announcement,
       changelog: data.changelog,
+      doaList: Array.isArray(data.doaList) ? data.doaList : [],
+      support: data.support as AppSupportConfig,
+      memorial: data.memorial as AppMemorialConfig,
     };
   } catch {
     return null;
@@ -287,12 +293,21 @@ export async function fetchAdminOverview(token: string): Promise<AdminOverviewDa
     users: Array.isArray(data.users) ? data.users : [],
     announcement: data.announcement,
     changelog: data.changelog,
+    doaList: Array.isArray(data.doaList) ? data.doaList : [],
+    support: data.support,
+    memorial: data.memorial,
   };
 }
 
 export async function saveAdminSettings(
   token: string,
-  payload: { announcement?: AppAnnouncement; changelog?: AppChangelog }
+  payload: {
+    announcement?: AppAnnouncement;
+    changelog?: AppChangelog;
+    doaList?: AppDoaItem[];
+    support?: AppSupportConfig;
+    memorial?: AppMemorialConfig;
+  }
 ): Promise<AppConfig> {
   if (!token) throw new Error('TOKEN_EXPIRED');
   const res = await fetchWithTimeout(
@@ -318,5 +333,8 @@ export async function saveAdminSettings(
   return {
     announcement: data.announcement,
     changelog: data.changelog,
+    doaList: Array.isArray(data.doaList) ? data.doaList : [],
+    support: data.support,
+    memorial: data.memorial,
   };
 }

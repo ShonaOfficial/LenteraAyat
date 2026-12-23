@@ -29,16 +29,37 @@ export const STORAGE_KEYS = {
 export const TOTAL_QURAN_AYAT = 6236;
 
 export const MEMORIAL_INFO = {
-  badge: 'Dedikasi & Amal Jariyah',
+  badge: 'Dedikasi & Amal Jariyah untuk Ayah Tercinta',
   arabicShort: 'اَللّٰهُمَّ اغْفِرْ لَهُ وَارْحَمْهُ',
   arabicFull: 'اَللّٰهُمَّ اغْفِرْ لَهُ وَارْحَمْهُ وَعَافِهِ وَاعْفُ عَنْهُ',
-  heading: 'Mengenang Alm. Kamri bin Jawani',
+  heading: 'Mengenang Ayahanda Tercinta',
   name: 'Alm. Kamri bin Jawani',
   birth: 'Sambas, 11 April 1965',
   death: 'Singkawang, 16 Agustus 2026',
   prayer:
-    'Semoga setiap huruf Al-Qur\'an yang dibaca dan setiap dzikir yang terucap melalui aplikasi ini menjadi cahaya penerang serta amal jariyah yang terus mengalir pahalanya.',
-  fatihah: "Aamiin Ya Rabbal 'Alamin · Al-Fatihah",
+    "Ayah, terima kasih atas setiap peluh, doa, dan kasih sayang yang tak pernah putus. Semoga Allah SWT melapangkan kuburmu, mengampuni segala khilafmu, dan menjadikan setiap ayat Al-Qur'an, doa, serta dzikir yang terucap di LenteraAyat ini sebagai cahaya penerang dan amal jariyah yang terus mengalir untukmu.",
+  fatihah: "Aamiin Ya Rabbal 'Alamin · Al-Fatihah untuk Ayah",
+};
+
+export const DEFAULT_SUPPORT_CONFIG = {
+  enabled: true,
+  title: 'Dukung LenteraAyat',
+  description:
+    'LenteraAyat berkomitmen selalu gratis, bersih tanpa iklan, dan tanpa langganan agar dapat terus menemani ibadah harian dengan nyaman.',
+  closingNote:
+    'Doa tulus dan berbagi manfaat aplikasi ini kepada keluarga serta sahabat sudah menjadi dukungan terbaik bagi kami.',
+  donationEnabled: false,
+  donationTitle: 'Kotak Donasi & Sedekah Jariyah',
+  donationNote:
+    'Salurkan infak terbaik Anda untuk membantu biaya operasional server dan pengembangan fitur ibadah LenteraAyat.',
+  bankName: '',
+  accountNumber: '',
+  accountName: '',
+  ewalletName: '',
+  ewalletNumber: '',
+  donationLinkLabel: '',
+  donationLinkUrl: '',
+  qrisImageUrl: '',
 };
 
 export const QARI_OPTIONS = [

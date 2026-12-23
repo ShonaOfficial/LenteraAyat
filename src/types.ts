@@ -258,9 +258,52 @@ export interface AppChangelog {
   items: AppChangelogItem[];
 }
 
+export interface AppDoaItem {
+  id: string;
+  title: string;
+  category?: string;
+  arab: string;
+  latin: string;
+  arti: string;
+  target: number;
+  createdAt?: number;
+}
+
+export interface AppSupportConfig {
+  enabled: boolean;
+  title: string;
+  description: string;
+  closingNote: string;
+  donationEnabled: boolean;
+  donationTitle: string;
+  donationNote: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  ewalletName: string;
+  ewalletNumber: string;
+  donationLinkLabel: string;
+  donationLinkUrl: string;
+  qrisImageUrl: string;
+}
+
+export interface AppMemorialConfig {
+  badge: string;
+  arabicFull: string;
+  heading: string;
+  name: string;
+  birth: string;
+  death: string;
+  prayer: string;
+  fatihah: string;
+}
+
 export interface AppConfig {
   announcement: AppAnnouncement;
   changelog: AppChangelog;
+  doaList: AppDoaItem[];
+  support: AppSupportConfig;
+  memorial: AppMemorialConfig;
 }
 
 export interface AdminUserRow {
@@ -281,4 +324,8 @@ export interface AdminOverviewData {
   users: AdminUserRow[];
   announcement: AppAnnouncement;
   changelog: AppChangelog;
+  doaList: AppDoaItem[];
+  support: AppSupportConfig;
+  memorial: AppMemorialConfig;
 }
+
