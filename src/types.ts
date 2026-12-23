@@ -14,6 +14,8 @@ export type TabId =
   | 'umroh'
   | 'sholat'
   | 'jenazah'
+  | 'kisah_nabi'
+  | 'kisah_sahabat'
   | 'settings'
   | 'admin';
 

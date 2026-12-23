@@ -332,6 +332,22 @@ export function Sidebar({
                 icon={<BookOpen className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('sholat'))}
               />
+              <NavRow
+                active={activeTab === 'kisah_nabi'}
+                title="Kisah Nabi"
+                subtitle="25 nabi, ayat & audio"
+                badge="BARU"
+                icon={<BookText className="w-4 h-4" />}
+                onClick={() => handlePick(() => onSelectTab('kisah_nabi'))}
+              />
+              <NavRow
+                active={activeTab === 'kisah_sahabat'}
+                title="Kisah Sahabat"
+                subtitle="Teladan, ayat & audio"
+                badge="BARU"
+                icon={<ScrollText className="w-4 h-4" />}
+                onClick={() => handlePick(() => onSelectTab('kisah_sahabat'))}
+              />
             </div>
           </nav>
         </div>

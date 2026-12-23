@@ -18,6 +18,7 @@ import { RuqyahView } from './components/RuqyahView';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { SplashCover } from './components/SplashCover';
+import { StoriesView } from './components/StoriesView';
 import { SupportModal, type InfoModalMode } from './components/SupportModal';
 import { TasbihView } from './components/TasbihView';
 import {
@@ -1468,6 +1469,21 @@ export default function App() {
 
         {(activeTab === 'umroh' || activeTab === 'sholat' || activeTab === 'jenazah') && (
           <GuideView guideId={activeTab} onBack={() => setActiveTab('home')} />
+        )}
+
+        {(activeTab === 'kisah_nabi' || activeTab === 'kisah_sahabat') && (
+          <StoriesView
+            mode={activeTab === 'kisah_nabi' ? 'nabi' : 'sahabat'}
+            qari={prefs.ruqyahQari}
+            onChangeQari={(ruqyahQari) => setPrefs((p) => ({ ...p, ruqyahQari }))}
+            volume={prefs.volume ?? 1}
+            onChangeVolume={(volume) => setPrefs((p) => ({ ...p, volume }))}
+            tajwidOn={prefs.tajwidOn}
+            onToggleTajwid={() => setPrefs((p) => ({ ...p, tajwidOn: !p.tajwidOn }))}
+            onJumpToAyat={(sNo, aNo) => loadSurah(sNo, aNo, false)}
+            onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
+            onBack={() => setActiveTab('home')}
+          />
         )}
 
         {activeTab === 'quran' && (

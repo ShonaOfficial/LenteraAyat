@@ -345,20 +345,20 @@ export function DashboardHomeView({
     {
       id: 'kisah_nabi',
       title: 'Kisah Nabi',
-      subtitle: 'Segera hadir',
-      comingSoon: true,
-      tone: 'muted',
+      subtitle: '25 nabi, ayat & audio',
+      badge: 'BARU',
+      tone: 'gold',
       icon: <BookText className="w-5 h-5" strokeWidth={1.8} />,
-      onClick: () => onOpenComingSoon('Kisah Nabi'),
+      onClick: () => onSelectTab('kisah_nabi'),
     },
     {
       id: 'kisah_sahabat',
       title: 'Kisah Sahabat',
-      subtitle: 'Segera hadir',
-      comingSoon: true,
-      tone: 'muted',
+      subtitle: 'Teladan, ayat & audio',
+      badge: 'BARU',
+      tone: 'gold',
       icon: <ScrollText className="w-5 h-5" strokeWidth={1.8} />,
-      onClick: () => onOpenComingSoon('Kisah Sahabat'),
+      onClick: () => onSelectTab('kisah_sahabat'),
     },
   ];
 
