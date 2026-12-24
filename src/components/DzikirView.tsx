@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { CircleDot, Copy, Heart, Pencil, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
+import { CircleDot, Copy, Heart, Pencil, Plus, Search, Share2, Sparkles, Trash2 } from 'lucide-react';
+import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
 import type { DzikirItem } from '../types';
 
 type FilterTab = 'all' | 'builtin' | 'admin' | 'custom';
@@ -32,6 +33,7 @@ export function DzikirView({
   const isDoa = mode === 'doa';
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [quoteTarget, setQuoteTarget] = useState<QuoteCardData | null>(null);
   const [filter, setFilter] = useState<FilterTab>('all');
   const [search, setSearch] = useState('');
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -405,6 +407,23 @@ export function DzikirView({
                       >
                         <Copy className="w-3.5 h-3.5" />
                       </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQuoteTarget({
+                            source: item.title,
+                            arabic: item.arab,
+                            latin: item.latin,
+                            translation: item.arti,
+                            kind: isDoa ? 'doa' : 'dzikir',
+                          })
+                        }
+                        className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--gold)] hover:bg-[var(--gold-soft)] cursor-pointer transition"
+                        aria-label={`Bagikan gambar ${item.title}`}
+                        title="Simpan & bagikan gambar"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                      </button>
                       {item.isCustom && (
                         <>
                           <button
@@ -467,6 +486,13 @@ export function DzikirView({
           </div>
         )}
       </div>
+
+      <QuoteShareModal
+        open={Boolean(quoteTarget)}
+        quote={quoteTarget}
+        onClose={() => setQuoteTarget(null)}
+        onToast={onToast}
+      />
     </div>
   );
 }

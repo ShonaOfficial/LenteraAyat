@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   BookOpen,
+  ChevronRight,
   Cloud,
   Download,
   LogOut,
@@ -15,7 +17,6 @@ import {
   MEMORIAL_INFO,
 } from '../data/constants';
 import { BrandLogo } from './BrandLogo';
-import { WeeklyStatsChart } from './WeeklyStatsChart';
 import type {
   AppMemorialConfig,
   CloudAuth,
@@ -26,7 +27,6 @@ import type {
 } from '../types';
 import {
   formatDurationCompact,
-  formatDurationLong,
   getMemorialStats,
   getTodayDateKey,
   sumMurottalDays,
@@ -67,6 +67,7 @@ interface SettingsViewProps {
   globalStats: GlobalStats;
   isAdmin?: boolean;
   onOpenAdmin?: () => void;
+  onOpenStats?: () => void;
   memorialConfig?: AppMemorialConfig;
   onRefreshGlobalStats: () => void;
   onReopenCover: () => void;
@@ -97,6 +98,7 @@ export function SettingsView({
   globalStats,
   isAdmin,
   onOpenAdmin,
+  onOpenStats,
   memorialConfig,
   onRefreshGlobalStats,
   onReopenCover,
@@ -237,25 +239,12 @@ export function SettingsView({
 
   const todaySec = Number(murottalStats.dailySec[getTodayDateKey()] || 0);
   const weekSec = sumMurottalDays(murottalStats, 7);
-  const monthSec = sumMurottalDays(murottalStats, 30);
-  const quarterSec = sumMurottalDays(murottalStats, 90);
-  const halfYearSec = sumMurottalDays(murottalStats, 180);
-  const yearSec = sumMurottalDays(murottalStats, 365);
-
-  const murottalGrid = [
-    { label: 'Hari Ini', value: formatDurationCompact(todaySec) },
-    { label: '7 Hari', value: formatDurationCompact(weekSec) },
-    { label: 'Bulan Ini', value: formatDurationCompact(monthSec) },
-    { label: '3 Bulan', value: formatDurationCompact(quarterSec) },
-    { label: '6 Bulan', value: formatDurationCompact(halfYearSec) },
-    { label: '1 Tahun', value: formatDurationCompact(yearSec) },
-  ];
 
   return (
     <div className="h-full overflow-y-auto px-4 py-5">
       <div className="max-w-[820px] mx-auto space-y-5 pb-6">
         <h1 className="text-[22px] font-extrabold tracking-tight text-[var(--ink)]">
-          Pengaturan &amp; Statistik
+          Pengaturan
         </h1>
 
         {/* Theme & Playback Preferences */}
@@ -429,108 +418,48 @@ export function SettingsView({
           )}
         </section>
 
-        {/* Weekly Murottal & Dzikir Chart (Recharts) */}
-        <WeeklyStatsChart
-          murottalStats={murottalStats}
-          tasbih={tasbih}
-          themeMode={themeMode}
-        />
-
-        {/* Murottal Listening Stats */}
+        {/* Compact link to dedicated Statistik & Khatam tab */}
         <section
-          className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 space-y-3"
+          className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
           style={{ boxShadow: 'var(--shadow-soft)' }}
         >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[14px] font-bold text-[var(--ink)]">
-              Statistik Mendengarkan Murottal
-            </h2>
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-2xl bg-[var(--primary-soft)] text-[var(--primary-ink)] flex items-center justify-center shrink-0">
+              <BarChart3 className="w-5 h-5" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-[14px] font-bold text-[var(--ink)]">
+                Statistik &amp; Progres Khatam
+              </h2>
+              <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 leading-relaxed">
+                Murottal 7 hari: <strong className="text-[var(--ink)] tabular-nums">{formatDurationCompact(weekSec)}</strong>
+                {' · '}Hari ini: <strong className="text-[var(--ink)] tabular-nums">{formatDurationCompact(todaySec)}</strong>
+                {' · '}Total dzikir: <strong className="text-[var(--ink)] tabular-nums">{tasbih.lifetimeTotal.toLocaleString('id-ID')}</strong>
+                {customDzikirCount > 0 ? ` · ${customDzikirCount} dzikir kustom` : ''}
+                {globalStats.totalUsers > 0 ? ` · ${globalStats.totalUsers.toLocaleString('id-ID')} jamaah` : ''}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onRefreshGlobalStats}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--primary-ink)] cursor-pointer hover:underline"
+              aria-label="Segarkan statistik"
+              className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--primary-ink)] cursor-pointer transition"
             >
-              <RefreshCw className="w-3 h-3" /> Segarkan
+              <RefreshCw className="w-4 h-4" />
             </button>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            {murottalGrid.map((item) => (
-              <div
-                key={item.label}
-                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3"
+            {onOpenStats && (
+              <button
+                type="button"
+                onClick={onOpenStats}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] text-white px-4 py-2 text-xs font-bold cursor-pointer hover:opacity-95 transition"
               >
-                <p className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                  {item.label}
-                </p>
-                <p className="text-[18px] font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
-                  {item.value}
-                </p>
-              </div>
-            ))}
+                Lihat Statistik
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-          <div className="grid sm:grid-cols-2 gap-2.5 pt-1">
-            <div className="rounded-2xl bg-[var(--primary-soft)] p-3.5">
-              <p className="text-[11px] font-bold text-[var(--primary-ink)]">
-                Total Pribadi
-              </p>
-              <p className="text-[18px] font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
-                {formatDurationLong(murottalStats.totalSec)}
-              </p>
-            </div>
-            <div className="rounded-2xl bg-[var(--emerald-soft)] p-3.5">
-              <p className="text-[11px] font-bold text-[var(--emerald)]">
-                Total Semua Jamaah
-              </p>
-              <p className="text-[18px] font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
-                {globalStats.totalMurotalSeconds > 0
-                  ? formatDurationLong(globalStats.totalMurotalSeconds)
-                  : 'Belum dimuat'}
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Dzikir & Doa Stats */}
-        <section
-          className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 space-y-3"
-          style={{ boxShadow: 'var(--shadow-soft)' }}
-        >
-          <h2 className="text-[14px] font-bold text-[var(--ink)]">
-            Statistik Dzikir &amp; Doa
-          </h2>
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
-              <p className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                Total Pribadi
-              </p>
-              <p className="text-[20px] font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
-                {tasbih.lifetimeTotal.toLocaleString('id-ID')}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
-              <p className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                Dzikir Kustom
-              </p>
-              <p className="text-[20px] font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
-                {customDzikirCount}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
-              <p className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                Total Jamaah
-              </p>
-              <p className="text-[20px] font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
-                {globalStats.totalDzikir > 0
-                  ? globalStats.totalDzikir.toLocaleString('id-ID')
-                  : '—'}
-              </p>
-            </div>
-          </div>
-          {globalStats.totalUsers > 0 && (
-            <p className="text-[11.5px] text-[var(--ink-muted)] tabular-nums">
-              {globalStats.totalUsers.toLocaleString('id-ID')} pengguna terdaftar dalam jaringan sinkronisasi.
-            </p>
-          )}
         </section>
 
         {/* Memorial Dedication Card */}

@@ -1012,6 +1012,43 @@ async function startServer() {
     res.status(404).json({ ok: false, error: 'NOT_FOUND' });
   });
 
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    const seo = getAppConfig().seo;
+    const base = (seo.canonicalUrl || `${req.protocol}://${req.get('host') || 'localhost'}`).replace(/\/+$/, '');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${base}/sitemap.xml\n`);
+  });
+
+  app.get('/sitemap.xml', (req: Request, res: Response) => {
+    const seo = getAppConfig().seo;
+    const base = (seo.canonicalUrl || `${req.protocol}://${req.get('host') || 'localhost'}`).replace(/\/+$/, '');
+    const escapedBase = escapeHtmlAttr(`${base}/`);
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+        `  <url>\n` +
+        `    <loc>${escapedBase}</loc>\n` +
+        `    <changefreq>daily</changefreq>\n` +
+        `    <priority>1.0</priority>\n` +
+        `  </url>\n` +
+        `</urlset>\n`
+    );
+  });
+
+  app.get('/ads.txt', (_req: Request, res: Response) => {
+    const seo = getAppConfig().seo;
+    const lines = ['# Lentera Ayat ads.txt'];
+    if (seo.adsenseEnabled && ADSENSE_ID_RE.test(seo.adsenseClientId)) {
+      const pubId = seo.adsenseClientId.replace(/^ca-/i, '');
+      lines.push(`google.com, ${pubId}, DIRECT, f08c47fec0942fa0`);
+    } else {
+      lines.push('# Google AdSense belum diaktifkan di Admin Panel.');
+    }
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(`${lines.join('\n')}\n`);
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const vite = await createViteServer({

@@ -41,7 +41,7 @@ import type {
   MenuBadge,
   TabId,
 } from '../types';
-import { fetchWithTimeout } from '../utils/helpers';
+import { fetchWithTimeout, getTodayDateKey } from '../utils/helpers';
 import { BrandLogo } from './BrandLogo';
 
 interface PrayerTimings {
@@ -96,6 +96,7 @@ interface DashboardHomeViewProps {
   onOpenComingSoon: (title: string) => void;
   onOpenAccount: () => void;
   onOpenLogin: () => void;
+  onResumeLastRead?: (surahNo: number, ayatNo: number) => void;
 }
 
 export function DashboardHomeView({
@@ -103,6 +104,7 @@ export function DashboardHomeView({
   onChangeCity,
   cloudAuth,
   isAdmin = false,
+  lastRead,
   khatam,
   announcement,
   menuOrder,
@@ -114,6 +116,7 @@ export function DashboardHomeView({
   onOpenComingSoon,
   onOpenAccount,
   onOpenLogin,
+  onResumeLastRead,
 }: DashboardHomeViewProps) {
   const [calendarMode, setCalendarMode] = useState<'hijri' | 'masehi'>('hijri');
   const [methodId, setMethodId] = useState<number>(20);
@@ -622,6 +625,74 @@ export function DashboardHomeView({
             </div>
           </div>
         </section>
+
+        {/* Prominent Lanjut Baca Terakhir Card */}
+        {(() => {
+          const todayCount =
+            khatam.todayDate === getTodayDateKey()
+              ? khatam.todayCount
+              : 0;
+          const target = Math.max(1, khatam.dailyTarget || 20);
+          const pct = Math.min(100, Math.round((todayCount / target) * 100));
+          const resumeAction = () => {
+            if (lastRead && onResumeLastRead) {
+              onResumeLastRead(lastRead.surahNo, lastRead.ayatNo);
+            } else {
+              onSelectTab('quran');
+            }
+          };
+          return (
+            <section className="glass-panel rounded-[24px] p-4 sm:p-5 border border-amber-300/25 bg-gradient-to-r from-emerald-950/60 via-teal-950/45 to-emerald-950/60 [html.theme-sepia_&]:from-[#f4e8d1] [html.theme-sepia_&]:to-[#efe1c6] [html.theme-sepia_&]:border-[#b4782838]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-300/25 to-amber-500/15 border border-amber-300/35 text-amber-300 [html.theme-sepia_&]:text-amber-800 flex items-center justify-center shrink-0">
+                    <BookOpen className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-amber-300 [html.theme-sepia_&]:text-amber-800">
+                      {lastRead ? 'Lanjut Baca Terakhir' : 'Mulai Membaca Al-Qur\'an'}
+                    </div>
+                    <div className="text-base sm:text-lg font-extrabold text-[var(--ink)] truncate mt-0.5">
+                      {lastRead
+                        ? `QS. ${lastRead.surahName} · Ayat ${lastRead.ayatNo}`
+                        : 'Buka Mushaf Digital & Tajwid'}
+                    </div>
+                    <div className="flex items-center gap-2.5 mt-1.5">
+                      <div className="w-28 sm:w-36 h-1.5 rounded-full bg-white/10 [html.theme-sepia_&]:bg-[#e3d2b4] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-teal-400 to-amber-300 transition-all duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums">
+                        {todayCount}/{target} ayat hari ini
+                        {khatam.streak > 0 ? ` · ${khatam.streak} hari streak` : ''}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('statistik')}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-white/5 hover:bg-white/10 [html.theme-sepia_&]:bg-white/60 px-3 py-2 text-xs font-bold text-[var(--ink)] cursor-pointer transition"
+                  >
+                    Statistik
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resumeAction}
+                    className="btn-gold-neu inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer"
+                  >
+                    {lastRead ? 'Lanjutkan Baca' : 'Buka Mushaf'}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </section>
+          );
+        })()}
 
         {/* Menu Ibadah & Belajar (Glass Neu Grid + Search) */}
         <section className="glass-panel rounded-[26px] p-5 sm:p-6">

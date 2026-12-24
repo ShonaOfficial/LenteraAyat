@@ -16,6 +16,7 @@ export type TabId =
   | 'jenazah'
   | 'kisah_nabi'
   | 'kisah_sahabat'
+  | 'statistik'
   | 'settings'
   | 'admin';
 

@@ -7,20 +7,24 @@ import { HadithQuizView } from './components/HadithQuizView';
 import { IqraView } from './components/IqraView';
 import { JadwalView } from './components/JadwalView';
 import { BookmarksModal } from './components/modals/BookmarksModal';
+import { IOSInstallModal } from './components/modals/IOSInstallModal';
 import { LoginModal } from './components/modals/LoginModal';
 import { SearchModal } from './components/modals/SearchModal';
 import { SurahModal } from './components/modals/SurahModal';
 import { TafsirModal } from './components/modals/TafsirModal';
 import { MushafView } from './components/MushafView';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { QiblaView } from './components/QiblaView';
 import { QuranQuizView } from './components/QuranQuizView';
 import { RuqyahView } from './components/RuqyahView';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { SplashCover } from './components/SplashCover';
+import { StatistikView } from './components/StatistikView';
 import { StoriesView } from './components/StoriesView';
 import { SupportModal, type InfoModalMode } from './components/SupportModal';
 import { TasbihView } from './components/TasbihView';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   AL_FATIHAH_FALLBACK,
   DEFAULT_MENU_BADGES,
@@ -142,7 +146,7 @@ export default function App() {
       return 'jakarta';
     }
   });
-  const installPromptRef = useRef<{ prompt: () => Promise<void> } | null>(null);
+  const pwaInstall = usePWAInstall();
 
   // Preferences
   const [prefs, setPrefs] = useState<UserPrefs>(() => ({
@@ -353,15 +357,6 @@ export default function App() {
       // Ignore storage failure
     }
   }, [selectedCityId]);
-
-  useEffect(() => {
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      installPromptRef.current = e as unknown as { prompt: () => Promise<void> };
-    };
-    window.addEventListener('beforeinstallprompt', onBeforeInstall);
-    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
-  }, []);
 
   // Fetch chapter recitation audio & word-level timestamps
   const fetchChapterAudio = useCallback(async (surahNo: number, qariId: string) => {
@@ -1345,17 +1340,13 @@ export default function App() {
   );
 
   const handleInstallApp = useCallback(async () => {
-    if (installPromptRef.current) {
-      try {
-        await installPromptRef.current.prompt();
-        installPromptRef.current = null;
-        return;
-      } catch {
-        // Fallback to tip below
-      }
+    const outcome = await pwaInstall.triggerInstall();
+    if (outcome === 'accepted') {
+      showToast('LenteraAyat berhasil dipasang di perangkat Anda');
+    } else if (outcome === 'manual') {
+      showToast('Buka menu browser lalu pilih "Tambahkan ke layar utama"');
     }
-    showToast('Buka menu browser lalu pilih "Tambahkan ke layar utama"');
-  }, [showToast]);
+  }, [pwaInstall, showToast]);
 
   const handleOpenComingSoon = useCallback((title: string) => {
     setInfoModal({ open: true, mode: 'coming_soon', comingSoonTitle: title });
@@ -1433,7 +1424,7 @@ export default function App() {
 
   useEffect(() => {
     if (isAdmin) return;
-    if (activeTab === 'home' || activeTab === 'admin' || activeTab === 'settings') return;
+    if (activeTab === 'home' || activeTab === 'statistik' || activeTab === 'admin' || activeTab === 'settings') return;
     const tabToMenuId: Partial<Record<TabId, string>> = {
       quran: 'quran',
       iqra: 'iqra',
@@ -1543,6 +1534,7 @@ export default function App() {
           onOpenSupport={handleOpenSupport}
           onOpenChangelog={handleOpenChangelog}
           onInstallApp={handleInstallApp}
+          isInstalled={pwaInstall.isStandalone}
           cloudAuth={cloudAuth}
           isAdmin={isAdmin}
           appVersion={appConfig.changelog.version}
@@ -1573,6 +1565,12 @@ export default function App() {
             onOpenComingSoon={handleOpenComingSoon}
             onOpenAccount={() => setActiveTab('settings')}
             onOpenLogin={() => setLoginModalOpen(true)}
+            onResumeLastRead={(surahNo, ayatNo) =>
+              guardMenuAccess('quran', () => {
+                setActiveTab('quran');
+                loadSurah(surahNo, ayatNo, false);
+              })
+            }
           />
         )}
 
@@ -1799,6 +1797,28 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'statistik' && (
+          <StatistikView
+            themeMode={prefs.themeMode}
+            murottalStats={murottalStats}
+            tasbih={tasbih}
+            khatam={khatam}
+            customDzikirCount={customDzikir.length}
+            globalStats={globalStats}
+            onRefreshGlobalStats={handleRefreshGlobalStats}
+            onUpdateDailyTarget={(dailyTarget) =>
+              setKhatam((p) => ({ ...p, dailyTarget }))
+            }
+            onToggleJuzComplete={(juz) =>
+              setKhatam((p) => ({
+                ...p,
+                completedJuz: { ...p.completedJuz, [juz]: !p.completedJuz[juz] },
+              }))
+            }
+            onOpenQuran={() => handleSelectTab('quran')}
+          />
+        )}
+
         {activeTab === 'settings' && (
           <SettingsView
             themeMode={prefs.themeMode}
@@ -1819,6 +1839,7 @@ export default function App() {
             globalStats={globalStats}
             isAdmin={isAdmin}
             onOpenAdmin={() => setActiveTab('admin')}
+            onOpenStats={() => setActiveTab('statistik')}
             memorialConfig={appConfig.memorial}
             onRefreshGlobalStats={handleRefreshGlobalStats}
             onReopenCover={() => {
@@ -1901,6 +1922,13 @@ export default function App() {
         onGoogleCredential={handleGoogleCredential}
         onClose={() => setLoginModalOpen(false)}
       />
+
+      <IOSInstallModal
+        open={pwaInstall.showIOSGuide}
+        onClose={() => pwaInstall.setShowIOSGuide(false)}
+      />
+
+      <OfflineIndicator />
 
       {/* Toast Notification */}
       {toastMsg && (

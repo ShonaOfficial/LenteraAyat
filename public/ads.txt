@@ -1,0 +1,2 @@
+# Lentera Ayat ads.txt
+# Konfigurasi Google AdSense dikelola melalui Admin Panel -> SEO & AdSense.

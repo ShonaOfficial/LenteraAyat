@@ -964,6 +964,90 @@ async function handleApi(request, env, path) {
   return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
 }
 
+function escapeHtmlAttr(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function injectSeoIntoHtml(html, seo) {
+  const tags = [];
+  const addMeta = (attr, key, value) => {
+    const v = String(value || '').trim();
+    if (v) tags.push(`<meta ${attr}="${key}" content="${escapeHtmlAttr(v)}" />`);
+  };
+  const ogTitle = seo.ogTitle || seo.siteTitle;
+  const ogDesc = seo.ogDescription || seo.metaDescription;
+  const twTitle = seo.twitterTitle || ogTitle;
+  const twDesc = seo.twitterDescription || ogDesc;
+  const twImg = seo.twitterImageUrl || seo.ogImageUrl;
+
+  addMeta('name', 'description', seo.metaDescription);
+  addMeta('name', 'keywords', seo.metaKeywords);
+  addMeta('name', 'author', seo.author);
+  addMeta('name', 'robots', seo.robots);
+  addMeta('name', 'theme-color', seo.themeColor);
+  if (seo.canonicalUrl) tags.push(`<link rel="canonical" href="${escapeHtmlAttr(seo.canonicalUrl)}" />`);
+  addMeta('property', 'og:type', seo.ogType);
+  addMeta('property', 'og:site_name', seo.ogSiteName);
+  addMeta('property', 'og:locale', seo.ogLocale);
+  if (seo.canonicalUrl) addMeta('property', 'og:url', seo.canonicalUrl);
+  addMeta('property', 'og:title', ogTitle);
+  addMeta('property', 'og:description', ogDesc);
+  addMeta('property', 'og:image', seo.ogImageUrl);
+  addMeta('name', 'twitter:card', seo.twitterCard);
+  addMeta('name', 'twitter:site', seo.twitterSite);
+  addMeta('name', 'twitter:title', twTitle);
+  addMeta('name', 'twitter:description', twDesc);
+  addMeta('name', 'twitter:image', twImg);
+  addMeta('name', 'google-site-verification', seo.googleSiteVerification);
+  addMeta('name', 'msvalidate.01', seo.bingSiteVerification);
+  addMeta('name', 'yandex-verification', seo.yandexVerification);
+  if (seo.adsenseEnabled && ADSENSE_ID_RE.test(seo.adsenseClientId)) {
+    addMeta('name', 'google-adsense-account', seo.adsenseClientId);
+    tags.push(
+      `<script id="la-adsense-script" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(seo.adsenseClientId)}" crossorigin="anonymous"></script>`
+    );
+  }
+  if (seo.enableJsonLd) {
+    const schema = {
+      '@context': 'https://schema.org',
+      '@type': 'WebApplication',
+      name: seo.ogSiteName || seo.siteTitle,
+      applicationCategory: 'LifestyleApplication',
+      operatingSystem: 'All',
+      inLanguage: seo.language || 'id',
+      ...(seo.canonicalUrl ? { url: seo.canonicalUrl } : {}),
+      description: seo.metaDescription,
+      ...(seo.ogImageUrl ? { image: seo.ogImageUrl } : {}),
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'IDR' },
+    };
+    const safeJson = JSON.stringify(schema).replace(/</g, '\\u003c');
+    tags.push(`<script id="la-jsonld" type="application/ld+json">${safeJson}</script>`);
+  }
+
+  const out = html
+    .replace(/<html lang="[^"]*">/i, `<html lang="${escapeHtmlAttr(seo.language || 'id')}">`)
+    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(seo.siteTitle)}</title>`)
+    .replace(/<meta\s+(?:name|property)="(?:description|keywords|author|robots|theme-color|og:[^"]+|twitter:[^"]+|google-site-verification|msvalidate\.01|yandex-verification|google-adsense-account)"[^>]*>\s*/gi, '')
+    .replace(/<link\s+rel="canonical"[^>]*>\s*/gi, '')
+    .replace(/<script\s+id="la-jsonld"[^>]*>[\s\S]*?<\/script>\s*/gi, '')
+    .replace(/<script\s+id="la-adsense-script"[^>]*><\/script>\s*/gi, '');
+  return out.replace('</head>', `    ${tags.join('\n    ')}\n  </head>`);
+}
+
+async function readSeoSafe(db) {
+  try {
+    const config = await readAppConfig(db);
+    return config.seo || sanitizeSeoConfig(null);
+  } catch {
+    return sanitizeSeoConfig(null);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -986,8 +1070,81 @@ export default {
       }
     }
 
+    if (url.pathname === '/robots.txt' && request.method === 'GET') {
+      const seo = await readSeoSafe(env.DB);
+      const base = (seo.canonicalUrl || url.origin).replace(/\/+$/, '');
+      return new Response(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${base}/sitemap.xml\n`, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=300',
+        },
+      });
+    }
+
+    if (url.pathname === '/sitemap.xml' && request.method === 'GET') {
+      const seo = await readSeoSafe(env.DB);
+      const base = (seo.canonicalUrl || url.origin).replace(/\/+$/, '');
+      const xml =
+        `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+        `  <url>\n` +
+        `    <loc>${escapeHtmlAttr(`${base}/`)}</loc>\n` +
+        `    <changefreq>daily</changefreq>\n` +
+        `    <priority>1.0</priority>\n` +
+        `  </url>\n` +
+        `</urlset>\n`;
+      return new Response(xml, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=300',
+        },
+      });
+    }
+
+    if (url.pathname === '/ads.txt' && request.method === 'GET') {
+      const seo = await readSeoSafe(env.DB);
+      const lines = ['# Lentera Ayat ads.txt'];
+      if (seo.adsenseEnabled && ADSENSE_ID_RE.test(seo.adsenseClientId)) {
+        const pubId = seo.adsenseClientId.replace(/^ca-/i, '');
+        lines.push(`google.com, ${pubId}, DIRECT, f08c47fec0942fa0`);
+      } else {
+        lines.push('# Google AdSense belum diaktifkan di Admin Panel.');
+      }
+      return new Response(`${lines.join('\n')}\n`, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=300',
+        },
+      });
+    }
+
     if (env?.ASSETS) {
-      return env.ASSETS.fetch(request);
+      const assetRes = await env.ASSETS.fetch(request);
+      const contentType = assetRes.headers.get('content-type') || '';
+      if (
+        request.method === 'GET' &&
+        assetRes.status === 200 &&
+        contentType.includes('text/html')
+      ) {
+        try {
+          const rawHtml = await assetRes.text();
+          const seo = await readSeoSafe(env.DB);
+          const injected = injectSeoIntoHtml(rawHtml, seo);
+          const headers = new Headers(assetRes.headers);
+          headers.set('Content-Type', 'text/html; charset=utf-8');
+          headers.set('Cache-Control', 'no-cache');
+          return new Response(injected, {
+            status: assetRes.status,
+            headers,
+          });
+        } catch {
+          return assetRes;
+        }
+      }
+      return assetRes;
     }
     return new Response('Assets binding not configured', { status: 500 });
   },

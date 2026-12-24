@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   BookOpen,
   BookText,
   ChevronRight,
@@ -38,6 +39,7 @@ interface SidebarProps {
   onOpenSupport: () => void;
   onOpenChangelog: () => void;
   onInstallApp: () => void;
+  isInstalled?: boolean;
   cloudAuth: CloudAuth;
   isAdmin?: boolean;
   appVersion?: string;
@@ -143,6 +145,7 @@ export function Sidebar({
   onOpenSupport,
   onOpenChangelog,
   onInstallApp,
+  isInstalled,
   cloudAuth,
   isAdmin,
   appVersion = '1.0.0',
@@ -261,6 +264,13 @@ export function Sidebar({
                 subtitle="Jadwal sholat & menu"
                 icon={<Home className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('home'))}
+              />
+              <NavRow
+                active={activeTab === 'statistik'}
+                title="Statistik"
+                subtitle="Grafik & progres khatam"
+                icon={<BarChart3 className="w-4 h-4" />}
+                onClick={() => handlePick(() => onSelectTab('statistik'))}
               />
               {isAdmin && (
                 <NavRow
@@ -441,20 +451,22 @@ export function Sidebar({
             </button>
           </div>
 
-          {/* Install App Promo Card */}
-          <div className="rounded-2xl p-3 bg-gradient-to-br from-emerald-950/70 to-teal-950/60 border border-amber-300/20 text-center [html.theme-sepia_&]:from-[#efe5d2] [html.theme-sepia_&]:to-[#fcf7ec] [html.theme-sepia_&]:border-[#b4782833]">
-            <p className="text-[10.5px] text-[var(--ink-muted)] leading-snug mb-2">
-              Pasang ke layar utama HP, langsung pakai tanpa Play Store.
-            </p>
-            <button
-              type="button"
-              onClick={() => handlePick(onInstallApp)}
-              className="btn-gold-neu w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Install Aplikasi
-            </button>
-          </div>
+          {/* Install App Promo Card — hidden when running in standalone PWA mode */}
+          {!isInstalled && (
+            <div className="rounded-2xl p-3 bg-gradient-to-br from-emerald-950/70 to-teal-950/60 border border-amber-300/20 text-center [html.theme-sepia_&]:from-[#efe5d2] [html.theme-sepia_&]:to-[#fcf7ec] [html.theme-sepia_&]:border-[#b4782833]">
+              <p className="text-[10.5px] text-[var(--ink-muted)] leading-snug mb-2">
+                Pasang ke layar utama HP, langsung pakai tanpa Play Store.
+              </p>
+              <button
+                type="button"
+                onClick={() => handlePick(onInstallApp)}
+                className="btn-gold-neu w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Install Aplikasi
+              </button>
+            </div>
+          )}
 
           {/* Apa yang Baru */}
           <button

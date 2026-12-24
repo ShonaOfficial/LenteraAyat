@@ -16,6 +16,7 @@ import {
   Play,
   Repeat,
   Search,
+  Share2,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
@@ -27,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { VolumeControl } from './VolumeControl';
+import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
 import {
   QARI_OPTIONS,
   SPEED_RATES,
@@ -51,7 +53,6 @@ import {
   highlightQueryParts,
   parseTajwidSegments,
   resolveJuzBySurahAyat,
-  splitArabicClusters,
   toArabicDigits,
 } from '../utils/helpers';
 
@@ -177,6 +178,7 @@ export function MushafView({
     ayatNo: number;
     word: WordData;
   } | null>(null);
+  const [quoteTarget, setQuoteTarget] = useState<QuoteCardData | null>(null);
 
   // Audio state
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -822,32 +824,28 @@ export function MushafView({
 
   // Render an ayat's Arabic text cleanly with React nodes (no dangerouslySetInnerHTML)
   const renderArabicText = (ayat: Ayat) => {
+    // Run Tajwid matching across the intact word so multi-letter rules
+    // (Ikhfa, Idgham, Iqlab, etc.) match accurately and Arabic cursive ligatures never break.
     const renderClusters = (text: string) => {
-      const clusters = splitArabicClusters(text);
-      return clusters.map((cl, ci) => {
-        const segs = tajwidOn ? parseTajwidSegments(cl) : [{ text: cl, rule: null }];
-        return (
-          <span key={ci} className="q-char">
-            {segs.map((seg, si) =>
-              seg.rule ? (
-                <span
-                  key={si}
-                  className={seg.rule}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setActiveTajwidRule(seg.rule);
-                  }}
-                  title={TAJWID_RULES_DB[seg.rule]?.name || seg.rule}
-                >
-                  {seg.text}
-                </span>
-              ) : (
-                <span key={si}>{seg.text}</span>
-              )
-            )}
+      if (!tajwidOn) return text;
+      const segs = parseTajwidSegments(text);
+      return segs.map((seg, si) =>
+        seg.rule ? (
+          <span
+            key={si}
+            className={seg.rule}
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveTajwidRule(seg.rule);
+            }}
+            title={TAJWID_RULES_DB[seg.rule]?.name || seg.rule}
+          >
+            {seg.text}
           </span>
-        );
-      });
+        ) : (
+          <span key={si}>{seg.text}</span>
+        )
+      );
     };
 
     if (ayat.words && ayat.words.length > 0) {
@@ -1156,6 +1154,25 @@ export function MushafView({
                   >
                     <Copy className="w-3 h-3" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQuoteTarget({
+                        source: surah
+                          ? `QS. ${surah.namaLatin} : ${ayat.nomorAyat}`
+                          : `Ayat ${ayat.nomorAyat}`,
+                        arabic: ayat.teksArab,
+                        latin: ayat.teksLatin,
+                        translation: ayat.teksIndonesia,
+                        kind: 'ayat',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--gold)] hover:bg-[var(--gold-soft)] cursor-pointer transition-colors"
+                    title="Bagikan gambar kutipan ayat"
+                    aria-label={`Bagikan gambar ayat ${ayat.nomorAyat}`}
+                  >
+                    <Share2 className="w-3 h-3" />
+                  </button>
                 </div>
               </article>
             );
@@ -1238,16 +1255,40 @@ export function MushafView({
         }}
       />
 
-      {/* Fullscreen Exit Button */}
+      {/* Slim Distraction-Free Fullscreen Toolbar */}
       {isFullscreen && (
-        <button
-          type="button"
-          onClick={onToggleFullscreen}
-          className="fixed top-3 right-3 z-50 inline-flex items-center gap-1.5 rounded-full bg-emeraldDeep text-goldLight border border-goldAccent/50 px-3.5 py-2 text-xs font-bold shadow-lg cursor-pointer backdrop-blur-md"
+        <div
+          className="fixed top-2.5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-1.5 rounded-full bg-[#06211f]/90 border border-goldAccent/40 px-2.5 py-1.5 text-white shadow-2xl backdrop-blur-md max-w-[95vw]"
         >
-          <Minimize2 className="w-3.5 h-3.5" />
-          Keluar Fullscreen
-        </button>
+          <span className="text-[11px] font-bold text-goldLight truncate max-w-[120px] sm:max-w-[180px] pl-1">
+            {surah ? `${surah.nomor}. ${surah.namaLatin}` : 'Al-Qur\'an'}
+          </span>
+          <span className="w-px h-4 bg-white/15 shrink-0" />
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={isPlaying ? 'Jeda murottal' : 'Putar murottal'}
+            className="w-7 h-7 rounded-full bg-teal-500/25 hover:bg-teal-500/40 text-teal-200 flex items-center justify-center cursor-pointer shrink-0 transition"
+          >
+            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={onCycleFont}
+            title="Ubah ukuran font Arab"
+            className="px-2 h-7 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white cursor-pointer shrink-0 transition"
+          >
+            {FONT_LABELS[fontLevel]}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleFullscreen}
+            className="inline-flex items-center gap-1 rounded-full bg-goldAccent/25 hover:bg-goldAccent/40 border border-goldAccent/45 px-2.5 h-7 text-[11px] font-bold text-goldLight cursor-pointer shrink-0 transition"
+          >
+            <Minimize2 className="w-3 h-3" />
+            <span className="hidden sm:inline">Keluar</span>
+          </button>
+        </div>
       )}
 
       {/* Compact Single Top Header Bar */}
@@ -1664,10 +1705,39 @@ export function MushafView({
         </header>
       )}
 
+      {/* Lanjut Baca Terakhir Resume Banner */}
+      {!isFullscreen && lastRead && surah && lastRead.surahNo !== surah.nomor && (
+        <div className="shrink-0 px-3 sm:px-4 pt-2 z-20">
+          <div className="max-w-[1280px] mx-auto rounded-2xl border border-amber-300/30 bg-gradient-to-r from-emerald-950/75 via-teal-950/70 to-emerald-950/75 [html.theme-sepia_&]:from-[#f4e8d1] [html.theme-sepia_&]:to-[#efe1c6] [html.theme-sepia_&]:border-[#b4782840] px-3.5 py-2 flex items-center justify-between gap-2.5 shadow-sm">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-7 h-7 rounded-lg bg-amber-400/20 text-amber-300 [html.theme-sepia_&]:text-amber-700 flex items-center justify-center shrink-0">
+                <BookOpen className="w-3.5 h-3.5" />
+              </span>
+              <p className="text-[11.5px] sm:text-xs font-semibold text-[var(--ink)] truncate">
+                Terakhir dibaca:{' '}
+                <strong className="text-amber-300 [html.theme-sepia_&]:text-amber-800">
+                  {lastRead.surahName} : Ayat {lastRead.ayatNo}
+                </strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onLoadSurah(lastRead.surahNo, lastRead.ayatNo, false)}
+              className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-amber-400/90 hover:bg-amber-300 text-amber-950 px-3 py-1 text-[11px] font-extrabold cursor-pointer transition"
+            >
+              Lanjutkan
+              <ChevronRight className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Open Mushaf Stage */}
       <div
         ref={spreadContainerRef}
         className={`flex-1 min-h-0 flex items-center justify-center p-2 sm:p-3 overflow-hidden relative ${
+          isFullscreen ? 'pt-14 pb-3 px-2 sm:px-6' : ''
+        } ${
           tajwidOn ? 'tajwid-on' : ''
         } ${tartilSyncMode ? 'tartil-sync-on' : ''}`}
       >
@@ -1952,6 +2022,13 @@ export function MushafView({
           </div>
         </div>
       </div>
+
+      <QuoteShareModal
+        open={Boolean(quoteTarget)}
+        quote={quoteTarget}
+        onClose={() => setQuoteTarget(null)}
+        onToast={onToast}
+      />
     </div>
   );
 }

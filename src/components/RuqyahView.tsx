@@ -29,7 +29,6 @@ import {
   fmtTime,
   parseTajwidSegments,
   resolveJuzBySurahAyat,
-  splitArabicClusters,
   toArabicDigits,
 } from '../utils/helpers';
 import { VolumeControl } from './VolumeControl';
@@ -1716,31 +1715,25 @@ export function RuqyahView({
   const renderArabicText = () => {
     if (!activeAyat) return null;
     const renderClusters = (text: string) => {
-      const clusters = splitArabicClusters(text);
-      return clusters.map((cl, ci) => {
-        const segs = tajwidOn ? parseTajwidSegments(cl) : [{ text: cl, rule: null }];
-        return (
-          <span key={ci} className="q-char">
-            {segs.map((seg, si) =>
-              seg.rule ? (
-                <span
-                  key={si}
-                  className={seg.rule}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setActiveTajwidRule(seg.rule);
-                  }}
-                  title={TAJWID_RULES_DB[seg.rule]?.name || seg.rule}
-                >
-                  {seg.text}
-                </span>
-              ) : (
-                <span key={si}>{seg.text}</span>
-              )
-            )}
+      if (!tajwidOn) return text;
+      const segs = parseTajwidSegments(text);
+      return segs.map((seg, si) =>
+        seg.rule ? (
+          <span
+            key={si}
+            className={seg.rule}
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveTajwidRule(seg.rule);
+            }}
+            title={TAJWID_RULES_DB[seg.rule]?.name || seg.rule}
+          >
+            {seg.text}
           </span>
-        );
-      });
+        ) : (
+          <span key={si}>{seg.text}</span>
+        )
+      );
     };
 
     if (activeWords.length > 0) {
