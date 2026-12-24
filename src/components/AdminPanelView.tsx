@@ -650,7 +650,7 @@ export function AdminPanelView({
               </div>
             </div>
 
-            <ul className="space-y-2">
+            <ul className="space-y-2.5">
               {menuOrder.map((entry, idx) => {
                 const meta = MENU_LABEL_MAP.get(entry.id);
                 if (!meta) return null;
@@ -667,7 +667,7 @@ export function AdminPanelView({
                       setDragMenuIdx(null);
                     }}
                     onDragEnd={() => setDragMenuIdx(null)}
-                    className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 transition select-none ${
+                    className={`rounded-2xl border p-3 sm:px-3.5 sm:py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 transition select-none ${
                       dragMenuIdx === idx
                         ? 'border-teal-300/70 bg-teal-400/15 scale-[1.01]'
                         : entry.enabled
@@ -675,7 +675,7 @@ export function AdminPanelView({
                           : 'border-[var(--border-subtle)] bg-[var(--surface)]/45 opacity-60'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <span
                         className="text-[var(--ink-muted)] cursor-grab active:cursor-grabbing shrink-0"
                         title="Seret untuk mengurutkan"
@@ -685,29 +685,29 @@ export function AdminPanelView({
                       <span className="w-6 h-6 rounded-lg neu-inset text-[11px] font-extrabold text-[var(--primary-ink)] flex items-center justify-center tabular-nums shrink-0">
                         {idx + 1}
                       </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center flex-wrap gap-1.5">
-                          <p className="text-xs sm:text-sm font-bold text-[var(--ink)] truncate">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <p className="text-[13px] sm:text-sm font-bold text-[var(--ink)] truncate">
                             {meta.label}
                           </p>
                           {(entry.badge || 'none') === 'new' && (
-                            <span className="text-[9px] font-extrabold tracking-wider uppercase px-1.5 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shrink-0">
+                            <span className="text-[9px] font-extrabold tracking-wider uppercase px-1.5 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shrink-0 whitespace-nowrap">
                               Baru
                             </span>
                           )}
                           {(entry.badge || 'none') === 'coming_soon' && (
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-200/90 text-amber-950 shrink-0">
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-200/90 text-amber-950 shrink-0 whitespace-nowrap">
                               Coming Soon
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-[var(--ink-muted)] truncate">
+                        <p className="text-[11px] text-[var(--ink-muted)] truncate mt-0.5">
                           {meta.subtitle}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center flex-wrap justify-end gap-1.5 shrink-0">
+                    <div className="flex items-center justify-between sm:justify-end gap-2 pt-2 border-t border-[var(--border-subtle)] sm:pt-0 sm:border-t-0 shrink-0">
                       <select
                         aria-label={`Label untuk ${meta.label}`}
                         value={entry.badge || 'none'}
@@ -719,49 +719,52 @@ export function AdminPanelView({
                             )
                           );
                         }}
-                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--ink)] outline-none focus:border-teal-300/60 cursor-pointer"
+                        className="flex-1 sm:flex-none sm:w-[136px] min-w-0 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 text-[11.5px] font-semibold text-[var(--ink)] outline-none focus:border-teal-300/60 cursor-pointer"
                       >
                         <option value="none">Tanpa Label</option>
                         <option value="new">Baru</option>
                         <option value="coming_soon">Coming Soon</option>
                       </select>
-                      <button
-                        type="button"
-                        onClick={() => handleMoveMenuItem(idx, idx - 1)}
-                        disabled={idx === 0}
-                        aria-label={`Geser ${meta.label} ke atas`}
-                        className="w-8 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink)] hover:border-teal-300/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer transition"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleMoveMenuItem(idx, idx + 1)}
-                        disabled={idx === menuOrder.length - 1}
-                        aria-label={`Geser ${meta.label} ke bawah`}
-                        className="w-8 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink)] hover:border-teal-300/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer transition"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMenuOrder((prev) =>
-                            prev.map((m) =>
-                              m.id === entry.id ? { ...m, enabled: !m.enabled } : m
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleMoveMenuItem(idx, idx - 1)}
+                          disabled={idx === 0}
+                          aria-label={`Geser ${meta.label} ke atas`}
+                          className="w-8 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink)] hover:border-teal-300/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer transition"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMoveMenuItem(idx, idx + 1)}
+                          disabled={idx === menuOrder.length - 1}
+                          aria-label={`Geser ${meta.label} ke bawah`}
+                          className="w-8 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink)] hover:border-teal-300/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer transition"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMenuOrder((prev) =>
+                              prev.map((m) =>
+                                m.id === entry.id ? { ...m, enabled: !m.enabled } : m
+                              )
                             )
-                          )
-                        }
-                        aria-label={entry.enabled ? `Sembunyikan ${meta.label}` : `Tampilkan ${meta.label}`}
-                        title={entry.enabled ? 'Tampil di Beranda' : 'Disembunyikan'}
-                        className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition ${
-                          entry.enabled
-                            ? 'border-teal-400/40 bg-teal-400/15 text-[var(--primary-ink)]'
-                            : 'border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink-muted)]'
-                        }`}
-                      >
-                        {entry.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                      </button>
+                          }
+                          aria-label={entry.enabled ? `Sembunyikan ${meta.label}` : `Tampilkan ${meta.label}`}
+                          title={entry.enabled ? 'Tampil di Beranda' : 'Disembunyikan'}
+                          className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition ${
+                            entry.enabled
+                              ? 'border-teal-400/40 bg-teal-400/15 text-[var(--primary-ink)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          {entry.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
                     </div>
                   </li>
                 );
@@ -772,7 +775,7 @@ export function AdminPanelView({
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
               >
                 <Save className="w-3.5 h-3.5" />
                 {saving ? 'Menyimpan...' : 'Simpan Menu & Label'}

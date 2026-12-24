@@ -28,7 +28,6 @@ import {
   fmtTime,
   parseTajwidSegments,
   readJsonStorage,
-  splitArabicClusters,
   toArabicDigits,
   writeJsonStorage,
 } from '../utils/helpers';
@@ -602,31 +601,27 @@ export function StoriesView({
   };
 
   const renderTajwidArabic = (text: string) => {
-    if (!tajwidOn) return text;
-    return splitArabicClusters(text).map((cl, ci) => {
-      const segs = parseTajwidSegments(cl);
-      return (
-        <span key={ci}>
-          {segs.map((seg, si) =>
-            seg.rule ? (
-              <span
-                key={si}
-                className={seg.rule}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setActiveTajwidRule(seg.rule);
-                }}
-                title={TAJWID_RULES_DB[seg.rule]?.name || seg.rule}
-              >
-                {seg.text}
-              </span>
-            ) : (
-              <span key={si}>{seg.text}</span>
-            )
-          )}
+    const cleanText = text || '';
+    if (!tajwidOn) return cleanText;
+    // Run tajwid segmentation on the intact verse text so spaces, waqaf marks,
+    // and Arabic cursive connections are never dropped or broken across lines.
+    return parseTajwidSegments(cleanText).map((seg, si) =>
+      seg.rule ? (
+        <span
+          key={si}
+          className={seg.rule}
+          onClick={(e) => {
+            e.stopPropagation();
+            setActiveTajwidRule(seg.rule);
+          }}
+          title={TAJWID_RULES_DB[seg.rule]?.name || seg.rule}
+        >
+          {seg.text}
         </span>
-      );
-    });
+      ) : (
+        <span key={si}>{seg.text}</span>
+      )
+    );
   };
 
   const activeVerseItem =
@@ -1000,7 +995,7 @@ export function StoriesView({
                     return (
                       <article
                         key={`${item.ref.surah}:${item.ref.ayat}`}
-                        className={`rounded-3xl border p-5 space-y-3.5 transition ${
+                        className={`rounded-3xl border p-4 sm:p-5 space-y-3.5 transition ${
                           isThisActive
                             ? 'bg-emerald-950/35 border-teal-300/60 [html.theme-sepia_&]:bg-[#f7ebd4] [html.theme-sepia_&]:border-[#92400e]'
                             : 'bg-[var(--surface-strong)] border-[var(--border-subtle)]'
@@ -1050,12 +1045,15 @@ export function StoriesView({
                         </div>
 
                         {/* Arabic verse text + circular ayat badge */}
-                        <div className="ayat-arab text-right">
+                        <div dir="rtl" lang="ar" className="ayat-arab text-right pt-1 pb-2">
                           <span className="ayat-arab-text">
                             {renderTajwidArabic(item.ayat.teksArab)}
-                          </span>
-                          <span className="inline-flex items-center justify-center relative align-middle mx-2 w-9 h-9 rounded-full border-[1.7px] border-[var(--primary)] bg-[var(--surface)] text-[var(--primary-ink)] select-none">
-                            <span className="font-amiri text-[20px] font-bold leading-none -mt-0.5">
+                          </span>{' '}
+                          <span
+                            aria-label={`Ayat ${item.ref.ayat}`}
+                            className="inline-flex items-center justify-center relative align-middle mr-1.5 ml-0.5 mb-1.5 w-8 h-8 sm:w-9 sm:h-9 rounded-full border-[1.7px] border-[var(--primary)] bg-[var(--surface)] text-[var(--primary-ink)] select-none shrink-0"
+                          >
+                            <span className="font-amiri text-[18px] sm:text-[20px] font-bold leading-none -mt-0.5">
                               {toArabicDigits(item.ref.ayat)}
                             </span>
                             <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-1.5 rounded-full bg-[var(--primary)] text-white text-[9px] font-extrabold leading-tight font-sans tabular-nums">

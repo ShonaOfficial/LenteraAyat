@@ -282,11 +282,14 @@ html.theme-sepia .nav-item-active {
   direction: rtl;
   text-align: right;
   color: var(--arab-ink);
-  word-spacing: 3px;
+  word-spacing: 0.12em;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 /* Tajwid Color System — high-contrast for Glass Neu dark emerald default */
-.tajwid-on .tj-ghunnah { color: #4ade80; font-weight: 700; cursor: pointer; }
+.tajwid-on .tj-ghunnah { color: #4ade80; cursor: pointer; }
 .tajwid-on .tj-ikhfa { color: #fb923c; cursor: pointer; }
 .tajwid-on .tj-iqlab { color: #60a5fa; cursor: pointer; }
 .tajwid-on .tj-qalqalah { color: #f87171; cursor: pointer; }

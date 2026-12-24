@@ -80,7 +80,11 @@ export function resolveJuzBySurahAyat(surahNo: number, ayatNo: number): number {
 }
 
 export function splitArabicClusters(wordText: string): string[] {
-  return wordText.match(/[ء-يٮ-ۓۺ-ۿ][ً-ٰٟۖ-ۭ]*/g) || [wordText];
+  if (!wordText) return [];
+  const matches = wordText.match(
+    /[ء-يٮ-ۓۺ-ۿ][ً-ٰٟۖ-ۭ]*|\s+|[^\sء-يٮ-ۓۺ-ۿ]+/g
+  );
+  return matches && matches.length > 0 ? matches : [wordText];
 }
 
 export interface TajwidSegment {
