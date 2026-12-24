@@ -11,8 +11,11 @@ import type {
 export const EQURAN_API = 'https://equran.id/api/v2';
 export const QURAN_COM_API = 'https://api.quran.com/api/v4';
 export const GOOGLE_CLIENT_ID =
+  (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim() ||
   '938183458027-m5ne4u5m711igcd791mukbbmgmg132ij.apps.googleusercontent.com';
-export const CLOUDFLARE_API_BASE = '';
+export const CLOUDFLARE_API_BASE = (import.meta.env.VITE_API_BASE || '')
+  .trim()
+  .replace(/\/+$/, '');
 
 export const STORAGE_KEYS = {
   BOOKMARKS: 'mushaf_quran_bookmarks_v1',

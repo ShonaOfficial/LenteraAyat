@@ -157,7 +157,42 @@ function sanitizeMenuOrder(raw) {
   return result;
 }
 
-function getCorsHeaders(request) {
+function isOriginAllowed(origin, reqHost, env) {
+  let parsed;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (parsed.host === reqHost) return true;
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+
+  const rawAllowed = String(env?.ALLOWED_ORIGINS || '').trim();
+  if (!rawAllowed) return false;
+
+  const rules = rawAllowed
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  const normalizedOrigin = `${parsed.protocol}//${parsed.host}`.toLowerCase();
+  const originHost = parsed.host.toLowerCase();
+
+  for (const rule of rules) {
+    const lowerRule = rule.toLowerCase();
+    if (lowerRule === normalizedOrigin) return true;
+    // Support explicit wildcard subdomain entries like "https://*.vercel.app"
+    if (lowerRule.startsWith('https://*.') && parsed.protocol === 'https:') {
+      const suffix = lowerRule.slice('https://*'.length); // ".vercel.app"
+      if (originHost.endsWith(suffix) && originHost.length > suffix.length) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function getCorsHeaders(request, env) {
   const origin = request.headers.get('Origin') || '';
   const reqUrl = new URL(request.url);
   const headers = {
@@ -165,17 +200,23 @@ function getCorsHeaders(request) {
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept',
     Vary: 'Origin',
   };
-  if (origin) {
-    try {
-      const originHost = new URL(origin).host;
-      if (originHost === reqUrl.host) {
-        headers['Access-Control-Allow-Origin'] = origin;
-      }
-    } catch {
-      // Ignore malformed Origin header
-    }
+  if (origin && isOriginAllowed(origin, reqUrl.host, env)) {
+    headers['Access-Control-Allow-Origin'] = origin;
   }
   return headers;
+}
+
+function applyCorsHeaders(response, request, env) {
+  const cors = getCorsHeaders(request, env);
+  const merged = new Headers(response.headers);
+  for (const [k, v] of Object.entries(cors)) {
+    merged.set(k, v);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: merged,
+  });
 }
 
 function jsonResponse(request, data, status = 200) {
@@ -801,10 +842,11 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
       try {
-        return await handleApi(request, env, url.pathname);
+        const res = await handleApi(request, env, url.pathname);
+        return applyCorsHeaders(res, request, env);
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
-        return jsonResponse(
+        const errRes = jsonResponse(
           request,
           {
             ok: false,
@@ -813,6 +855,7 @@ export default {
           },
           500
         );
+        return applyCorsHeaders(errRes, request, env);
       }
     }
 
