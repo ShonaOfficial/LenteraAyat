@@ -64,6 +64,21 @@ function sanitizeSafeUrl(raw) {
   }
 }
 
+const SAFE_QRIS_DATA_URL_RE = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/i;
+const MAX_QRIS_DATA_URL_LEN = 650000;
+
+function sanitizeSafeImageUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('data:')) {
+    if (s.length <= MAX_QRIS_DATA_URL_LEN && SAFE_QRIS_DATA_URL_RE.test(s)) {
+      return s;
+    }
+    return '';
+  }
+  return sanitizeSafeUrl(s);
+}
+
 function sanitizeDoaList(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -102,7 +117,7 @@ function sanitizeSupportConfig(raw) {
     ewalletNumber: String(obj.ewalletNumber || '').trim().slice(0, 60),
     donationLinkLabel: String(obj.donationLinkLabel || '').trim().slice(0, 80),
     donationLinkUrl: sanitizeSafeUrl(obj.donationLinkUrl),
-    qrisImageUrl: sanitizeSafeUrl(obj.qrisImageUrl),
+    qrisImageUrl: sanitizeSafeImageUrl(obj.qrisImageUrl),
   };
 }
 

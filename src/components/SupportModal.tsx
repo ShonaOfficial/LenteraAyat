@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import {
   BookOpen,
   Copy,
+  Download,
   ExternalLink,
   Heart,
   Lightbulb,
@@ -36,6 +37,21 @@ function isSafeHttpUrl(url: string): boolean {
   }
 }
 
+const SAFE_QRIS_DATA_URL_RE = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/i;
+
+function isSafeQrisImageUrl(url: string): boolean {
+  if (!url) return false;
+  if (url.startsWith('data:')) return SAFE_QRIS_DATA_URL_RE.test(url);
+  return isSafeHttpUrl(url);
+}
+
+function getDataUrlExtension(url: string): string {
+  const m = url.match(/^data:image\/(png|jpe?g|webp);base64,/i);
+  if (!m) return 'png';
+  const sub = m[1].toLowerCase();
+  return sub === 'jpeg' ? 'jpg' : sub;
+}
+
 export function SupportModal({
   open,
   mode,
@@ -67,7 +83,8 @@ export function SupportModal({
   const hasBank = Boolean(cfg.bankName || cfg.accountNumber);
   const hasEwallet = Boolean(cfg.ewalletName || cfg.ewalletNumber);
   const hasValidLink = Boolean(cfg.donationLinkUrl && isSafeHttpUrl(cfg.donationLinkUrl));
-  const hasValidQris = Boolean(cfg.qrisImageUrl && isSafeHttpUrl(cfg.qrisImageUrl));
+  const hasValidQris = Boolean(cfg.qrisImageUrl && isSafeQrisImageUrl(cfg.qrisImageUrl));
+  const isUploadedQris = hasValidQris && cfg.qrisImageUrl.startsWith('data:');
   const showDonationBox =
     cfg.donationEnabled && (hasBank || hasEwallet || hasValidLink || hasValidQris || cfg.donationNote);
 
@@ -152,12 +169,22 @@ export function SupportModal({
                   )}
 
                   {hasValidQris && (
-                    <div className="rounded-xl bg-white p-2.5 border border-[var(--border-subtle)] flex justify-center">
+                    <div className="rounded-xl bg-white p-3 border border-[var(--border-subtle)] flex flex-col items-center gap-2.5 shadow-sm">
                       <img
                         src={cfg.qrisImageUrl}
                         alt="QRIS Donasi LenteraAyat"
-                        className="max-h-52 w-auto rounded-lg object-contain"
+                        className="max-h-64 w-auto max-w-full rounded-lg object-contain"
                       />
+                      {isUploadedQris && (
+                        <a
+                          href={cfg.qrisImageUrl}
+                          download={`qris-lenteraayat.${getDataUrlExtension(cfg.qrisImageUrl)}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-[11px] font-bold text-emerald-900 transition"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Simpan Gambar QRIS
+                        </a>
+                      )}
                     </div>
                   )}
 

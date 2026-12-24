@@ -266,6 +266,21 @@ function sanitizeSafeUrl(raw: unknown): string {
   }
 }
 
+const SAFE_QRIS_DATA_URL_RE = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/i;
+const MAX_QRIS_DATA_URL_LEN = 650_000;
+
+function sanitizeSafeImageUrl(raw: unknown): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('data:')) {
+    if (s.length <= MAX_QRIS_DATA_URL_LEN && SAFE_QRIS_DATA_URL_RE.test(s)) {
+      return s;
+    }
+    return '';
+  }
+  return sanitizeSafeUrl(s);
+}
+
 function sanitizeDoaList(raw: unknown): AppDoaItem[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -309,7 +324,7 @@ function sanitizeSupportConfig(raw: unknown): AppSupportConfig {
     ewalletNumber: String(obj.ewalletNumber || '').trim().slice(0, 60),
     donationLinkLabel: String(obj.donationLinkLabel || '').trim().slice(0, 80),
     donationLinkUrl: sanitizeSafeUrl(obj.donationLinkUrl),
-    qrisImageUrl: sanitizeSafeUrl(obj.qrisImageUrl),
+    qrisImageUrl: sanitizeSafeImageUrl(obj.qrisImageUrl),
   };
 }
 

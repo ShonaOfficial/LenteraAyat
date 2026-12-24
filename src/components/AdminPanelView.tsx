@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -10,6 +10,7 @@ import {
   EyeOff,
   GripVertical,
   Heart,
+  ImageUp,
   LayoutList,
   Megaphone,
   Plus,
@@ -172,6 +173,8 @@ export function AdminPanelView({
     normalizeMenuOrder(DEFAULT_MENU_ORDER)
   );
   const [dragMenuIdx, setDragMenuIdx] = useState<number | null>(null);
+  const [qrisUploading, setQrisUploading] = useState(false);
+  const qrisFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadOverview = useCallback(async () => {
     if (!cloudAuth.token || !isAdmin) return;
@@ -1116,14 +1119,150 @@ export function AdminPanelView({
                     className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
                   />
                 </div>
-                <input
-                  type="url"
-                  maxLength={500}
-                  value={support.qrisImageUrl}
-                  onChange={(e) => setSupport((p) => ({ ...p, qrisImageUrl: e.target.value }))}
-                  placeholder="URL Gambar QRIS (https://...)"
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
-                />
+
+                {/* Upload / Preview Gambar QRIS */}
+                <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-strong)] p-3.5 space-y-3">
+                  <input
+                    ref={qrisFileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
+                        onToast('Pilih file gambar berformat PNG, JPG, atau WebP.');
+                        return;
+                      }
+                      if (file.size > 5 * 1024 * 1024) {
+                        onToast('Ukuran gambar maksimal 5 MB.');
+                        return;
+                      }
+                      setQrisUploading(true);
+                      try {
+                        const dataUrl = await new Promise<string>((resolve, reject) => {
+                          const reader = new FileReader();
+                          reader.onerror = () => reject(new Error('Gagal membaca file'));
+                          reader.onload = () => {
+                            const img = new Image();
+                            img.onerror = () => reject(new Error('Gambar tidak valid'));
+                            img.onload = () => {
+                              const maxSide = 900;
+                              const scale = Math.min(
+                                1,
+                                maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1)
+                              );
+                              const width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+                              const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+                              const canvas = document.createElement('canvas');
+                              canvas.width = width;
+                              canvas.height = height;
+                              const ctx = canvas.getContext('2d');
+                              if (!ctx) {
+                                reject(new Error('Canvas tidak tersedia'));
+                                return;
+                              }
+                              // Crisp white backdrop so phone scanners always read QR cleanly
+                              ctx.fillStyle = '#ffffff';
+                              ctx.fillRect(0, 0, width, height);
+                              ctx.drawImage(img, 0, 0, width, height);
+
+                              const maxLen = 600_000;
+                              let out = canvas.toDataURL('image/png');
+                              if (out.length > maxLen) {
+                                out = canvas.toDataURL('image/webp', 0.88);
+                              }
+                              if (out.length > maxLen) {
+                                out = canvas.toDataURL('image/jpeg', 0.85);
+                              }
+                              if (out.length > maxLen) {
+                                out = canvas.toDataURL('image/jpeg', 0.72);
+                              }
+                              if (out.length > 650_000) {
+                                reject(new Error('Ukuran gambar QRIS masih terlalu besar setelah dikompres.'));
+                                return;
+                              }
+                              resolve(out);
+                            };
+                            img.src = String(reader.result || '');
+                          };
+                          reader.readAsDataURL(file);
+                        });
+                        setSupport((p) => ({ ...p, qrisImageUrl: dataUrl }));
+                        onToast('Gambar QRIS dimuat. Klik Simpan Support & Donasi untuk menyimpan.');
+                      } catch (err) {
+                        onToast(err instanceof Error ? err.message : 'Gagal memproses gambar QRIS.');
+                      } finally {
+                        setQrisUploading(false);
+                      }
+                    }}
+                  />
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[var(--ink)]">Gambar QRIS Donasi</p>
+                      <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                        Unggah gambar PNG/JPG/WebP (maks. 5 MB, otomatis dioptimalkan agar tetap tajam saat dipindai) atau tempel URL gambar di bawah.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={qrisUploading}
+                        onClick={() => qrisFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                      >
+                        <ImageUp className="w-3.5 h-3.5" />
+                        {qrisUploading
+                          ? 'Memproses...'
+                          : support.qrisImageUrl
+                            ? 'Ganti Gambar'
+                            : 'Upload Gambar'}
+                      </button>
+                      {support.qrisImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setSupport((p) => ({ ...p, qrisImageUrl: '' }))}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 [html.theme-sepia_&]:text-rose-700 px-3 py-2 text-xs font-bold cursor-pointer transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {support.qrisImageUrl && (
+                    <div className="rounded-xl bg-white p-3 border border-[var(--border-subtle)] flex flex-col items-center gap-2">
+                      <img
+                        src={support.qrisImageUrl}
+                        alt="Pratinjau QRIS Donasi"
+                        className="max-h-52 w-auto max-w-full rounded-lg object-contain"
+                      />
+                      <span className="text-[10.5px] font-semibold text-emerald-800">
+                        {support.qrisImageUrl.startsWith('data:')
+                          ? 'Sumber: Gambar unggahan (klik Simpan Support & Donasi)'
+                          : 'Sumber: URL gambar'}
+                      </span>
+                    </div>
+                  )}
+
+                  {support.qrisImageUrl.startsWith('data:') ? (
+                    <p className="text-[11px] text-[var(--ink-muted)] italic">
+                      Saat ini memakai gambar QRIS unggahan. Klik <strong>Hapus</strong> di atas jika ingin mengganti dengan tautan URL.
+                    </p>
+                  ) : (
+                    <input
+                      type="url"
+                      maxLength={500}
+                      value={support.qrisImageUrl}
+                      onChange={(e) => setSupport((p) => ({ ...p, qrisImageUrl: e.target.value }))}
+                      placeholder="Atau tempel URL Gambar QRIS (https://...)"
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                    />
+                  )}
+                </div>
               </div>
             </div>
 
