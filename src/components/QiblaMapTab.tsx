@@ -2,9 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Crosshair, Layers, Maximize2, Navigation } from 'lucide-react';
-
-export const KAABA_LAT = 21.422487;
-export const KAABA_LNG = 39.826206;
+import {
+  buildExactQiblaGeodesic,
+  formatDms,
+  KAABA_LAT,
+  KAABA_LNG,
+} from '../utils/qibla';
 
 type TileStyle = 'osm' | 'satellite' | 'dark';
 
@@ -32,55 +35,6 @@ const TILE_LAYERS: Record<
   },
 };
 
-function toRad(deg: number): number {
-  return (deg * Math.PI) / 180;
-}
-
-function toDeg(rad: number): number {
-  return (rad * 180) / Math.PI;
-}
-
-/**
- * Computes great-circle (shortest geodesic) points between two coordinates
- * so the Qibla line is accurate on Mercator map projections.
- */
-function buildGeodesicPoints(
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number,
-  segments = 72
-): Array<[number, number]> {
-  const phi1 = toRad(lat1);
-  const lam1 = toRad(lng1);
-  const phi2 = toRad(lat2);
-  const lam2 = toRad(lng2);
-
-  const sinDPhi = Math.sin((phi2 - phi1) / 2);
-  const sinDLam = Math.sin((lam2 - lam1) / 2);
-  const a =
-    sinDPhi * sinDPhi + Math.cos(phi1) * Math.cos(phi2) * sinDLam * sinDLam;
-  const delta = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
-  if (delta < 1e-6) return [[lat1, lng1], [lat2, lng2]];
-
-  const sinDelta = Math.sin(delta);
-  const pts: Array<[number, number]> = [];
-  for (let i = 0; i <= segments; i++) {
-    const f = i / segments;
-    const A = Math.sin((1 - f) * delta) / sinDelta;
-    const B = Math.sin(f * delta) / sinDelta;
-    const x =
-      A * Math.cos(phi1) * Math.cos(lam1) + B * Math.cos(phi2) * Math.cos(lam2);
-    const y =
-      A * Math.cos(phi1) * Math.sin(lam1) + B * Math.cos(phi2) * Math.sin(lam2);
-    const z = A * Math.sin(phi1) + B * Math.sin(phi2);
-    const lat = toDeg(Math.atan2(z, Math.sqrt(x * x + y * y)));
-    const lng = toDeg(Math.atan2(y, x));
-    pts.push([lat, lng]);
-  }
-  return pts;
-}
-
 function createKaabaIcon(): L.DivIcon {
   return L.divIcon({
     className: '',
@@ -95,17 +49,25 @@ function createKaabaIcon(): L.DivIcon {
   });
 }
 
-function createUserIcon(bearingDeg: number): L.DivIcon {
+function createUserIcon(bearingDeg: number, liveHeading: number | null): L.DivIcon {
+  const coneHtml =
+    liveHeading !== null
+      ? `<div style="position:absolute;inset:-24px;transform:rotate(${liveHeading}deg);pointer-events:none;display:flex;align-items:flex-start;justify-content:center;">
+           <div style="width:0;height:0;border-left:18px solid transparent;border-right:18px solid transparent;border-top:42px solid rgba(56,189,248,0.34);filter:drop-shadow(0 0 6px rgba(56,189,248,0.45));"></div>
+         </div>`
+      : '';
+
   return L.divIcon({
     className: '',
     iconSize: [44, 44],
     iconAnchor: [22, 22],
     popupAnchor: [0, -20],
     html: `<div style="position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center;">
+      ${coneHtml}
       <div style="position:absolute;inset:0;transform:rotate(${bearingDeg}deg);display:flex;align-items:flex-start;justify-content:center;pointer-events:none;">
         <div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:13px solid #f3ca6b;margin-top:-4px;filter:drop-shadow(0 1px 3px rgba(0,0,0,0.55));"></div>
       </div>
-      <div style="width:18px;height:18px;border-radius:9999px;background:#14b8a6;border:3px solid #ffffff;box-shadow:0 0 0 4px rgba(20,184,166,0.35),0 4px 10px rgba(0,0,0,0.45);"></div>
+      <div style="width:18px;height:18px;border-radius:9999px;background:#14b8a6;border:3px solid #ffffff;box-shadow:0 0 0 4px rgba(20,184,166,0.35),0 4px 10px rgba(0,0,0,0.45);position:relative;z-index:2;"></div>
     </div>`,
   });
 }
@@ -114,8 +76,9 @@ interface QiblaMapTabProps {
   lat: number;
   lng: number;
   locationLabel: string;
-  bearing: number;
+  bearingExact: number;
   distanceKm: number;
+  liveHeading: number | null;
   gpsLoading: boolean;
   onRequestGps: () => void;
   onPickLocation: (lat: number, lng: number) => void;
@@ -125,8 +88,9 @@ export function QiblaMapTab({
   lat,
   lng,
   locationLabel,
-  bearing,
+  bearingExact,
   distanceKm,
+  liveHeading,
   gpsLoading,
   onRequestGps,
   onPickLocation,
@@ -143,7 +107,7 @@ export function QiblaMapTab({
   const [tileStyle, setTileStyle] = useState<TileStyle>('satellite');
 
   const geodesicPoints = useMemo(
-    () => buildGeodesicPoints(lat, lng, KAABA_LAT, KAABA_LNG, 72),
+    () => buildExactQiblaGeodesic(lat, lng, 72),
     [lat, lng]
   );
 
@@ -154,7 +118,7 @@ export function QiblaMapTab({
 
     const map = L.map(el, {
       center: [lat, lng],
-      zoom: 17,
+      zoom: 18,
       zoomControl: true,
       attributionControl: true,
     });
@@ -169,31 +133,31 @@ export function QiblaMapTab({
     L.marker([KAABA_LAT, KAABA_LNG], { icon: createKaabaIcon() })
       .addTo(map)
       .bindPopup(
-        `<strong>Ka'bah Al-Musyarrafah</strong><br/>Makkah al-Mukarramah<br/>${KAABA_LAT.toFixed(4)}° LU, ${KAABA_LNG.toFixed(4)}° BT`
+        `<strong>Ka'bah Al-Musyarrafah</strong><br/>Makkah al-Mukarramah<br/>${KAABA_LAT.toFixed(6)}° LU, ${KAABA_LNG.toFixed(6)}° BT`
       );
 
-    // Geodesic Qibla line (glow + crisp dashed gold core)
+    // Geodesic Qibla line (soft teal glow + exact gold core)
     const glow = L.polyline(geodesicPoints, {
       color: '#14b8a6',
       weight: 6,
-      opacity: 0.45,
+      opacity: 0.42,
     }).addTo(map);
     const core = L.polyline(geodesicPoints, {
       color: '#f3ca6b',
       weight: 3,
-      opacity: 0.96,
-      dashArray: '8 6',
+      opacity: 0.98,
+      dashArray: '8 5',
     }).addTo(map);
     lineGlowRef.current = glow;
     lineCoreRef.current = core;
 
-    // Draggable User Marker with Qibla direction chevron
+    // Draggable User Marker with exact Qibla chevron & optional live heading cone
     const userMarker = L.marker([lat, lng], {
-      icon: createUserIcon(bearing),
+      icon: createUserIcon(bearingExact, liveHeading),
       draggable: true,
     }).addTo(map);
     userMarker.bindPopup(
-      `<strong>${locationLabel}</strong><br/>Arah Kiblat: ${bearing}°<br/>Jarak: ${distanceKm.toLocaleString('id-ID')} km`
+      `<strong>${locationLabel}</strong><br/>Arah Kiblat: ${bearingExact.toFixed(2)}° (${formatDms(bearingExact)})<br/>Jarak: ${distanceKm.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`
     );
     userMarker.on('dragend', () => {
       const pos = userMarker.getLatLng();
@@ -201,14 +165,12 @@ export function QiblaMapTab({
     });
     userMarkerRef.current = userMarker;
 
-    // Click anywhere on map to move pin
     map.on('click', (e: L.LeafletMouseEvent) => {
       pickCbRef.current(e.latlng.lat, e.latlng.lng);
     });
 
     mapRef.current = map;
 
-    // Ensure proper tile layout inside animated tab container
     const resizeTimer = window.setTimeout(() => {
       map.invalidateSize();
     }, 150);
@@ -222,7 +184,7 @@ export function QiblaMapTab({
       lineGlowRef.current = null;
       lineCoreRef.current = null;
     };
-    // Intentionally initialize map once on mount
+    // Initialize map once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -241,23 +203,22 @@ export function QiblaMapTab({
     tileRef.current.bringToBack();
   }, [tileStyle]);
 
-  // Update user marker & geodesic line when coordinates or bearing change
+  // Keep user marker, live heading cone, and exact geodesic line synchronized
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
+    if (!mapRef.current) return;
     if (userMarkerRef.current) {
       userMarkerRef.current.setLatLng([lat, lng]);
-      userMarkerRef.current.setIcon(createUserIcon(bearing));
+      userMarkerRef.current.setIcon(createUserIcon(bearingExact, liveHeading));
       userMarkerRef.current.setPopupContent(
-        `<strong>${locationLabel}</strong><br/>Arah Kiblat: ${bearing}°<br/>Jarak: ${distanceKm.toLocaleString('id-ID')} km`
+        `<strong>${locationLabel}</strong><br/>Arah Kiblat: ${bearingExact.toFixed(2)}° (${formatDms(bearingExact)})<br/>Jarak: ${distanceKm.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`
       );
     }
     if (lineGlowRef.current) lineGlowRef.current.setLatLngs(geodesicPoints);
     if (lineCoreRef.current) lineCoreRef.current.setLatLngs(geodesicPoints);
-  }, [lat, lng, bearing, distanceKm, locationLabel, geodesicPoints]);
+  }, [lat, lng, bearingExact, distanceKm, liveHeading, locationLabel, geodesicPoints]);
 
   const focusUser = () => {
-    mapRef.current?.setView([lat, lng], 18, { animate: true });
+    mapRef.current?.setView([lat, lng], 19, { animate: true });
   };
 
   const focusKaaba = () => {
@@ -341,26 +302,32 @@ export function QiblaMapTab({
           aria-label="Peta interaktif arah kiblat"
         />
 
-        {/* Floating bearing summary chip */}
-        <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-2xl bg-[#06211f]/90 border border-goldAccent/45 px-3.5 py-2 text-white backdrop-blur-md shadow-lg">
-          <div className="flex items-center gap-2.5 text-xs">
+        {/* Floating precision bearing summary chip */}
+        <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-2xl bg-[#06211f]/92 border border-goldAccent/45 px-3.5 py-2 text-white backdrop-blur-md shadow-lg">
+          <div className="flex items-center gap-2 text-xs">
             <span className="font-extrabold text-goldLight text-sm tabular-nums">
-              {bearing}&deg;
+              {bearingExact.toFixed(2)}&deg;
             </span>
-            <span className="w-px h-3.5 bg-white/20" />
-            <span className="font-semibold text-emerald-100 tabular-nums">
-              {distanceKm.toLocaleString('id-ID')} km ke Makkah
+            <span className="text-[10px] font-semibold text-emerald-200/80 tabular-nums">
+              ({formatDms(bearingExact)})
             </span>
           </div>
-          <p className="text-[10.5px] text-emerald-200/80 mt-0.5 truncate max-w-[230px]">
-            {locationLabel} ({lat.toFixed(4)}, {lng.toFixed(4)})
+          <p className="text-[10.5px] font-semibold text-emerald-100 tabular-nums mt-0.5">
+            {distanceKm.toLocaleString('id-ID', {
+              minimumFractionDigits: 1,
+              maximumFractionDigits: 1,
+            })}{' '}
+            km ke Makkah
+            {liveHeading !== null ? ` • Hadap ${liveHeading.toFixed(0)}°` : ''}
+          </p>
+          <p className="text-[10px] text-emerald-200/75 truncate max-w-[250px]">
+            {locationLabel} ({lat.toFixed(5)}, {lng.toFixed(5)})
           </p>
         </div>
       </div>
 
       <p className="text-[11.5px] text-[var(--ink-muted)] leading-relaxed px-1">
-        Tip: Gunakan mode <strong>Satelit</strong> dan zoom dekat ke lokasi Anda, lalu{' '}
-        <strong>ketuk peta atau geser pin biru</strong> tepat ke atap rumah atau masjid untuk melihat garis lurus arah kiblat (jalur <em>great-circle</em> geodesik menuju Ka&apos;bah) secara sangat akurat.
+        Garis emas di peta menggunakan titik awal presisi <strong>{bearingExact.toFixed(2)}&deg;</strong> (identik dengan penanda kiblat di kompas) dan jalur <em>great-circle</em> geodesik menuju Ka&apos;bah. Saat sensor kompas aktif, sorot biru muda pada pin menunjukkan arah hadap HP Anda secara langsung.
       </p>
     </div>
   );
