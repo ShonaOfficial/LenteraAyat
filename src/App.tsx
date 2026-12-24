@@ -1251,6 +1251,42 @@ export default function App() {
     [cloudAuth.token, showToast]
   );
 
+  const handleUpdateCustomDzikir = useCallback(
+    (id: string, data: Omit<DzikirItem, 'id' | 'isCustom'>) => {
+      const existing = customDzikir.find((i) => i.id === id);
+      const kind =
+        data.kind === 'doa' || existing?.kind === 'doa' || id.startsWith('custom_doa_')
+          ? 'doa'
+          : 'dzikir';
+      const updatedItem: DzikirItem = {
+        ...existing,
+        ...data,
+        id,
+        kind,
+        target: kind === 'doa' ? 1 : Math.max(1, Math.min(10000, Number(data.target) || 33)),
+        isCustom: true,
+      };
+      setCustomDzikir((prev) => prev.map((i) => (i.id === id ? updatedItem : i)));
+      if (kind === 'dzikir') {
+        setTasbih((prev) => {
+          const nextTargetsMap = { ...prev.targetsMap, [id]: updatedItem.target };
+          return {
+            ...prev,
+            target: prev.presetId === id ? updatedItem.target : prev.target,
+            targetsMap: nextTargetsMap,
+          };
+        });
+      }
+      if (cloudAuth.token) {
+        syncWorkerCustomDzikir(cloudAuth.token, updatedItem, 'upsert');
+      }
+      showToast(
+        `"${updatedItem.title}" diperbarui di ${kind === 'doa' ? 'Doa-Doa' : 'Dzikir & Wirid'}`
+      );
+    },
+    [customDzikir, cloudAuth.token, showToast]
+  );
+
   const handleDeleteCustomDzikir = useCallback(
     (id: string) => {
       const found = customDzikir.find((i) => i.id === id);
@@ -1599,6 +1635,7 @@ export default function App() {
             items={activeTab === 'doa' ? doaItems : dzikirItems}
             adminDoaMeta={adminDoaMeta}
             onAddCustom={handleAddCustomDzikir}
+            onUpdateCustom={handleUpdateCustomDzikir}
             onDeleteCustom={handleDeleteCustomDzikir}
             onOpenInTasbih={
               activeTab === 'dzikir'

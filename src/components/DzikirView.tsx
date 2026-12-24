@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { CircleDot, Copy, Heart, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { CircleDot, Copy, Heart, Pencil, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import type { DzikirItem } from '../types';
 
 type FilterTab = 'all' | 'builtin' | 'admin' | 'custom';
@@ -9,6 +9,7 @@ interface DzikirViewProps {
   items: DzikirItem[];
   adminDoaMeta?: Record<string, string>;
   onAddCustom: (item: Omit<DzikirItem, 'id' | 'isCustom'>) => void;
+  onUpdateCustom: (id: string, item: Omit<DzikirItem, 'id' | 'isCustom'>) => void;
   onDeleteCustom: (id: string) => void;
   onOpenInTasbih?: (id: string) => void;
   onOpenTasbihPage?: () => void;
@@ -21,6 +22,7 @@ export function DzikirView({
   items,
   adminDoaMeta,
   onAddCustom,
+  onUpdateCustom,
   onDeleteCustom,
   onOpenInTasbih,
   onOpenTasbihPage,
@@ -29,8 +31,10 @@ export function DzikirView({
 }: DzikirViewProps) {
   const isDoa = mode === 'doa';
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterTab>('all');
   const [search, setSearch] = useState('');
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   const [title, setTitle] = useState('');
   const [arab, setArab] = useState('');
@@ -69,27 +73,50 @@ export function DzikirView({
     });
   }, [items, filter, search, adminDoaMeta]);
 
+  const resetForm = () => {
+    setTitle('');
+    setArab('');
+    setLatin('');
+    setArti('');
+    setTarget(isDoa ? 1 : 33);
+    setEditingId(null);
+    setShowForm(false);
+  };
+
+  const handleStartEdit = (item: DzikirItem) => {
+    setEditingId(item.id);
+    setTitle(item.title);
+    setArab(item.arab || '');
+    setLatin(item.latin || '');
+    setArti(item.arti || '');
+    setTarget(isDoa ? 1 : Math.max(1, item.target || 33));
+    setShowForm(true);
+    window.requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
       onToast(`Judul ${labelLower} wajib diisi`);
       return;
     }
-    onAddCustom({
+    const payload = {
       title: title.trim(),
       arab: arab.trim(),
       latin: latin.trim(),
       arti: arti.trim(),
       target: isDoa ? 1 : Math.max(1, Math.min(10000, Number(target) || 33)),
       kind: mode,
-    });
-    setTitle('');
-    setArab('');
-    setLatin('');
-    setArti('');
-    setTarget(isDoa ? 3 : 33);
-    setShowForm(false);
-    setFilter('all');
+    };
+    if (editingId) {
+      onUpdateCustom(editingId, payload);
+    } else {
+      onAddCustom(payload);
+      setFilter('all');
+    }
+    resetForm();
   };
 
   const handleCopy = async (item: DzikirItem) => {
@@ -173,7 +200,14 @@ export function DzikirView({
 
             <button
               type="button"
-              onClick={() => setShowForm((v) => !v)}
+              onClick={() => {
+                if (showForm) {
+                  resetForm();
+                } else {
+                  setEditingId(null);
+                  setShowForm(true);
+                }
+              }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] hover:brightness-110 text-white px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap transition shadow-sm"
             >
               <Plus className="w-4 h-4" />
@@ -185,12 +219,13 @@ export function DzikirView({
         {/* Custom Doa / Dzikir Form */}
         {showForm && (
           <form
+            ref={formRef}
             onSubmit={handleSubmit}
             className="rounded-3xl border border-[var(--border-strong)] bg-[var(--surface-strong)] p-5 space-y-3 animate-modal-rise"
             style={{ boxShadow: 'var(--shadow-soft)' }}
           >
             <h2 className="text-[14.5px] font-bold text-[var(--ink)]">
-              Tambah {labelSingular} Kustom
+              {editingId ? `Edit ${labelSingular} Kustom` : `Tambah ${labelSingular} Kustom`}
             </h2>
             <div className={isDoa ? 'block' : 'grid sm:grid-cols-[1fr_140px] gap-3'}>
               <label className="block space-y-1">
@@ -266,7 +301,7 @@ export function DzikirView({
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={resetForm}
                 className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-bold text-[var(--ink-muted)] cursor-pointer"
               >
                 Batal
@@ -275,7 +310,7 @@ export function DzikirView({
                 type="submit"
                 className="rounded-xl bg-[var(--primary)] text-white px-5 py-2 text-xs font-bold cursor-pointer"
               >
-                Simpan {labelSingular}
+                {editingId ? 'Simpan Perubahan' : `Simpan ${labelSingular}`}
               </button>
             </div>
           </form>
@@ -371,15 +406,29 @@ export function DzikirView({
                         <Copy className="w-3.5 h-3.5" />
                       </button>
                       {item.isCustom && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteCustom(item.id)}
-                          className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition"
-                          aria-label={`Hapus ${item.title}`}
-                          title="Hapus item kustom"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEdit(item)}
+                            className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] cursor-pointer transition"
+                            aria-label={`Edit ${item.title}`}
+                            title={`Edit ${labelLower} kustom`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingId === item.id) resetForm();
+                              onDeleteCustom(item.id);
+                            }}
+                            className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition"
+                            aria-label={`Hapus ${item.title}`}
+                            title="Hapus item kustom"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
