@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Cloud,
+  Download,
   LogOut,
   Moon,
   RefreshCw,
@@ -13,6 +14,7 @@ import {
   GOOGLE_CLIENT_ID,
   MEMORIAL_INFO,
 } from '../data/constants';
+import { BrandLogo } from './BrandLogo';
 import type {
   AppMemorialConfig,
   CloudAuth,
@@ -102,6 +104,60 @@ export function SettingsView({
   const [dateTick, setDateTick] = useState(() => new Date().toDateString());
   const [gsiStatus, setGsiStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [gsiRetryTick, setGsiRetryTick] = useState(0);
+  const [downloadingLogo, setDownloadingLogo] = useState<number | null>(null);
+  const [logoNotice, setLogoNotice] = useState('');
+
+  const handleDownloadLogoPng = async (size: number) => {
+    setDownloadingLogo(size);
+    setLogoNotice('');
+    try {
+      const resp = await fetch('/favicon.svg');
+      if (!resp.ok) throw new Error('Gagal memuat logo');
+      const svgText = await resp.text();
+      const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+      const blobUrl = URL.createObjectURL(svgBlob);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Gagal merender logo'));
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('Canvas tidak tersedia'));
+              return;
+            }
+            ctx.drawImage(img, 0, 0, size, size);
+            canvas.toBlob((pngBlob) => {
+              if (!pngBlob) {
+                reject(new Error('Gagal membuat file PNG'));
+                return;
+              }
+              const pngUrl = URL.createObjectURL(pngBlob);
+              const a = document.createElement('a');
+              a.href = pngUrl;
+              a.download = `logo-lenteraayat-${size}px.png`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1500);
+              resolve();
+            }, 'image/png');
+          };
+          img.src = blobUrl;
+        });
+        setLogoNotice(`Logo PNG ${size}×${size}px berhasil diunduh.`);
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
+    } catch {
+      setLogoNotice('Gagal mengunduh logo PNG. Silakan coba lagi.');
+    } finally {
+      setDownloadingLogo(null);
+    }
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -585,6 +641,57 @@ export function SettingsView({
               <BookOpen className="w-3.5 h-3.5" />
               Lihat Sampul Mushaf
             </button>
+          </div>
+        </section>
+
+        {/* Download Brand Logo (PNG / SVG) */}
+        <section
+          className="rounded-3xl bg-[var(--surface-strong)] border border-[var(--border-subtle)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          style={{ boxShadow: 'var(--shadow-card)' }}
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <BrandLogo className="w-14 h-14 rounded-2xl shadow-md" />
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold text-[var(--primary-ink)]">
+                Unduh Logo LenteraAyat
+              </h2>
+              <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                Simpan ikon resmi lentera &amp; ayat dalam format PNG tajam (latar sudut transparan) atau SVG asli.
+              </p>
+              {logoNotice && (
+                <p className="text-[11px] font-semibold text-[var(--primary-ink)] mt-1">
+                  {logoNotice}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={downloadingLogo !== null}
+              onClick={() => handleDownloadLogoPng(512)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-teal-300/60 px-3.5 py-2 text-xs font-bold text-[var(--ink)] cursor-pointer disabled:opacity-60 transition"
+            >
+              <Download className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
+              {downloadingLogo === 512 ? 'Menyiapkan...' : 'PNG 512px'}
+            </button>
+            <button
+              type="button"
+              disabled={downloadingLogo !== null}
+              onClick={() => handleDownloadLogoPng(1024)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {downloadingLogo === 1024 ? 'Menyiapkan...' : 'PNG 1024px'}
+            </button>
+            <a
+              href="/favicon.svg"
+              download="logo-lenteraayat.svg"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-teal-300/60 px-3 py-2 text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] transition"
+            >
+              SVG
+            </a>
           </div>
         </section>
       </div>

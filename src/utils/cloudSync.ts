@@ -1,4 +1,4 @@
-import { CLOUDFLARE_API_BASE } from '../data/constants';
+import { CLOUDFLARE_API_BASE, DEFAULT_SEO_CONFIG } from '../data/constants';
 import type {
   AdminOverviewData,
   AppAnnouncement,
@@ -7,6 +7,7 @@ import type {
   AppDoaItem,
   AppMemorialConfig,
   AppMenuItemConfig,
+  AppSeoConfig,
   AppSupportConfig,
   BookmarkItem,
   CloudUser,
@@ -264,6 +265,7 @@ export async function fetchAppConfig(): Promise<AppConfig | null> {
       support: data.support as AppSupportConfig,
       memorial: data.memorial as AppMemorialConfig,
       menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
+      seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
     };
   } catch {
     return null;
@@ -299,6 +301,7 @@ export async function fetchAdminOverview(token: string): Promise<AdminOverviewDa
     support: data.support,
     memorial: data.memorial,
     menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
+    seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
   };
 }
 
@@ -311,6 +314,7 @@ export async function saveAdminSettings(
     support?: AppSupportConfig;
     memorial?: AppMemorialConfig;
     menuOrder?: AppMenuItemConfig[];
+    seo?: AppSeoConfig;
   }
 ): Promise<AppConfig> {
   if (!token) throw new Error('TOKEN_EXPIRED');
@@ -341,5 +345,6 @@ export async function saveAdminSettings(
     support: data.support,
     memorial: data.memorial,
     menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
+    seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
   };
 }

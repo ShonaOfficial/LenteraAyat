@@ -300,6 +300,35 @@ export interface AppMemorialConfig {
   death: string;
   prayer: string;
   fatihah: string;
+  loaderSeconds?: number;
+}
+
+export interface AppSeoConfig {
+  siteTitle: string;
+  metaDescription: string;
+  metaKeywords: string;
+  author: string;
+  canonicalUrl: string;
+  robots: 'index, follow' | 'index, nofollow' | 'noindex, follow' | 'noindex, nofollow';
+  themeColor: string;
+  language: string;
+  ogType: 'website' | 'article';
+  ogSiteName: string;
+  ogLocale: string;
+  ogTitle: string;
+  ogDescription: string;
+  ogImageUrl: string;
+  twitterCard: 'summary_large_image' | 'summary';
+  twitterSite: string;
+  twitterTitle: string;
+  twitterDescription: string;
+  twitterImageUrl: string;
+  googleSiteVerification: string;
+  bingSiteVerification: string;
+  yandexVerification: string;
+  enableJsonLd: boolean;
+  adsenseEnabled: boolean;
+  adsenseClientId: string;
 }
 
 export type MenuBadge = 'none' | 'new' | 'coming_soon';
@@ -317,6 +346,7 @@ export interface AppConfig {
   support: AppSupportConfig;
   memorial: AppMemorialConfig;
   menuOrder: AppMenuItemConfig[];
+  seo: AppSeoConfig;
 }
 
 export interface AdminUserRow {
@@ -341,5 +371,6 @@ export interface AdminOverviewData {
   support: AppSupportConfig;
   memorial: AppMemorialConfig;
   menuOrder: AppMenuItemConfig[];
+  seo: AppSeoConfig;
 }
 

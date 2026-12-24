@@ -43,9 +43,13 @@ export function SplashCover({
     return () => window.clearInterval(id);
   }, []);
 
+  const configuredLoaderSec = Number.isFinite(Number(memorialConfig?.loaderSeconds))
+    ? Math.max(0, Math.min(20, Number(memorialConfig?.loaderSeconds)))
+    : 4.5;
+
   useEffect(() => {
     if (!visible) return;
-    if (skipAnimation) {
+    if (skipAnimation || configuredLoaderSec === 0) {
       setPct(100);
       setReady(true);
       return;
@@ -54,8 +58,8 @@ export function SplashCover({
     setPct(0);
     setReady(false);
     const startTime = Date.now();
-    const durationMs = 4500;
-    const maxWaitMs = 7500;
+    const durationMs = configuredLoaderSec * 1000;
+    const maxWaitMs = durationMs + 3000;
 
     const timer = window.setInterval(() => {
       const elapsed = Date.now() - startTime;
@@ -76,7 +80,7 @@ export function SplashCover({
     return () => {
       window.clearInterval(timer);
     };
-  }, [visible, skipAnimation]);
+  }, [visible, skipAnimation, configuredLoaderSec]);
 
   // Fast-complete once data arrives after the timer already passed 95%
   useEffect(() => {

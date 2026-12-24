@@ -43,6 +43,7 @@ export const MEMORIAL_INFO = {
   prayer:
     "Ayah, terima kasih atas setiap peluh, doa, dan kasih sayang yang tak pernah putus. Semoga Allah SWT melapangkan kuburmu, mengampuni segala khilafmu, dan menjadikan setiap ayat Al-Qur'an, doa, serta dzikir yang terucap di LenteraAyat ini sebagai cahaya penerang dan amal jariyah yang terus mengalir untukmu.",
   fatihah: "Aamiin Ya Rabbal 'Alamin · Al-Fatihah untuk Ayah",
+  loaderSeconds: 4.5,
 };
 
 export const DEFAULT_SUPPORT_CONFIG = {
@@ -64,6 +65,38 @@ export const DEFAULT_SUPPORT_CONFIG = {
   donationLinkLabel: '',
   donationLinkUrl: '',
   qrisImageUrl: '',
+};
+
+export const DEFAULT_SEO_CONFIG = {
+  siteTitle: "Lentera Ayat — Mushaf Al-Qur'an Digital",
+  metaDescription:
+    "Mushaf Al-Qur'an digital dengan Tajwid interaktif, sinkronisasi bacaan Tartil per kata, Tasbih digital, Jadwal Sholat, Dzikir & Doa, Kuis Al-Qur'an, Kisah Nabi, dan Audio Ruqyah.",
+  metaKeywords:
+    "Al-Qur'an digital, Mushaf Indonesia, Tajwid interaktif, Tartil per kata, Jadwal Sholat, Arah Kiblat, Dzikir dan Doa, Tasbih digital, Kisah Nabi, Ruqyah",
+  author: 'Lentera Ayat',
+  canonicalUrl: '',
+  robots: 'index, follow' as const,
+  themeColor: '#06211f',
+  language: 'id',
+  ogType: 'website' as const,
+  ogSiteName: 'Lentera Ayat',
+  ogLocale: 'id_ID',
+  ogTitle: "Lentera Ayat — Mushaf Al-Qur'an Digital",
+  ogDescription:
+    "Mushaf Al-Qur'an digital dengan Tajwid interaktif, sinkronisasi bacaan Tartil per kata, Tasbih digital, Jadwal Sholat, Dzikir & Doa, Kuis Al-Qur'an, Kisah Nabi, dan Audio Ruqyah.",
+  ogImageUrl: '',
+  twitterCard: 'summary_large_image' as const,
+  twitterSite: '',
+  twitterTitle: "Lentera Ayat — Mushaf Al-Qur'an Digital",
+  twitterDescription:
+    "Mushaf Al-Qur'an digital dengan Tajwid interaktif, sinkronisasi bacaan Tartil per kata, Tasbih digital, Jadwal Sholat, Dzikir & Doa, Kuis Al-Qur'an, Kisah Nabi, dan Audio Ruqyah.",
+  twitterImageUrl: '',
+  googleSiteVerification: '',
+  bingSiteVerification: '',
+  yandexVerification: '',
+  enableJsonLd: true,
+  adsenseEnabled: false,
+  adsenseClientId: '',
 };
 
 export const DEFAULT_MENU_ITEMS = [

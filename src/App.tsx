@@ -26,6 +26,7 @@ import {
   DEFAULT_MENU_BADGES,
   DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
+  DEFAULT_SEO_CONFIG,
   DEFAULT_SUPPORT_CONFIG,
   DOA_PRESETS,
   DZIKIR_PRESETS,
@@ -68,6 +69,7 @@ import {
   pushWorkerProgress,
   syncWorkerCustomDzikir,
 } from './utils/cloudSync';
+import { applySeoToHead } from './utils/seo';
 import {
   getTodayDateKey,
   getYesterdayDateKey,
@@ -231,10 +233,18 @@ export default function App() {
       death: MEMORIAL_INFO.death,
       prayer: MEMORIAL_INFO.prayer,
       fatihah: MEMORIAL_INFO.fatihah,
+      loaderSeconds: MEMORIAL_INFO.loaderSeconds,
     },
     menuOrder: DEFAULT_MENU_ORDER.map((item) => ({ ...item })),
+    seo: { ...DEFAULT_SEO_CONFIG },
   });
   const isAdmin = Boolean(cloudAuth.user?.isAdmin);
+
+  useEffect(() => {
+    if (appConfig.seo) {
+      applySeoToHead(appConfig.seo);
+    }
+  }, [appConfig.seo]);
 
   // Modals
   const [loginModalOpen, setLoginModalOpen] = useState(false);

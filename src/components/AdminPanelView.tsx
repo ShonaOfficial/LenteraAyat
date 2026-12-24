@@ -8,6 +8,7 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Globe,
   GripVertical,
   Heart,
   ImageUp,
@@ -28,6 +29,7 @@ import {
   DEFAULT_MENU_BADGES,
   DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
+  DEFAULT_SEO_CONFIG,
   DEFAULT_SUPPORT_CONFIG,
   MEMORIAL_INFO,
 } from '../data/constants';
@@ -39,6 +41,7 @@ import type {
   AppDoaItem,
   AppMemorialConfig,
   AppMenuItemConfig,
+  AppSeoConfig,
   AppSupportConfig,
   CloudAuth,
   MenuBadge,
@@ -62,6 +65,7 @@ type AdminSection =
   | 'doa'
   | 'support'
   | 'memorial'
+  | 'seo'
   | 'changelog';
 
 const MENU_LABEL_MAP = new Map<string, { label: string; subtitle: string }>(
@@ -108,7 +112,10 @@ const DEFAULT_MEMORIAL_STATE: AppMemorialConfig = {
   death: MEMORIAL_INFO.death,
   prayer: MEMORIAL_INFO.prayer,
   fatihah: MEMORIAL_INFO.fatihah,
+  loaderSeconds: MEMORIAL_INFO.loaderSeconds,
 };
+
+const ADSENSE_ID_RE = /^ca-pub-\d{10,20}$/;
 
 function formatDateShort(ms: number): string {
   if (!ms) return '—';
@@ -168,6 +175,9 @@ export function AdminPanelView({
   // Editable Memorial state
   const [memorial, setMemorial] = useState<AppMemorialConfig>({ ...DEFAULT_MEMORIAL_STATE });
 
+  // Editable SEO & Google AdSense state
+  const [seo, setSeo] = useState<AppSeoConfig>({ ...DEFAULT_SEO_CONFIG });
+
   // Editable Menu Order state
   const [menuOrder, setMenuOrder] = useState<AppMenuItemConfig[]>(() =>
     normalizeMenuOrder(DEFAULT_MENU_ORDER)
@@ -188,6 +198,7 @@ export function AdminPanelView({
       setDoaList(Array.isArray(res.doaList) ? res.doaList : []);
       if (res.support) setSupport({ ...DEFAULT_SUPPORT_CONFIG, ...res.support });
       if (res.memorial) setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...res.memorial });
+      if (res.seo) setSeo({ ...DEFAULT_SEO_CONFIG, ...res.seo });
       setMenuOrder(normalizeMenuOrder(res.menuOrder));
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -331,9 +342,32 @@ export function AdminPanelView({
       const updated = await saveAdminSettings(cloudAuth.token, { memorial });
       setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...updated.memorial });
       onConfigUpdated(updated);
-      onToast('Kata-kata dedikasi untuk Ayah berhasil diperbarui');
+      onToast('Dedikasi Ayah & durasi loader berhasil disimpan');
     } catch {
       onToast('Gagal menyimpan dedikasi & amal jariyah');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveSeo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cloudAuth.token) return;
+    const trimmedAdId = seo.adsenseClientId.trim();
+    if (seo.adsenseEnabled && !ADSENSE_ID_RE.test(trimmedAdId)) {
+      onToast('Format Publisher ID AdSense harus seperti ca-pub-1234567890123456');
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = await saveAdminSettings(cloudAuth.token, {
+        seo: { ...seo, adsenseClientId: trimmedAdId },
+      });
+      setSeo({ ...DEFAULT_SEO_CONFIG, ...updated.seo });
+      onConfigUpdated(updated);
+      onToast('Meta SEO & Google AdSense berhasil diterapkan ke header');
+    } catch {
+      onToast('Gagal menyimpan pengaturan SEO & AdSense');
     } finally {
       setSaving(false);
     }
@@ -456,6 +490,7 @@ export function AdminPanelView({
             { id: 'doa' as AdminSection, label: 'Doa & Dzikir', Icon: BookOpenText },
             { id: 'support' as AdminSection, label: 'Support & Donasi', Icon: Wallet },
             { id: 'memorial' as AdminSection, label: 'Dedikasi Ayah', Icon: Heart },
+            { id: 'seo' as AdminSection, label: 'SEO & AdSense', Icon: Globe },
             { id: 'announcement' as AdminSection, label: 'Pengumuman', Icon: Megaphone },
             { id: 'changelog' as AdminSection, label: 'Apa yang Baru', Icon: Sparkles },
           ].map(({ id, label, Icon }) => {
@@ -1387,6 +1422,60 @@ export function AdminPanelView({
               />
             </label>
 
+            {/* Durasi Loader Mengenang */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-[var(--primary-ink)]">
+                    Durasi Loader Mengenang (Detik)
+                  </p>
+                  <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                    Atur berapa detik bilah pemuatan berjalan di sampul mengenang sebelum tombol Buka aktif (0–20 detik). Isi 0 untuk langsung aktif.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    step={0.5}
+                    aria-label="Durasi loader mengenang dalam detik"
+                    value={memorial.loaderSeconds ?? 4.5}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setMemorial((p) => ({
+                        ...p,
+                        loaderSeconds: Number.isFinite(val)
+                          ? Math.max(0, Math.min(20, val))
+                          : 4.5,
+                      }));
+                    }}
+                    className="w-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-sm font-extrabold text-center text-[var(--ink)] tabular-nums outline-none focus:border-teal-300/60"
+                  />
+                  <span className="text-xs font-semibold text-[var(--ink-muted)]">detik</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[0, 2, 3, 4.5, 6, 8, 10].map((sec) => {
+                  const selected = Number(memorial.loaderSeconds ?? 4.5) === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setMemorial((p) => ({ ...p, loaderSeconds: sec }))}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold border cursor-pointer tabular-nums transition ${
+                        selected
+                          ? 'bg-teal-600 text-white border-teal-500'
+                          : 'bg-[var(--surface-strong)] text-[var(--ink-muted)] border-[var(--border-subtle)] hover:text-[var(--ink)] hover:border-teal-300/50'
+                      }`}
+                    >
+                      {sec === 0 ? 'Instan (0s)' : `${sec} dtk`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
                 type="button"
@@ -1402,6 +1491,391 @@ export function AdminPanelView({
               >
                 <Save className="w-3.5 h-3.5" />
                 {saving ? 'Menyimpan...' : 'Simpan Dedikasi'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* META SEO & GOOGLE ADSENSE */}
+        {section === 'seo' && (
+          <form
+            onSubmit={handleSaveSeo}
+            className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-5"
+            style={{ boxShadow: 'var(--shadow-card)' }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
+                  Meta SEO &amp; Google AdSense
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  Semua tag mesin pencari, OpenGraph, Twitter Card, verifikasi webmaster, Schema.org JSON-LD, dan skrip Google AdSense langsung disuntikkan ke bagian <strong>&lt;head&gt;</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSeo({ ...DEFAULT_SEO_CONFIG })}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-bold text-[var(--ink)] hover:border-teal-300/50 cursor-pointer transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Default
+              </button>
+            </div>
+
+            {/* Live Search Result Preview */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-4 space-y-1 text-left">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Pratinjau Hasil Pencarian Google
+              </p>
+              <p className="text-[11px] text-emerald-700 truncate">
+                {seo.canonicalUrl || (typeof window !== 'undefined' ? `${window.location.origin}/` : 'https://lenteraayat.id/')}
+              </p>
+              <p className="text-[16px] font-semibold text-[#1a0dab] leading-snug line-clamp-1">
+                {seo.siteTitle || "Lentera Ayat — Mushaf Al-Qur'an Digital"}
+              </p>
+              <p className="text-[12px] text-[#4d5156] leading-relaxed line-clamp-2">
+                {seo.metaDescription || 'Deskripsi singkat situs akan tampil di sini.'}
+              </p>
+            </div>
+
+            {/* Search Engine Utama */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
+              <p className="text-xs font-bold text-[var(--primary-ink)]">1. Mesin Pencari Utama (Google / Bing / Yandex)</p>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[var(--ink)]">Judul Situs (&lt;title&gt;)</span>
+                    <span className="text-[10px] text-[var(--ink-muted)] tabular-nums">
+                      {seo.siteTitle.length}/60 ideal
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={seo.siteTitle}
+                    onChange={(e) => setSeo((p) => ({ ...p, siteTitle: e.target.value }))}
+                    placeholder="Lentera Ayat — Mushaf Al-Qur'an Digital"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">Author / Penerbit</span>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={seo.author}
+                    onChange={(e) => setSeo((p) => ({ ...p, author: e.target.value }))}
+                    placeholder="Lentera Ayat"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[var(--ink)]">Meta Description</span>
+                  <span className="text-[10px] text-[var(--ink-muted)] tabular-nums">
+                    {seo.metaDescription.length}/160 ideal
+                  </span>
+                </div>
+                <textarea
+                  rows={3}
+                  maxLength={320}
+                  value={seo.metaDescription}
+                  onChange={(e) => setSeo((p) => ({ ...p, metaDescription: e.target.value }))}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60 resize-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Meta Keywords (pisahkan dengan koma)</span>
+                <textarea
+                  rows={2}
+                  maxLength={400}
+                  value={seo.metaKeywords}
+                  onChange={(e) => setSeo((p) => ({ ...p, metaKeywords: e.target.value }))}
+                  placeholder="Al-Qur'an digital, Tajwid interaktif, Jadwal Sholat, Dzikir, Doa"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60 resize-none"
+                />
+              </label>
+
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <label className="block space-y-1 sm:col-span-2">
+                  <span className="text-xs font-bold text-[var(--ink)]">Canonical URL (Opsional)</span>
+                  <input
+                    type="url"
+                    maxLength={500}
+                    value={seo.canonicalUrl}
+                    onChange={(e) => setSeo((p) => ({ ...p, canonicalUrl: e.target.value }))}
+                    placeholder="https://domainanda.com/"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">Robots</span>
+                  <select
+                    value={seo.robots}
+                    onChange={(e) =>
+                      setSeo((p) => ({ ...p, robots: e.target.value as AppSeoConfig['robots'] }))
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60 cursor-pointer"
+                  >
+                    <option value="index, follow">index, follow</option>
+                    <option value="index, nofollow">index, nofollow</option>
+                    <option value="noindex, follow">noindex, follow</option>
+                    <option value="noindex, nofollow">noindex, nofollow</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">Theme Color &amp; Bahasa</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      aria-label="Theme color browser"
+                      value={seo.themeColor}
+                      onChange={(e) => setSeo((p) => ({ ...p, themeColor: e.target.value }))}
+                      className="w-10 h-8 rounded-lg border border-[var(--border-subtle)] bg-transparent cursor-pointer shrink-0"
+                    />
+                    <input
+                      type="text"
+                      maxLength={12}
+                      value={seo.language}
+                      onChange={(e) => setSeo((p) => ({ ...p, language: e.target.value }))}
+                      placeholder="id"
+                      aria-label="Kode bahasa HTML"
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                    />
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            {/* OpenGraph & Twitter Card */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
+              <p className="text-xs font-bold text-[var(--primary-ink)]">2. OpenGraph (WhatsApp / Facebook / Telegram) &amp; Twitter Card</p>
+              <div className="grid sm:grid-cols-3 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">og:site_name</span>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={seo.ogSiteName}
+                    onChange={(e) => setSeo((p) => ({ ...p, ogSiteName: e.target.value }))}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">og:type</span>
+                  <select
+                    value={seo.ogType}
+                    onChange={(e) =>
+                      setSeo((p) => ({ ...p, ogType: e.target.value as AppSeoConfig['ogType'] }))
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60 cursor-pointer"
+                  >
+                    <option value="website">website</option>
+                    <option value="article">article</option>
+                  </select>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">og:locale</span>
+                  <input
+                    type="text"
+                    maxLength={16}
+                    value={seo.ogLocale}
+                    onChange={(e) => setSeo((p) => ({ ...p, ogLocale: e.target.value }))}
+                    placeholder="id_ID"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">og:title (kosong = ikuti Judul Situs)</span>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={seo.ogTitle}
+                    onChange={(e) => setSeo((p) => ({ ...p, ogTitle: e.target.value }))}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">og:image URL (1200×630 ideal)</span>
+                  <input
+                    type="url"
+                    maxLength={500}
+                    value={seo.ogImageUrl}
+                    onChange={(e) => setSeo((p) => ({ ...p, ogImageUrl: e.target.value }))}
+                    placeholder="https://domainanda.com/og-cover.png"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">og:description (kosong = ikuti Meta Description)</span>
+                <textarea
+                  rows={2}
+                  maxLength={320}
+                  value={seo.ogDescription}
+                  onChange={(e) => setSeo((p) => ({ ...p, ogDescription: e.target.value }))}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60 resize-none"
+                />
+              </label>
+
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">twitter:card</span>
+                  <select
+                    value={seo.twitterCard}
+                    onChange={(e) =>
+                      setSeo((p) => ({
+                        ...p,
+                        twitterCard: e.target.value as AppSeoConfig['twitterCard'],
+                      }))
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60 cursor-pointer"
+                  >
+                    <option value="summary_large_image">summary_large_image</option>
+                    <option value="summary">summary</option>
+                  </select>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">twitter:site (@akun)</span>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={seo.twitterSite}
+                    onChange={(e) => setSeo((p) => ({ ...p, twitterSite: e.target.value }))}
+                    placeholder="@lenteraayat"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">twitter:image URL (Opsional)</span>
+                  <input
+                    type="url"
+                    maxLength={500}
+                    value={seo.twitterImageUrl}
+                    onChange={(e) => setSeo((p) => ({ ...p, twitterImageUrl: e.target.value }))}
+                    placeholder="Kosong = ikuti og:image"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Webmaster Verification & JSON-LD */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
+              <p className="text-xs font-bold text-[var(--primary-ink)]">3. Verifikasi Webmaster &amp; Schema.org (JSON-LD)</p>
+              <div className="grid sm:grid-cols-3 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">Google Search Console</span>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={seo.googleSiteVerification}
+                    onChange={(e) =>
+                      setSeo((p) => ({ ...p, googleSiteVerification: e.target.value }))
+                    }
+                    placeholder="Kode content verifikasi"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">Bing Webmaster (msvalidate.01)</span>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={seo.bingSiteVerification}
+                    onChange={(e) =>
+                      setSeo((p) => ({ ...p, bingSiteVerification: e.target.value }))
+                    }
+                    placeholder="Kode verifikasi Bing"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">Yandex Verification</span>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={seo.yandexVerification}
+                    onChange={(e) =>
+                      setSeo((p) => ({ ...p, yandexVerification: e.target.value }))
+                    }
+                    placeholder="Kode verifikasi Yandex"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                </label>
+              </div>
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3.5 py-2.5 cursor-pointer">
+                <div>
+                  <p className="text-xs font-bold text-[var(--ink)]">Aktifkan Data Terstruktur Schema.org (JSON-LD)</p>
+                  <p className="text-[11px] text-[var(--ink-muted)]">
+                    Membantu Google memahami LenteraAyat sebagai aplikasi web resmi untuk rich snippet.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={seo.enableJsonLd}
+                  onChange={(e) => setSeo((p) => ({ ...p, enableJsonLd: e.target.checked }))}
+                  className="w-4 h-4 accent-teal-600 cursor-pointer shrink-0"
+                />
+              </label>
+            </div>
+
+            {/* Google AdSense */}
+            <div className="rounded-2xl border border-amber-400/30 bg-[var(--surface)] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-[var(--primary-ink)]">4. Google AdSense</p>
+                  <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                    Menyuntikkan meta <code>google-adsense-account</code> dan skrip resmi <code>adsbygoogle.js</code> ke dalam <code>&lt;head&gt;</code> secara aman.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  aria-label="Aktifkan Google AdSense"
+                  checked={seo.adsenseEnabled}
+                  onChange={(e) => setSeo((p) => ({ ...p, adsenseEnabled: e.target.checked }))}
+                  className="w-4 h-4 accent-teal-600 cursor-pointer shrink-0"
+                />
+              </div>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Publisher ID Google AdSense</span>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={seo.adsenseClientId}
+                  onChange={(e) => setSeo((p) => ({ ...p, adsenseClientId: e.target.value.trim() }))}
+                  placeholder="ca-pub-XXXXXXXXXXXXXXXX"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-mono text-[var(--ink)] outline-none focus:border-teal-300/60"
+                />
+                {seo.adsenseClientId && !ADSENSE_ID_RE.test(seo.adsenseClientId) && (
+                  <p className="text-[11px] font-semibold text-rose-400">
+                    Format harus dimulai dengan <strong>ca-pub-</strong> diikuti 10–20 digit angka.
+                  </p>
+                )}
+              </label>
+              <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
+                Catatan: Pastikan domain sudah disetujui Google AdSense dan Anda memasang file <code>ads.txt</code> di root domain publik bila diperlukan oleh akun AdSense Anda.
+              </p>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan SEO & AdSense'}
               </button>
             </div>
           </form>

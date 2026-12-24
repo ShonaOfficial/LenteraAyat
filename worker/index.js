@@ -50,6 +50,39 @@ const DEFAULT_MEMORIAL = {
   prayer:
     "Ayah, terima kasih atas setiap peluh, doa, dan kasih sayang yang tak pernah putus. Semoga Allah SWT melapangkan kuburmu, mengampuni segala khilafmu, dan menjadikan setiap ayat Al-Qur'an, doa, serta dzikir yang terucap di LenteraAyat ini sebagai cahaya penerang dan amal jariyah yang terus mengalir untukmu.",
   fatihah: "Aamiin Ya Rabbal 'Alamin · Al-Fatihah untuk Ayah",
+  loaderSeconds: 4.5,
+};
+
+const DEFAULT_SEO = {
+  siteTitle: "Lentera Ayat — Mushaf Al-Qur'an Digital",
+  metaDescription:
+    "Mushaf Al-Qur'an digital dengan Tajwid interaktif, sinkronisasi bacaan Tartil per kata, Tasbih digital, Jadwal Sholat, Dzikir & Doa, Kuis Al-Qur'an, Kisah Nabi, dan Audio Ruqyah.",
+  metaKeywords:
+    "Al-Qur'an digital, Mushaf Indonesia, Tajwid interaktif, Tartil per kata, Jadwal Sholat, Arah Kiblat, Dzikir dan Doa, Tasbih digital, Kisah Nabi, Ruqyah",
+  author: 'Lentera Ayat',
+  canonicalUrl: '',
+  robots: 'index, follow',
+  themeColor: '#06211f',
+  language: 'id',
+  ogType: 'website',
+  ogSiteName: 'Lentera Ayat',
+  ogLocale: 'id_ID',
+  ogTitle: "Lentera Ayat — Mushaf Al-Qur'an Digital",
+  ogDescription:
+    "Mushaf Al-Qur'an digital dengan Tajwid interaktif, sinkronisasi bacaan Tartil per kata, Tasbih digital, Jadwal Sholat, Dzikir & Doa, Kuis Al-Qur'an, Kisah Nabi, dan Audio Ruqyah.",
+  ogImageUrl: '',
+  twitterCard: 'summary_large_image',
+  twitterSite: '',
+  twitterTitle: "Lentera Ayat — Mushaf Al-Qur'an Digital",
+  twitterDescription:
+    "Mushaf Al-Qur'an digital dengan Tajwid interaktif, sinkronisasi bacaan Tartil per kata, Tasbih digital, Jadwal Sholat, Dzikir & Doa, Kuis Al-Qur'an, Kisah Nabi, dan Audio Ruqyah.",
+  twitterImageUrl: '',
+  googleSiteVerification: '',
+  bingSiteVerification: '',
+  yandexVerification: '',
+  enableJsonLd: true,
+  adsenseEnabled: false,
+  adsenseClientId: '',
 };
 
 function sanitizeSafeUrl(raw) {
@@ -123,6 +156,10 @@ function sanitizeSupportConfig(raw) {
 
 function sanitizeMemorialConfig(raw) {
   const obj = raw && typeof raw === 'object' ? raw : {};
+  const rawSec = Number(obj.loaderSeconds);
+  const loaderSeconds = Number.isFinite(rawSec)
+    ? Math.round(Math.max(0, Math.min(20, rawSec)) * 2) / 2
+    : DEFAULT_MEMORIAL.loaderSeconds;
   return {
     badge: String(obj.badge || DEFAULT_MEMORIAL.badge).trim().slice(0, 120),
     arabicFull: String(obj.arabicFull || DEFAULT_MEMORIAL.arabicFull).trim().slice(0, 240),
@@ -132,6 +169,51 @@ function sanitizeMemorialConfig(raw) {
     death: String(obj.death || DEFAULT_MEMORIAL.death).trim().slice(0, 120),
     prayer: String(obj.prayer || DEFAULT_MEMORIAL.prayer).trim().slice(0, 600),
     fatihah: String(obj.fatihah || DEFAULT_MEMORIAL.fatihah).trim().slice(0, 160),
+    loaderSeconds,
+  };
+}
+
+const ALLOWED_ROBOTS = new Set([
+  'index, follow',
+  'index, nofollow',
+  'noindex, follow',
+  'noindex, nofollow',
+]);
+const ADSENSE_ID_RE = /^ca-pub-\d{10,20}$/;
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function sanitizeSeoConfig(raw) {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const rawRobots = String(obj.robots || DEFAULT_SEO.robots).trim();
+  const rawTheme = String(obj.themeColor || DEFAULT_SEO.themeColor).trim();
+  const rawClientId = String(obj.adsenseClientId || '').trim();
+  const cleanClientId = ADSENSE_ID_RE.test(rawClientId) ? rawClientId : '';
+  return {
+    siteTitle: String(obj.siteTitle ?? DEFAULT_SEO.siteTitle).trim().slice(0, 100) || DEFAULT_SEO.siteTitle,
+    metaDescription: String(obj.metaDescription ?? DEFAULT_SEO.metaDescription).trim().slice(0, 320),
+    metaKeywords: String(obj.metaKeywords ?? DEFAULT_SEO.metaKeywords).trim().slice(0, 400),
+    author: String(obj.author ?? DEFAULT_SEO.author).trim().slice(0, 100),
+    canonicalUrl: sanitizeSafeUrl(obj.canonicalUrl),
+    robots: ALLOWED_ROBOTS.has(rawRobots) ? rawRobots : 'index, follow',
+    themeColor: HEX_COLOR_RE.test(rawTheme) ? rawTheme : DEFAULT_SEO.themeColor,
+    language: String(obj.language || DEFAULT_SEO.language).trim().replace(/[^a-zA-Z-]/g, '').slice(0, 12) || 'id',
+    ogType: obj.ogType === 'article' ? 'article' : 'website',
+    ogSiteName: String(obj.ogSiteName ?? DEFAULT_SEO.ogSiteName).trim().slice(0, 100),
+    ogLocale: String(obj.ogLocale || DEFAULT_SEO.ogLocale).trim().replace(/[^a-zA-Z_]/g, '').slice(0, 16) || 'id_ID',
+    ogTitle: String(obj.ogTitle ?? '').trim().slice(0, 120),
+    ogDescription: String(obj.ogDescription ?? '').trim().slice(0, 320),
+    ogImageUrl: sanitizeSafeUrl(obj.ogImageUrl),
+    twitterCard: obj.twitterCard === 'summary' ? 'summary' : 'summary_large_image',
+    twitterSite: String(obj.twitterSite || '').trim().slice(0, 60),
+    twitterTitle: String(obj.twitterTitle ?? '').trim().slice(0, 120),
+    twitterDescription: String(obj.twitterDescription ?? '').trim().slice(0, 320),
+    twitterImageUrl: sanitizeSafeUrl(obj.twitterImageUrl),
+    googleSiteVerification: String(obj.googleSiteVerification || '').trim().replace(/[<>"']/g, '').slice(0, 120),
+    bingSiteVerification: String(obj.bingSiteVerification || '').trim().replace(/[<>"']/g, '').slice(0, 120),
+    yandexVerification: String(obj.yandexVerification || '').trim().replace(/[<>"']/g, '').slice(0, 120),
+    enableJsonLd: obj.enableJsonLd !== false,
+    adsenseEnabled: Boolean(obj.adsenseEnabled && cleanClientId),
+    adsenseClientId: cleanClientId,
   };
 }
 
@@ -451,8 +533,8 @@ async function readGlobalStats(db) {
 
 async function readAppConfig(db) {
   const rows = await db
-    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?, ?, ?, ?, ?)')
-    .bind('announcement', 'changelog', 'doaList', 'support', 'memorial', 'menuOrder')
+    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?, ?, ?, ?, ?, ?)')
+    .bind('announcement', 'changelog', 'doaList', 'support', 'memorial', 'menuOrder', 'seo')
     .all();
 
   const map = new Map();
@@ -494,6 +576,7 @@ async function readAppConfig(db) {
     support: sanitizeSupportConfig(map.get('support')),
     memorial: sanitizeMemorialConfig(map.get('memorial')),
     menuOrder: sanitizeMenuOrder(map.get('menuOrder')),
+    seo: sanitizeSeoConfig(map.get('seo')),
   };
 }
 
@@ -853,6 +936,16 @@ async function handleApi(request, env, path) {
              VALUES (?, ?, ?)
              ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
           ).bind('menuOrder', JSON.stringify(sanitizeMenuOrder(body.menuOrder)), now)
+        );
+      }
+
+      if (body.seo && typeof body.seo === 'object') {
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind('seo', JSON.stringify(sanitizeSeoConfig(body.seo)), now)
         );
       }
 

@@ -71,6 +71,35 @@ interface AppMemorialConfig {
   death: string;
   prayer: string;
   fatihah: string;
+  loaderSeconds: number;
+}
+
+interface AppSeoConfig {
+  siteTitle: string;
+  metaDescription: string;
+  metaKeywords: string;
+  author: string;
+  canonicalUrl: string;
+  robots: 'index, follow' | 'index, nofollow' | 'noindex, follow' | 'noindex, nofollow';
+  themeColor: string;
+  language: string;
+  ogType: 'website' | 'article';
+  ogSiteName: string;
+  ogLocale: string;
+  ogTitle: string;
+  ogDescription: string;
+  ogImageUrl: string;
+  twitterCard: 'summary_large_image' | 'summary';
+  twitterSite: string;
+  twitterTitle: string;
+  twitterDescription: string;
+  twitterImageUrl: string;
+  googleSiteVerification: string;
+  bingSiteVerification: string;
+  yandexVerification: string;
+  enableJsonLd: boolean;
+  adsenseEnabled: boolean;
+  adsenseClientId: string;
 }
 
 type MenuBadge = 'none' | 'new' | 'coming_soon';
@@ -161,6 +190,39 @@ const DEFAULT_MEMORIAL: AppMemorialConfig = {
   prayer:
     "Ayah, terima kasih atas setiap peluh, doa, dan kasih sayang yang tak pernah putus. Semoga Allah SWT melapangkan kuburmu, mengampuni segala khilafmu, dan menjadikan setiap ayat Al-Qur'an, doa, serta dzikir yang terucap di LenteraAyat ini sebagai cahaya penerang dan amal jariyah yang terus mengalir untukmu.",
   fatihah: "Aamiin Ya Rabbal 'Alamin · Al-Fatihah untuk Ayah",
+  loaderSeconds: 4.5,
+};
+
+const DEFAULT_SEO: AppSeoConfig = {
+  siteTitle: "Lentera Ayat — Mushaf Al-Qur'an Digital",
+  metaDescription:
+    "Mushaf Al-Qur'an digital dengan Tajwid interaktif, sinkronisasi bacaan Tartil per kata, Tasbih digital, Jadwal Sholat, Dzikir & Doa, Kuis Al-Qur'an, Kisah Nabi, dan Audio Ruqyah.",
+  metaKeywords:
+    "Al-Qur'an digital, Mushaf Indonesia, Tajwid interaktif, Tartil per kata, Jadwal Sholat, Arah Kiblat, Dzikir dan Doa, Tasbih digital, Kisah Nabi, Ruqyah",
+  author: 'Lentera Ayat',
+  canonicalUrl: '',
+  robots: 'index, follow',
+  themeColor: '#06211f',
+  language: 'id',
+  ogType: 'website',
+  ogSiteName: 'Lentera Ayat',
+  ogLocale: 'id_ID',
+  ogTitle: "Lentera Ayat — Mushaf Al-Qur'an Digital",
+  ogDescription:
+    "Mushaf Al-Qur'an digital dengan Tajwid interaktif, sinkronisasi bacaan Tartil per kata, Tasbih digital, Jadwal Sholat, Dzikir & Doa, Kuis Al-Qur'an, Kisah Nabi, dan Audio Ruqyah.",
+  ogImageUrl: '',
+  twitterCard: 'summary_large_image',
+  twitterSite: '',
+  twitterTitle: "Lentera Ayat — Mushaf Al-Qur'an Digital",
+  twitterDescription:
+    "Mushaf Al-Qur'an digital dengan Tajwid interaktif, sinkronisasi bacaan Tartil per kata, Tasbih digital, Jadwal Sholat, Dzikir & Doa, Kuis Al-Qur'an, Kisah Nabi, dan Audio Ruqyah.",
+  twitterImageUrl: '',
+  googleSiteVerification: '',
+  bingSiteVerification: '',
+  yandexVerification: '',
+  enableJsonLd: true,
+  adsenseEnabled: false,
+  adsenseClientId: '',
 };
 
 // In-memory store (replaces Cloudflare D1 binding env.DB)
@@ -218,6 +280,7 @@ const appSettings = new Map<string, unknown>([
       badge: DEFAULT_MENU_BADGES[id] || 'none',
     })),
   ],
+  ['seo', { ...DEFAULT_SEO }],
 ]);
 
 function readWranglerVar(name: string): string {
@@ -330,6 +393,10 @@ function sanitizeSupportConfig(raw: unknown): AppSupportConfig {
 
 function sanitizeMemorialConfig(raw: unknown): AppMemorialConfig {
   const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const rawSec = Number(obj.loaderSeconds);
+  const loaderSeconds = Number.isFinite(rawSec)
+    ? Math.round(Math.max(0, Math.min(20, rawSec)) * 2) / 2
+    : DEFAULT_MEMORIAL.loaderSeconds;
   return {
     badge: String(obj.badge || DEFAULT_MEMORIAL.badge).trim().slice(0, 120),
     arabicFull: String(obj.arabicFull || DEFAULT_MEMORIAL.arabicFull).trim().slice(0, 240),
@@ -339,7 +406,127 @@ function sanitizeMemorialConfig(raw: unknown): AppMemorialConfig {
     death: String(obj.death || DEFAULT_MEMORIAL.death).trim().slice(0, 120),
     prayer: String(obj.prayer || DEFAULT_MEMORIAL.prayer).trim().slice(0, 600),
     fatihah: String(obj.fatihah || DEFAULT_MEMORIAL.fatihah).trim().slice(0, 160),
+    loaderSeconds,
   };
+}
+
+const ALLOWED_ROBOTS = new Set([
+  'index, follow',
+  'index, nofollow',
+  'noindex, follow',
+  'noindex, nofollow',
+]);
+const ADSENSE_ID_RE = /^ca-pub-\d{10,20}$/;
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function sanitizeSeoConfig(raw: unknown): AppSeoConfig {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const rawRobots = String(obj.robots || DEFAULT_SEO.robots).trim();
+  const rawTheme = String(obj.themeColor || DEFAULT_SEO.themeColor).trim();
+  const rawClientId = String(obj.adsenseClientId || '').trim();
+  const cleanClientId = ADSENSE_ID_RE.test(rawClientId) ? rawClientId : '';
+  return {
+    siteTitle: String(obj.siteTitle ?? DEFAULT_SEO.siteTitle).trim().slice(0, 100) || DEFAULT_SEO.siteTitle,
+    metaDescription: String(obj.metaDescription ?? DEFAULT_SEO.metaDescription).trim().slice(0, 320),
+    metaKeywords: String(obj.metaKeywords ?? DEFAULT_SEO.metaKeywords).trim().slice(0, 400),
+    author: String(obj.author ?? DEFAULT_SEO.author).trim().slice(0, 100),
+    canonicalUrl: sanitizeSafeUrl(obj.canonicalUrl),
+    robots: (ALLOWED_ROBOTS.has(rawRobots) ? rawRobots : 'index, follow') as AppSeoConfig['robots'],
+    themeColor: HEX_COLOR_RE.test(rawTheme) ? rawTheme : DEFAULT_SEO.themeColor,
+    language: String(obj.language || DEFAULT_SEO.language).trim().replace(/[^a-zA-Z-]/g, '').slice(0, 12) || 'id',
+    ogType: obj.ogType === 'article' ? 'article' : 'website',
+    ogSiteName: String(obj.ogSiteName ?? DEFAULT_SEO.ogSiteName).trim().slice(0, 100),
+    ogLocale: String(obj.ogLocale || DEFAULT_SEO.ogLocale).trim().replace(/[^a-zA-Z_]/g, '').slice(0, 16) || 'id_ID',
+    ogTitle: String(obj.ogTitle ?? '').trim().slice(0, 120),
+    ogDescription: String(obj.ogDescription ?? '').trim().slice(0, 320),
+    ogImageUrl: sanitizeSafeUrl(obj.ogImageUrl),
+    twitterCard: obj.twitterCard === 'summary' ? 'summary' : 'summary_large_image',
+    twitterSite: String(obj.twitterSite || '').trim().slice(0, 60),
+    twitterTitle: String(obj.twitterTitle ?? '').trim().slice(0, 120),
+    twitterDescription: String(obj.twitterDescription ?? '').trim().slice(0, 320),
+    twitterImageUrl: sanitizeSafeUrl(obj.twitterImageUrl),
+    googleSiteVerification: String(obj.googleSiteVerification || '').trim().replace(/[<>"']/g, '').slice(0, 120),
+    bingSiteVerification: String(obj.bingSiteVerification || '').trim().replace(/[<>"']/g, '').slice(0, 120),
+    yandexVerification: String(obj.yandexVerification || '').trim().replace(/[<>"']/g, '').slice(0, 120),
+    enableJsonLd: obj.enableJsonLd !== false,
+    adsenseEnabled: Boolean(obj.adsenseEnabled && cleanClientId),
+    adsenseClientId: cleanClientId,
+  };
+}
+
+function escapeHtmlAttr(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function injectSeoIntoHtml(html: string, seo: AppSeoConfig): string {
+  const tags: string[] = [];
+  const addMeta = (attr: 'name' | 'property', key: string, value: string) => {
+    const v = (value || '').trim();
+    if (v) tags.push(`<meta ${attr}="${key}" content="${escapeHtmlAttr(v)}" />`);
+  };
+  const ogTitle = seo.ogTitle || seo.siteTitle;
+  const ogDesc = seo.ogDescription || seo.metaDescription;
+  const twTitle = seo.twitterTitle || ogTitle;
+  const twDesc = seo.twitterDescription || ogDesc;
+  const twImg = seo.twitterImageUrl || seo.ogImageUrl;
+
+  addMeta('name', 'description', seo.metaDescription);
+  addMeta('name', 'keywords', seo.metaKeywords);
+  addMeta('name', 'author', seo.author);
+  addMeta('name', 'robots', seo.robots);
+  addMeta('name', 'theme-color', seo.themeColor);
+  if (seo.canonicalUrl) tags.push(`<link rel="canonical" href="${escapeHtmlAttr(seo.canonicalUrl)}" />`);
+  addMeta('property', 'og:type', seo.ogType);
+  addMeta('property', 'og:site_name', seo.ogSiteName);
+  addMeta('property', 'og:locale', seo.ogLocale);
+  if (seo.canonicalUrl) addMeta('property', 'og:url', seo.canonicalUrl);
+  addMeta('property', 'og:title', ogTitle);
+  addMeta('property', 'og:description', ogDesc);
+  addMeta('property', 'og:image', seo.ogImageUrl);
+  addMeta('name', 'twitter:card', seo.twitterCard);
+  addMeta('name', 'twitter:site', seo.twitterSite);
+  addMeta('name', 'twitter:title', twTitle);
+  addMeta('name', 'twitter:description', twDesc);
+  addMeta('name', 'twitter:image', twImg);
+  addMeta('name', 'google-site-verification', seo.googleSiteVerification);
+  addMeta('name', 'msvalidate.01', seo.bingSiteVerification);
+  addMeta('name', 'yandex-verification', seo.yandexVerification);
+  if (seo.adsenseEnabled && ADSENSE_ID_RE.test(seo.adsenseClientId)) {
+    addMeta('name', 'google-adsense-account', seo.adsenseClientId);
+    tags.push(
+      `<script id="la-adsense-script" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(seo.adsenseClientId)}" crossorigin="anonymous"></script>`
+    );
+  }
+  if (seo.enableJsonLd) {
+    const schema = {
+      '@context': 'https://schema.org',
+      '@type': 'WebApplication',
+      name: seo.ogSiteName || seo.siteTitle,
+      applicationCategory: 'LifestyleApplication',
+      operatingSystem: 'All',
+      inLanguage: seo.language || 'id',
+      ...(seo.canonicalUrl ? { url: seo.canonicalUrl } : {}),
+      description: seo.metaDescription,
+      ...(seo.ogImageUrl ? { image: seo.ogImageUrl } : {}),
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'IDR' },
+    };
+    const safeJson = JSON.stringify(schema).replace(/</g, '\\u003c');
+    tags.push(`<script id="la-jsonld" type="application/ld+json">${safeJson}</script>`);
+  }
+
+  let out = html
+    .replace(/<html lang="[^"]*">/i, `<html lang="${escapeHtmlAttr(seo.language || 'id')}">`)
+    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(seo.siteTitle)}</title>`)
+    .replace(/<meta\s+(?:name|property)="(?:description|keywords|author|robots|theme-color|og:[^"]+|twitter:[^"]+|google-site-verification|msvalidate\.01|yandex-verification|google-adsense-account)"[^>]*>\s*/gi, '')
+    .replace(/<link\s+rel="canonical"[^>]*>\s*/gi, '')
+    .replace(/<script\s+id="la-jsonld"[^>]*>[\s\S]*?<\/script>\s*/gi, '')
+    .replace(/<script\s+id="la-adsense-script"[^>]*><\/script>\s*/gi, '');
+  return out.replace('</head>', `    ${tags.join('\n    ')}\n  </head>`);
 }
 
 function sanitizeMenuOrder(raw: unknown): AppMenuItemConfig[] {
@@ -374,6 +561,7 @@ function getAppConfig(): {
   support: AppSupportConfig;
   memorial: AppMemorialConfig;
   menuOrder: AppMenuItemConfig[];
+  seo: AppSeoConfig;
 } {
   const rawAnn = appSettings.get('announcement') as Partial<AppAnnouncement> | undefined;
   const announcement: AppAnnouncement =
@@ -409,6 +597,7 @@ function getAppConfig(): {
     support: sanitizeSupportConfig(appSettings.get('support')),
     memorial: sanitizeMemorialConfig(appSettings.get('memorial')),
     menuOrder: sanitizeMenuOrder(appSettings.get('menuOrder')),
+    seo: sanitizeSeoConfig(appSettings.get('seo')),
   };
 }
 
@@ -806,6 +995,11 @@ async function startServer() {
       updated = true;
     }
 
+    if (body.seo && typeof body.seo === 'object') {
+      appSettings.set('seo', sanitizeSeoConfig(body.seo));
+      updated = true;
+    }
+
     if (!updated) {
       res.status(400).json({ ok: false, error: 'NOTHING_TO_UPDATE' });
       return;
@@ -827,9 +1021,17 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    const indexHtmlPath = path.join(distDir, 'index.html');
+    app.use(express.static(distDir, { index: false }));
     app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      try {
+        const rawHtml = fs.readFileSync(indexHtmlPath, 'utf-8');
+        const injected = injectSeoIntoHtml(rawHtml, getAppConfig().seo);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(injected);
+      } catch {
+        res.sendFile(indexHtmlPath);
+      }
     });
   }
 
