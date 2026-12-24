@@ -21,7 +21,8 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { CloudAuth, QuizMode, TabId } from '../types';
+import { DEFAULT_MENU_BADGES } from '../data/constants';
+import type { AppMenuItemConfig, CloudAuth, MenuBadge, QuizMode, TabId } from '../types';
 import { BrandLogo } from './BrandLogo';
 
 interface SidebarProps {
@@ -39,6 +40,7 @@ interface SidebarProps {
   cloudAuth: CloudAuth;
   isAdmin?: boolean;
   appVersion?: string;
+  menuOrder?: AppMenuItemConfig[];
   onOpenAccount: () => void;
   onOpenLogin: () => void;
 }
@@ -48,11 +50,20 @@ interface NavRowProps {
   title: string;
   subtitle: string;
   badge?: string;
+  badgeTone?: 'new' | 'soon';
   icon: React.ReactNode;
   onClick: () => void;
 }
 
-function NavRow({ active, title, subtitle, badge, icon, onClick }: NavRowProps) {
+function NavRow({
+  active,
+  title,
+  subtitle,
+  badge,
+  badgeTone = 'new',
+  icon,
+  onClick,
+}: NavRowProps) {
   return (
     <button
       type="button"
@@ -84,7 +95,13 @@ function NavRow({ active, title, subtitle, badge, icon, onClick }: NavRowProps) 
             {title}
           </span>
           {badge && !active && (
-            <span className="bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 text-[8.5px] font-extrabold px-1.5 py-0.5 rounded-full shrink-0 shadow-[0_2px_8px_rgba(245,185,81,0.3)]">
+            <span
+              className={`text-[8.5px] font-extrabold px-1.5 py-0.5 rounded-full shrink-0 ${
+                badgeTone === 'soon'
+                  ? 'bg-slate-200/90 text-slate-800 dark:bg-slate-700 dark:text-slate-100'
+                  : 'bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shadow-[0_2px_8px_rgba(245,185,81,0.3)]'
+              }`}
+            >
               {badge}
             </span>
           )}
@@ -116,9 +133,25 @@ export function Sidebar({
   cloudAuth,
   isAdmin,
   appVersion = '1.0.0',
+  menuOrder,
   onOpenAccount,
   onOpenLogin,
 }: SidebarProps) {
+  const badgeMap = new Map<string, MenuBadge>();
+  if (Array.isArray(menuOrder)) {
+    for (const cfg of menuOrder) {
+      if (cfg.badge === 'none' || cfg.badge === 'new' || cfg.badge === 'coming_soon') {
+        badgeMap.set(cfg.id, cfg.badge);
+      }
+    }
+  }
+  const getLabelBadge = (id: string): { badge?: string; badgeTone?: 'new' | 'soon' } => {
+    const val: MenuBadge = badgeMap.get(id) ?? DEFAULT_MENU_BADGES[id] ?? 'none';
+    if (val === 'new') return { badge: 'BARU', badgeTone: 'new' };
+    if (val === 'coming_soon') return { badge: 'SOON', badgeTone: 'soon' };
+    return {};
+  };
+
   const handlePick = (action: () => void) => {
     action();
     if (mobileOpen) onToggleMobile();
@@ -234,6 +267,7 @@ export function Sidebar({
                 active={activeTab === 'kuis' && quizInitialMode === 'puzzle'}
                 title="Susun Ayat"
                 subtitle="Game hafalan ayat"
+                {...getLabelBadge('susun_ayat')}
                 icon={<LayoutGrid className="w-4 h-4" />}
                 onClick={() => handlePick(onOpenSusunAyat)}
               />
@@ -241,6 +275,7 @@ export function Sidebar({
                 active={activeTab === 'quran'}
                 title="Al-Qur'an"
                 subtitle="Baca & terjemahan"
+                {...getLabelBadge('quran')}
                 icon={<BookOpen className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('quran'))}
               />
@@ -248,6 +283,7 @@ export function Sidebar({
                 active={activeTab === 'iqra'}
                 title="Iqra & Tajwid"
                 subtitle="Hijaiyah, jilid & kuis"
+                {...getLabelBadge('iqra')}
                 icon={<BookText className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('iqra'))}
               />
@@ -255,6 +291,7 @@ export function Sidebar({
                 active={activeTab === 'kuis' && quizInitialMode !== 'puzzle'}
                 title="Kuis Ayat"
                 subtitle="Tebak ayat & arti"
+                {...getLabelBadge('kuis_ayat')}
                 icon={<HelpCircle className="w-4 h-4" />}
                 onClick={() => handlePick(onOpenQuiz)}
               />
@@ -269,6 +306,7 @@ export function Sidebar({
                 active={activeTab === 'doa'}
                 title="Doa-Doa"
                 subtitle="Kumpulan & doa kustom"
+                {...getLabelBadge('doa')}
                 icon={<Heart className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('doa'))}
               />
@@ -276,6 +314,7 @@ export function Sidebar({
                 active={activeTab === 'dzikir'}
                 title="Dzikir & Wirid"
                 subtitle="Wirid & dzikir kustom"
+                {...getLabelBadge('dzikir')}
                 icon={<Sparkles className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('dzikir'))}
               />
@@ -290,6 +329,7 @@ export function Sidebar({
                 active={activeTab === 'ruqyah'}
                 title="Ruqyah"
                 subtitle="Audio & ayat syifa'"
+                {...getLabelBadge('ruqyah')}
                 icon={<ShieldCheck className="w-4 h-4" />}
                 onClick={() => handlePick(onOpenRuqyah)}
               />
@@ -297,6 +337,7 @@ export function Sidebar({
                 active={activeTab === 'hadits'}
                 title="Kuis Hadits"
                 subtitle="Tebak hadits acak"
+                {...getLabelBadge('kuis_hadits')}
                 icon={<FileQuestion className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('hadits'))}
               />
@@ -304,7 +345,7 @@ export function Sidebar({
                 active={activeTab === 'ramadhan'}
                 title="Ramadhan"
                 subtitle="Imsakiyah & Khatam"
-                badge="BARU"
+                {...getLabelBadge('ramadhan')}
                 icon={<Moon className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('ramadhan'))}
               />
@@ -312,7 +353,7 @@ export function Sidebar({
                 active={activeTab === 'kiblat'}
                 title="Arah Kiblat"
                 subtitle="Kompas & derajat Ka'bah"
-                badge="BARU"
+                {...getLabelBadge('kiblat')}
                 icon={<Compass className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('kiblat'))}
               />
@@ -320,7 +361,7 @@ export function Sidebar({
                 active={activeTab === 'umroh'}
                 title="Panduan Umroh"
                 subtitle="Manasik & Thawaf"
-                badge="BARU"
+                {...getLabelBadge('umroh')}
                 icon={<ScrollText className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('umroh'))}
               />
@@ -328,7 +369,7 @@ export function Sidebar({
                 active={activeTab === 'sholat'}
                 title="Panduan Sholat"
                 subtitle="Wajib & Sunnah"
-                badge="BARU"
+                {...getLabelBadge('sholat')}
                 icon={<BookOpen className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('sholat'))}
               />
@@ -336,7 +377,7 @@ export function Sidebar({
                 active={activeTab === 'kisah_nabi'}
                 title="Kisah Nabi"
                 subtitle="25 nabi, ayat & audio"
-                badge="BARU"
+                {...getLabelBadge('kisah_nabi')}
                 icon={<BookText className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('kisah_nabi'))}
               />
@@ -344,7 +385,7 @@ export function Sidebar({
                 active={activeTab === 'kisah_sahabat'}
                 title="Kisah Sahabat"
                 subtitle="Teladan, ayat & audio"
-                badge="BARU"
+                {...getLabelBadge('kisah_sahabat')}
                 icon={<ScrollText className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('kisah_sahabat'))}
               />

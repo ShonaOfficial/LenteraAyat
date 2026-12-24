@@ -302,9 +302,12 @@ export interface AppMemorialConfig {
   fatihah: string;
 }
 
+export type MenuBadge = 'none' | 'new' | 'coming_soon';
+
 export interface AppMenuItemConfig {
   id: string;
   enabled: boolean;
+  badge?: MenuBadge;
 }
 
 export interface AppConfig {

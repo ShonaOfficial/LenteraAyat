@@ -1,6 +1,7 @@
 import type {
   DzikirItem,
   JuzStartEntry,
+  MenuBadge,
   RuqyahCategory,
   RuqyahCategoryKey,
   RuqyahTrack,
@@ -84,9 +85,21 @@ export const DEFAULT_MENU_ITEMS = [
   { id: 'kisah_sahabat', label: 'Kisah Sahabat', subtitle: 'Teladan, ayat & audio' },
 ] as const;
 
+export const DEFAULT_MENU_BADGES: Record<string, MenuBadge> = {
+  kuis_hadits: 'new',
+  ramadhan: 'new',
+  kiblat: 'new',
+  umroh: 'new',
+  sholat: 'new',
+  jenazah: 'new',
+  kisah_nabi: 'new',
+  kisah_sahabat: 'new',
+};
+
 export const DEFAULT_MENU_ORDER = DEFAULT_MENU_ITEMS.map((item) => ({
   id: item.id as string,
   enabled: true,
+  badge: (DEFAULT_MENU_BADGES[item.id] || 'none') as MenuBadge,
 }));
 
 export const QARI_OPTIONS = [

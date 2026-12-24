@@ -1402,6 +1402,7 @@ export default function App() {
           cloudAuth={cloudAuth}
           isAdmin={isAdmin}
           appVersion={appConfig.changelog.version}
+          menuOrder={appConfig.menuOrder}
           onOpenAccount={() => setActiveTab('settings')}
           onOpenLogin={() => setLoginModalOpen(true)}
         />

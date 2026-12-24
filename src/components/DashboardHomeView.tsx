@@ -30,12 +30,14 @@ import {
   INDONESIAN_CITIES,
   PRAYER_METHODS,
 } from '../data/learningContent';
+import { DEFAULT_MENU_BADGES } from '../data/constants';
 import type {
   AppAnnouncement,
   AppMenuItemConfig,
   CloudAuth,
   KhatamState,
   LastRead,
+  MenuBadge,
   TabId,
 } from '../types';
 import { fetchWithTimeout } from '../utils/helpers';
@@ -284,7 +286,6 @@ export function DashboardHomeView({
       id: 'kuis_hadits',
       title: 'Kuis Hadits',
       subtitle: 'Uji wawasan',
-      badge: 'BARU',
       tone: 'gold',
       icon: <FileQuestion className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('hadits'),
@@ -293,7 +294,6 @@ export function DashboardHomeView({
       id: 'ramadhan',
       title: 'Ramadhan',
       subtitle: 'Imsakiyah & Khatam',
-      badge: 'BARU',
       tone: 'gold',
       icon: <Moon className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('ramadhan'),
@@ -302,7 +302,6 @@ export function DashboardHomeView({
       id: 'kiblat',
       title: 'Arah Kiblat',
       subtitle: `${qiblaBearing}° dari Utara`,
-      badge: 'BARU',
       tone: 'gold',
       icon: <Compass className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('kiblat'),
@@ -311,7 +310,6 @@ export function DashboardHomeView({
       id: 'umroh',
       title: 'Panduan Umroh',
       subtitle: 'Manasik & Thawaf',
-      badge: 'BARU',
       tone: 'gold',
       icon: <Landmark className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('umroh'),
@@ -320,7 +318,6 @@ export function DashboardHomeView({
       id: 'sholat',
       title: 'Panduan Sholat',
       subtitle: 'Panduan lengkap',
-      badge: 'BARU',
       tone: 'gold',
       icon: <BookOpen className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('sholat'),
@@ -329,7 +326,6 @@ export function DashboardHomeView({
       id: 'jenazah',
       title: 'Panduan Jenazah',
       subtitle: 'Mandikan s/d Kuburkan',
-      badge: 'BARU',
       tone: 'gold',
       icon: <ScrollText className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('jenazah'),
@@ -346,7 +342,6 @@ export function DashboardHomeView({
       id: 'kisah_nabi',
       title: 'Kisah Nabi',
       subtitle: '25 nabi, ayat & audio',
-      badge: 'BARU',
       tone: 'gold',
       icon: <BookText className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('kisah_nabi'),
@@ -355,7 +350,6 @@ export function DashboardHomeView({
       id: 'kisah_sahabat',
       title: 'Kisah Sahabat',
       subtitle: 'Teladan, ayat & audio',
-      badge: 'BARU',
       tone: 'gold',
       icon: <ScrollText className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('kisah_sahabat'),
@@ -363,7 +357,27 @@ export function DashboardHomeView({
   ];
 
   const orderedTiles = useMemo(() => {
-    if (!menuOrder || menuOrder.length === 0) return tiles;
+    const badgeById = new Map<string, MenuBadge>();
+    if (Array.isArray(menuOrder)) {
+      for (const cfg of menuOrder) {
+        if (cfg.badge === 'none' || cfg.badge === 'new' || cfg.badge === 'coming_soon') {
+          badgeById.set(cfg.id, cfg.badge);
+        }
+      }
+    }
+
+    const applyBadge = (tile: (typeof tiles)[number]) => {
+      const status: MenuBadge = badgeById.get(tile.id) ?? DEFAULT_MENU_BADGES[tile.id] ?? 'none';
+      const isComingSoon = status === 'coming_soon';
+      return {
+        ...tile,
+        badge: status === 'new' ? 'BARU' : undefined,
+        comingSoon: isComingSoon,
+        onClick: isComingSoon ? () => onOpenComingSoon(tile.title) : tile.onClick,
+      };
+    };
+
+    if (!menuOrder || menuOrder.length === 0) return tiles.map(applyBadge);
     const byId = new Map(tiles.map((t) => [t.id, t]));
     const seen = new Set<string>();
     const result: typeof tiles = [];
@@ -371,10 +385,10 @@ export function DashboardHomeView({
       const tile = byId.get(cfg.id);
       if (!tile || seen.has(cfg.id)) continue;
       seen.add(cfg.id);
-      if (cfg.enabled !== false) result.push(tile);
+      if (cfg.enabled !== false) result.push(applyBadge(tile));
     }
     for (const tile of tiles) {
-      if (!seen.has(tile.id)) result.push(tile);
+      if (!seen.has(tile.id)) result.push(applyBadge(tile));
     }
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps

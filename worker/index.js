@@ -139,6 +139,19 @@ const DEFAULT_MENU_IDS = [
   'kisah_sahabat',
 ];
 
+const DEFAULT_MENU_BADGES = {
+  kuis_hadits: 'new',
+  ramadhan: 'new',
+  kiblat: 'new',
+  umroh: 'new',
+  sholat: 'new',
+  jenazah: 'new',
+  kisah_nabi: 'new',
+  kisah_sahabat: 'new',
+};
+
+const ALLOWED_MENU_BADGES = new Set(['none', 'new', 'coming_soon']);
+
 function sanitizeMenuOrder(raw) {
   const allowed = new Set(DEFAULT_MENU_IDS);
   const seen = new Set();
@@ -148,11 +161,17 @@ function sanitizeMenuOrder(raw) {
       const id = String(entry?.id || '').trim();
       if (!allowed.has(id) || seen.has(id)) continue;
       seen.add(id);
-      result.push({ id, enabled: entry?.enabled !== false });
+      const rawBadge = typeof entry?.badge === 'string' ? entry.badge.trim() : '';
+      const badge = ALLOWED_MENU_BADGES.has(rawBadge)
+        ? rawBadge
+        : DEFAULT_MENU_BADGES[id] || 'none';
+      result.push({ id, enabled: entry?.enabled !== false, badge });
     }
   }
   for (const id of DEFAULT_MENU_IDS) {
-    if (!seen.has(id)) result.push({ id, enabled: true });
+    if (!seen.has(id)) {
+      result.push({ id, enabled: true, badge: DEFAULT_MENU_BADGES[id] || 'none' });
+    }
   }
   return result;
 }

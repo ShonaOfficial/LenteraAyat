@@ -24,6 +24,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  DEFAULT_MENU_BADGES,
   DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
   DEFAULT_SUPPORT_CONFIG,
@@ -39,6 +40,7 @@ import type {
   AppMenuItemConfig,
   AppSupportConfig,
   CloudAuth,
+  MenuBadge,
 } from '../types';
 import { fetchAdminOverview, saveAdminSettings } from '../utils/cloudSync';
 import { formatDurationCompact } from '../utils/helpers';
@@ -65,6 +67,11 @@ const MENU_LABEL_MAP = new Map<string, { label: string; subtitle: string }>(
   DEFAULT_MENU_ITEMS.map((item) => [item.id, { label: item.label, subtitle: item.subtitle }])
 );
 
+function normalizeBadge(raw: unknown, id: string): MenuBadge {
+  if (raw === 'none' || raw === 'new' || raw === 'coming_soon') return raw;
+  return DEFAULT_MENU_BADGES[id] || 'none';
+}
+
 function normalizeMenuOrder(raw?: AppMenuItemConfig[]): AppMenuItemConfig[] {
   const seen = new Set<string>();
   const out: AppMenuItemConfig[] = [];
@@ -72,11 +79,21 @@ function normalizeMenuOrder(raw?: AppMenuItemConfig[]): AppMenuItemConfig[] {
     for (const entry of raw) {
       if (!MENU_LABEL_MAP.has(entry.id) || seen.has(entry.id)) continue;
       seen.add(entry.id);
-      out.push({ id: entry.id, enabled: entry.enabled !== false });
+      out.push({
+        id: entry.id,
+        enabled: entry.enabled !== false,
+        badge: normalizeBadge(entry.badge, entry.id),
+      });
     }
   }
   for (const def of DEFAULT_MENU_ORDER) {
-    if (!seen.has(def.id)) out.push({ id: def.id, enabled: true });
+    if (!seen.has(def.id)) {
+      out.push({
+        id: def.id,
+        enabled: true,
+        badge: DEFAULT_MENU_BADGES[def.id] || 'none',
+      });
+    }
   }
   return out;
 }
@@ -295,9 +312,9 @@ export function AdminPanelView({
       const updated = await saveAdminSettings(cloudAuth.token, { menuOrder });
       setMenuOrder(normalizeMenuOrder(updated.menuOrder));
       onConfigUpdated(updated);
-      onToast('Urutan Menu Ibadah & Belajar berhasil disimpan');
+      onToast('Urutan & label menu berhasil disimpan');
     } catch {
-      onToast('Gagal menyimpan urutan menu ke server');
+      onToast('Gagal menyimpan pengaturan menu ke server');
     } finally {
       setSaving(false);
     }
@@ -432,7 +449,7 @@ export function AdminPanelView({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {[
             { id: 'overview' as AdminSection, label: 'Ringkasan & Pengguna', Icon: Users },
-            { id: 'menu' as AdminSection, label: 'Urutan Menu', Icon: LayoutList },
+            { id: 'menu' as AdminSection, label: 'Menu & Label', Icon: LayoutList },
             { id: 'doa' as AdminSection, label: 'Doa & Dzikir', Icon: BookOpenText },
             { id: 'support' as AdminSection, label: 'Support & Donasi', Icon: Wallet },
             { id: 'memorial' as AdminSection, label: 'Dedikasi Ayah', Icon: Heart },
@@ -606,20 +623,31 @@ export function AdminPanelView({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
-                  Susun Urutan Menu Ibadah &amp; Belajar
+                  Atur Urutan &amp; Label Menu Ibadah &amp; Belajar
                 </h2>
                 <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                  Seret kartu (drag &amp; drop) atau gunakan tombol panah untuk mengatur posisi. Klik ikon mata untuk menampilkan atau menyembunyikan menu di halaman Beranda.
+                  Seret kartu atau gunakan panah untuk mengatur posisi, pilih label <strong>Baru</strong> / <strong>Coming Soon</strong> / <strong>Tanpa Label</strong> lewat dropdown, lalu klik ikon mata untuk menampilkan atau menyembunyikan menu.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setMenuOrder(normalizeMenuOrder(DEFAULT_MENU_ORDER))}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-bold text-[var(--ink)] hover:border-teal-300/50 transition cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Reset Bawaan
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMenuOrder((prev) => prev.map((m) => ({ ...m, badge: 'none' })))
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-bold text-[var(--ink-muted)] hover:text-rose-400 hover:border-rose-400/40 transition cursor-pointer"
+                >
+                  Hilangkan Semua Label
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMenuOrder(normalizeMenuOrder(DEFAULT_MENU_ORDER))}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-bold text-[var(--ink)] hover:border-teal-300/50 transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset Bawaan
+                </button>
+              </div>
             </div>
 
             <ul className="space-y-2">
@@ -658,16 +686,45 @@ export function AdminPanelView({
                         {idx + 1}
                       </span>
                       <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-bold text-[var(--ink)] truncate">
-                          {meta.label}
-                        </p>
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <p className="text-xs sm:text-sm font-bold text-[var(--ink)] truncate">
+                            {meta.label}
+                          </p>
+                          {(entry.badge || 'none') === 'new' && (
+                            <span className="text-[9px] font-extrabold tracking-wider uppercase px-1.5 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shrink-0">
+                              Baru
+                            </span>
+                          )}
+                          {(entry.badge || 'none') === 'coming_soon' && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-200/90 text-amber-950 shrink-0">
+                              Coming Soon
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-[var(--ink-muted)] truncate">
                           {meta.subtitle}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center flex-wrap justify-end gap-1.5 shrink-0">
+                      <select
+                        aria-label={`Label untuk ${meta.label}`}
+                        value={entry.badge || 'none'}
+                        onChange={(e) => {
+                          const nextBadge = e.target.value as MenuBadge;
+                          setMenuOrder((prev) =>
+                            prev.map((m) =>
+                              m.id === entry.id ? { ...m, badge: nextBadge } : m
+                            )
+                          );
+                        }}
+                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--ink)] outline-none focus:border-teal-300/60 cursor-pointer"
+                      >
+                        <option value="none">Tanpa Label</option>
+                        <option value="new">Baru</option>
+                        <option value="coming_soon">Coming Soon</option>
+                      </select>
                       <button
                         type="button"
                         onClick={() => handleMoveMenuItem(idx, idx - 1)}
@@ -718,7 +775,7 @@ export function AdminPanelView({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
               >
                 <Save className="w-3.5 h-3.5" />
-                {saving ? 'Menyimpan...' : 'Simpan Urutan Menu'}
+                {saving ? 'Menyimpan...' : 'Simpan Menu & Label'}
               </button>
             </div>
           </form>

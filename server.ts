@@ -73,9 +73,12 @@ interface AppMemorialConfig {
   fatihah: string;
 }
 
+type MenuBadge = 'none' | 'new' | 'coming_soon';
+
 interface AppMenuItemConfig {
   id: string;
   enabled: boolean;
+  badge: MenuBadge;
 }
 
 interface StoredUser {
@@ -188,13 +191,33 @@ const DEFAULT_MENU_IDS = [
   'kisah_sahabat',
 ];
 
+const DEFAULT_MENU_BADGES: Record<string, MenuBadge> = {
+  kuis_hadits: 'new',
+  ramadhan: 'new',
+  kiblat: 'new',
+  umroh: 'new',
+  sholat: 'new',
+  jenazah: 'new',
+  kisah_nabi: 'new',
+  kisah_sahabat: 'new',
+};
+
+const ALLOWED_MENU_BADGES = new Set<string>(['none', 'new', 'coming_soon']);
+
 const appSettings = new Map<string, unknown>([
   ['announcement', { ...DEFAULT_ANNOUNCEMENT }],
   ['changelog', { ...DEFAULT_CHANGELOG }],
   ['doaList', []],
   ['support', { ...DEFAULT_SUPPORT }],
   ['memorial', { ...DEFAULT_MEMORIAL }],
-  ['menuOrder', DEFAULT_MENU_IDS.map((id) => ({ id, enabled: true }))],
+  [
+    'menuOrder',
+    DEFAULT_MENU_IDS.map((id) => ({
+      id,
+      enabled: true,
+      badge: DEFAULT_MENU_BADGES[id] || 'none',
+    })),
+  ],
 ]);
 
 function readWranglerVar(name: string): string {
@@ -314,11 +337,17 @@ function sanitizeMenuOrder(raw: unknown): AppMenuItemConfig[] {
       const id = String(obj.id || '').trim();
       if (!allowed.has(id) || seen.has(id)) continue;
       seen.add(id);
-      result.push({ id, enabled: obj.enabled !== false });
+      const rawBadge = typeof obj.badge === 'string' ? obj.badge.trim() : '';
+      const badge: MenuBadge = ALLOWED_MENU_BADGES.has(rawBadge)
+        ? (rawBadge as MenuBadge)
+        : DEFAULT_MENU_BADGES[id] || 'none';
+      result.push({ id, enabled: obj.enabled !== false, badge });
     }
   }
   for (const id of DEFAULT_MENU_IDS) {
-    if (!seen.has(id)) result.push({ id, enabled: true });
+    if (!seen.has(id)) {
+      result.push({ id, enabled: true, badge: DEFAULT_MENU_BADGES[id] || 'none' });
+    }
   }
   return result;
 }
