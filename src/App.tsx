@@ -23,6 +23,8 @@ import { SupportModal, type InfoModalMode } from './components/SupportModal';
 import { TasbihView } from './components/TasbihView';
 import {
   AL_FATIHAH_FALLBACK,
+  DEFAULT_MENU_BADGES,
+  DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
   DEFAULT_SUPPORT_CONFIG,
   DOA_PRESETS,
@@ -44,6 +46,7 @@ import type {
   GlobalStats,
   KhatamState,
   LastRead,
+  MenuBadge,
   MurottalStats,
   QuizMode,
   SurahDetail,
@@ -1316,30 +1319,133 @@ export default function App() {
     showToast('Buka menu browser lalu pilih "Tambahkan ke layar utama"');
   }, [showToast]);
 
-  const handleOpenSusunAyat = useCallback(() => {
-    setQuizInitialMode('puzzle');
-    setActiveTab('kuis');
+  const handleOpenComingSoon = useCallback((title: string) => {
+    setInfoModal({ open: true, mode: 'coming_soon', comingSoonTitle: title });
   }, []);
+
+  const menuBadgeMap = useMemo(() => {
+    const map = new Map<string, MenuBadge>();
+    for (const item of appConfig.menuOrder || []) {
+      if (item.badge === 'none' || item.badge === 'new' || item.badge === 'coming_soon') {
+        map.set(item.id, item.badge);
+      }
+    }
+    return map;
+  }, [appConfig.menuOrder]);
+
+  const getMenuBadge = useCallback(
+    (menuId: string): MenuBadge =>
+      menuBadgeMap.get(menuId) ?? DEFAULT_MENU_BADGES[menuId] ?? 'none',
+    [menuBadgeMap]
+  );
+
+  const menuLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of DEFAULT_MENU_ITEMS) {
+      map.set(item.id, item.label);
+    }
+    return map;
+  }, []);
+
+  const guardMenuAccess = useCallback(
+    (menuId: string, action: () => void, fallbackTitle?: string) => {
+      if (getMenuBadge(menuId) === 'coming_soon') {
+        if (!isAdmin) {
+          handleOpenComingSoon(fallbackTitle || menuLabelMap.get(menuId) || 'ini');
+          return;
+        }
+        showToast('Mode pratinjau admin: menu ini berlabel Coming Soon');
+      }
+      action();
+    },
+    [getMenuBadge, isAdmin, handleOpenComingSoon, menuLabelMap, showToast]
+  );
+
+  const handleSelectTab = useCallback(
+    (tab: TabId) => {
+      const tabToMenuId: Partial<Record<TabId, string>> = {
+        quran: 'quran',
+        iqra: 'iqra',
+        doa: 'doa',
+        dzikir: 'dzikir',
+        ruqyah: 'ruqyah',
+        hadits: 'kuis_hadits',
+        ramadhan: 'ramadhan',
+        kiblat: 'kiblat',
+        umroh: 'umroh',
+        sholat: 'sholat',
+        jenazah: 'jenazah',
+        kisah_nabi: 'kisah_nabi',
+        kisah_sahabat: 'kisah_sahabat',
+      };
+      const menuId =
+        tab === 'kuis'
+          ? quizInitialMode === 'puzzle'
+            ? 'susun_ayat'
+            : 'kuis_ayat'
+          : tabToMenuId[tab];
+      if (!menuId) {
+        setActiveTab(tab);
+        return;
+      }
+      guardMenuAccess(menuId, () => setActiveTab(tab));
+    },
+    [guardMenuAccess, quizInitialMode]
+  );
+
+  useEffect(() => {
+    if (isAdmin) return;
+    if (activeTab === 'home' || activeTab === 'admin' || activeTab === 'settings') return;
+    const tabToMenuId: Partial<Record<TabId, string>> = {
+      quran: 'quran',
+      iqra: 'iqra',
+      doa: 'doa',
+      dzikir: 'dzikir',
+      ruqyah: 'ruqyah',
+      hadits: 'kuis_hadits',
+      ramadhan: 'ramadhan',
+      kiblat: 'kiblat',
+      umroh: 'umroh',
+      sholat: 'sholat',
+      jenazah: 'jenazah',
+      kisah_nabi: 'kisah_nabi',
+      kisah_sahabat: 'kisah_sahabat',
+      kuis: quizInitialMode === 'puzzle' ? 'susun_ayat' : 'kuis_ayat',
+    };
+    const menuId = tabToMenuId[activeTab];
+    if (menuId && getMenuBadge(menuId) === 'coming_soon') {
+      setActiveTab('home');
+    }
+  }, [activeTab, getMenuBadge, isAdmin, quizInitialMode]);
+
+  const handleOpenSusunAyat = useCallback(() => {
+    guardMenuAccess('susun_ayat', () => {
+      setQuizInitialMode('puzzle');
+      setActiveTab('kuis');
+    });
+  }, [guardMenuAccess]);
 
   const handleOpenQuiz = useCallback(() => {
-    setQuizInitialMode('mix');
-    setActiveTab('kuis');
-  }, []);
+    guardMenuAccess('kuis_ayat', () => {
+      setQuizInitialMode('mix');
+      setActiveTab('kuis');
+    });
+  }, [guardMenuAccess]);
 
   const handleOpenRuqyah = useCallback(() => {
-    setActiveTab('ruqyah');
-  }, []);
+    guardMenuAccess('ruqyah', () => {
+      setActiveTab('ruqyah');
+    });
+  }, [guardMenuAccess]);
 
   const handleOpenSupport = useCallback(() => {
-    setInfoModal({ open: true, mode: 'support' });
-  }, []);
+    guardMenuAccess('support', () => {
+      setInfoModal({ open: true, mode: 'support' });
+    });
+  }, [guardMenuAccess]);
 
   const handleOpenChangelog = useCallback(() => {
     setInfoModal({ open: true, mode: 'changelog' });
-  }, []);
-
-  const handleOpenComingSoon = useCallback((title: string) => {
-    setInfoModal({ open: true, mode: 'coming_soon', comingSoonTitle: title });
   }, []);
 
   return (
@@ -1392,7 +1498,7 @@ export default function App() {
           quizInitialMode={quizInitialMode}
           mobileOpen={mobileSidebarOpen}
           onToggleMobile={() => setMobileSidebarOpen((v) => !v)}
-          onSelectTab={setActiveTab}
+          onSelectTab={handleSelectTab}
           onOpenSusunAyat={handleOpenSusunAyat}
           onOpenQuiz={handleOpenQuiz}
           onOpenRuqyah={handleOpenRuqyah}
@@ -1416,11 +1522,12 @@ export default function App() {
             selectedCityId={selectedCityId}
             onChangeCity={setSelectedCityId}
             cloudAuth={cloudAuth}
+            isAdmin={isAdmin}
             lastRead={lastRead}
             khatam={khatam}
             announcement={appConfig.announcement}
             menuOrder={appConfig.menuOrder}
-            onSelectTab={setActiveTab}
+            onSelectTab={handleSelectTab}
             onOpenSusunAyat={handleOpenSusunAyat}
             onOpenQuiz={handleOpenQuiz}
             onOpenRuqyah={handleOpenRuqyah}
@@ -1499,7 +1606,7 @@ export default function App() {
             onChangeDailyTarget={(dailyTarget) =>
               setKhatam((p) => ({ ...p, dailyTarget }))
             }
-            onSelectTab={setActiveTab}
+            onSelectTab={handleSelectTab}
             onBack={() => setActiveTab('home')}
           />
         )}

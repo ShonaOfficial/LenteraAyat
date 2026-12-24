@@ -626,7 +626,7 @@ export function AdminPanelView({
                   Atur Urutan &amp; Label Menu Ibadah &amp; Belajar
                 </h2>
                 <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                  Seret kartu atau gunakan panah untuk mengatur posisi, pilih label <strong>Baru</strong> / <strong>Coming Soon</strong> / <strong>Tanpa Label</strong> lewat dropdown, lalu klik ikon mata untuk menampilkan atau menyembunyikan menu.
+                  Seret kartu atau gunakan panah untuk mengatur posisi, pilih label <strong>Baru</strong> / <strong>Coming Soon</strong> / <strong>Tanpa Label</strong> lewat dropdown, lalu klik ikon mata untuk menampilkan atau menyembunyikan menu. Menu berlabel <strong>Coming Soon</strong> terkunci bagi pengguna biasa, namun tetap dapat dibuka oleh admin untuk pratinjau.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">

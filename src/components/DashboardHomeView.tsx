@@ -14,6 +14,7 @@ import {
   Info,
   Landmark,
   LayoutGrid,
+  Lock,
   LogIn,
   MapPin,
   Moon,
@@ -82,6 +83,7 @@ interface DashboardHomeViewProps {
   selectedCityId: string;
   onChangeCity: (cityId: string) => void;
   cloudAuth: CloudAuth;
+  isAdmin?: boolean;
   lastRead: LastRead | null;
   khatam: KhatamState;
   announcement?: AppAnnouncement;
@@ -100,6 +102,7 @@ export function DashboardHomeView({
   selectedCityId,
   onChangeCity,
   cloudAuth,
+  isAdmin = false,
   khatam,
   announcement,
   menuOrder,
@@ -373,7 +376,10 @@ export function DashboardHomeView({
         ...tile,
         badge: status === 'new' ? 'BARU' : undefined,
         comingSoon: isComingSoon,
-        onClick: isComingSoon ? () => onOpenComingSoon(tile.title) : tile.onClick,
+        onClick:
+          isComingSoon && !isAdmin
+            ? () => onOpenComingSoon(tile.title)
+            : tile.onClick,
       };
     };
 
@@ -392,7 +398,7 @@ export function DashboardHomeView({
     }
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menuOrder, surahReadCount, qiblaBearing]);
+  }, [menuOrder, surahReadCount, qiblaBearing, isAdmin]);
 
   const filteredTiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -666,7 +672,16 @@ export function DashboardHomeView({
                     key={tile.title}
                     type="button"
                     onClick={tile.onClick}
-                    className="glass-card rounded-[22px] p-4 sm:p-5 flex flex-col items-center justify-center text-center relative group focus:outline-none focus:ring-2 focus:ring-teal-300/40 min-h-[144px] cursor-pointer"
+                    title={
+                      tile.comingSoon
+                        ? isAdmin
+                          ? 'Pratinjau Admin — menu ini masih Coming Soon bagi pengguna'
+                          : 'Segera hadir'
+                        : undefined
+                    }
+                    className={`glass-card rounded-[22px] p-4 sm:p-5 flex flex-col items-center justify-center text-center relative group focus:outline-none focus:ring-2 focus:ring-teal-300/40 min-h-[144px] cursor-pointer ${
+                      tile.comingSoon && !isAdmin ? 'opacity-80' : ''
+                    }`}
                   >
                     {tile.badge && (
                       <span className="absolute top-3 right-3 text-[9px] font-extrabold tracking-wider uppercase px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shadow-[0_2px_10px_rgba(245,185,81,0.4)]">
@@ -682,9 +697,17 @@ export function DashboardHomeView({
                       {tile.title}
                     </h3>
                     {tile.comingSoon ? (
-                      <span className="mt-2 inline-block text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-200/90 text-amber-950 shadow-sm">
-                        Coming Soon
-                      </span>
+                      <div className="mt-2 flex flex-col items-center gap-0.5">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-200/90 text-amber-950 shadow-sm">
+                          {!isAdmin && <Lock className="w-2.5 h-2.5" />}
+                          Coming Soon
+                        </span>
+                        {isAdmin && (
+                          <span className="text-[9.5px] font-medium text-[var(--primary-ink)]/85">
+                            Pratinjau Admin
+                          </span>
+                        )}
+                      </div>
                     ) : (
                       <p className="text-[11px] text-[var(--ink-muted)] mt-0.5 line-clamp-1">
                         {tile.subtitle}

@@ -10,6 +10,7 @@ import {
   HelpCircle,
   Home,
   LayoutGrid,
+  Lock,
   LogIn,
   Menu,
   Moon,
@@ -51,6 +52,7 @@ interface NavRowProps {
   subtitle: string;
   badge?: string;
   badgeTone?: 'new' | 'soon';
+  isAdmin?: boolean;
   icon: React.ReactNode;
   onClick: () => void;
 }
@@ -61,18 +63,28 @@ function NavRow({
   subtitle,
   badge,
   badgeTone = 'new',
+  isAdmin,
   icon,
   onClick,
 }: NavRowProps) {
+  const isLockedSoon = badgeTone === 'soon' && !isAdmin;
+  const showBadge = Boolean(badge) && (!active || badgeTone === 'soon');
   return (
     <button
       type="button"
       onClick={onClick}
+      title={
+        badgeTone === 'soon'
+          ? isAdmin
+            ? 'Pratinjau Admin — menu ini masih Coming Soon bagi pengguna'
+            : 'Segera hadir'
+          : undefined
+      }
       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer ${
         active
           ? 'nav-item-active text-white'
           : 'border border-transparent hover:bg-white/5 hover:border-emerald-200/10 text-[var(--ink)]'
-      }`}
+      } ${isLockedSoon ? 'opacity-80' : ''}`}
     >
       <span
         className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
@@ -94,14 +106,15 @@ function NavRow({
           >
             {title}
           </span>
-          {badge && !active && (
+          {showBadge && (
             <span
-              className={`text-[8.5px] font-extrabold px-1.5 py-0.5 rounded-full shrink-0 ${
+              className={`inline-flex items-center gap-0.5 text-[8.5px] font-extrabold px-1.5 py-0.5 rounded-full shrink-0 ${
                 badgeTone === 'soon'
-                  ? 'bg-slate-200/90 text-slate-800 dark:bg-slate-700 dark:text-slate-100'
+                  ? 'bg-amber-200/90 text-amber-950'
                   : 'bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shadow-[0_2px_8px_rgba(245,185,81,0.3)]'
               }`}
             >
+              {isLockedSoon && <Lock className="w-2.5 h-2.5" />}
               {badge}
             </span>
           )}
@@ -145,11 +158,13 @@ export function Sidebar({
       }
     }
   }
-  const getLabelBadge = (id: string): { badge?: string; badgeTone?: 'new' | 'soon' } => {
+  const getLabelBadge = (
+    id: string
+  ): { badge?: string; badgeTone?: 'new' | 'soon'; isAdmin?: boolean } => {
     const val: MenuBadge = badgeMap.get(id) ?? DEFAULT_MENU_BADGES[id] ?? 'none';
-    if (val === 'new') return { badge: 'BARU', badgeTone: 'new' };
-    if (val === 'coming_soon') return { badge: 'SOON', badgeTone: 'soon' };
-    return {};
+    if (val === 'new') return { badge: 'BARU', badgeTone: 'new', isAdmin };
+    if (val === 'coming_soon') return { badge: 'SOON', badgeTone: 'soon', isAdmin };
+    return { isAdmin };
   };
 
   const handlePick = (action: () => void) => {
