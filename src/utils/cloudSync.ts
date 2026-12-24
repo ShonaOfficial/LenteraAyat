@@ -174,6 +174,7 @@ export async function pushWorkerProgress(
           target: Number(payload.tasbih.target) || 100,
           countsMap: payload.tasbih.countsMap || {},
           targetsMap: payload.tasbih.targetsMap || {},
+          dailyCounts: payload.tasbih.dailyCounts || {},
           lifetimeTotal: Number(payload.tasbih.lifetimeTotal) || 0,
           lastResetDate: String(payload.tasbih.lastResetDate || ''),
           updatedAt: Number(payload.tasbih.updatedAt) || Date.now(),

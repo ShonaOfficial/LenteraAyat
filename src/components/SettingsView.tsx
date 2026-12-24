@@ -15,6 +15,7 @@ import {
   MEMORIAL_INFO,
 } from '../data/constants';
 import { BrandLogo } from './BrandLogo';
+import { WeeklyStatsChart } from './WeeklyStatsChart';
 import type {
   AppMemorialConfig,
   CloudAuth,
@@ -427,6 +428,13 @@ export function SettingsView({
             </div>
           )}
         </section>
+
+        {/* Weekly Murottal & Dzikir Chart (Recharts) */}
+        <WeeklyStatsChart
+          murottalStats={murottalStats}
+          tasbih={tasbih}
+          themeMode={themeMode}
+        />
 
         {/* Murottal Listening Stats */}
         <section

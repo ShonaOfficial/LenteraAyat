@@ -122,6 +122,7 @@ export interface TasbihState {
   target: number;
   countsMap: Record<string, number>;
   targetsMap: Record<string, number>;
+  dailyCounts?: Record<string, number>;
   lifetimeTotal: number;
   lastSyncedLifetime: number;
   lastResetDate: string;

@@ -97,6 +97,7 @@ const DEFAULT_TASBIH: TasbihState = {
   target: 33,
   countsMap: {},
   targetsMap: {},
+  dailyCounts: {},
   lifetimeTotal: 0,
   lastSyncedLifetime: 0,
   lastResetDate: getTodayDateKey(),
@@ -846,6 +847,17 @@ export default function App() {
               const nextCount = cloudIsToday
                 ? nextCounts[nextPresetId] ?? prev.count
                 : 0;
+              const mergedDailyCounts: Record<string, number> = {
+                ...(prev.dailyCounts || {}),
+              };
+              const cloudDaily = (p.tasbih as TasbihState & { dailyCounts?: Record<string, number> }).dailyCounts;
+              if (cloudDaily && typeof cloudDaily === 'object') {
+                Object.entries(cloudDaily).forEach(([dayKey, val]) => {
+                  const cv = Number(val) || 0;
+                  const lv = Number(mergedDailyCounts[dayKey]) || 0;
+                  mergedDailyCounts[dayKey] = Math.max(cv, lv);
+                });
+              }
               return {
                 ...prev,
                 presetId: nextPresetId,
@@ -853,6 +865,7 @@ export default function App() {
                 target: nextTargets[nextPresetId] || prev.target,
                 countsMap: nextCounts,
                 targetsMap: nextTargets,
+                dailyCounts: mergedDailyCounts,
                 lifetimeTotal: Math.max(cloudLifetime, prev.lifetimeTotal),
                 lastSyncedLifetime: cloudLifetime,
                 lastResetDate: todayStr,
@@ -1220,12 +1233,21 @@ export default function App() {
   );
 
   const handleTasbihIncrement = useCallback(() => {
+    const today = getTodayDateKey();
     setTasbih((prev) => {
       const nextCount = prev.count + 1;
+      const nextDaily = { ...(prev.dailyCounts || {}) };
+      const existingToday = Number(nextDaily[today]) || 0;
+      const countsSum = Object.values({
+        ...prev.countsMap,
+        [prev.presetId]: nextCount,
+      }).reduce((sum, v) => sum + (Number(v) || 0), 0);
+      nextDaily[today] = Math.max(existingToday + 1, countsSum);
       return {
         ...prev,
         count: nextCount,
         countsMap: { ...prev.countsMap, [prev.presetId]: nextCount },
+        dailyCounts: nextDaily,
         lifetimeTotal: prev.lifetimeTotal + 1,
         updatedAt: Date.now(),
       };
@@ -1233,13 +1255,19 @@ export default function App() {
   }, []);
 
   const handleTasbihDecrement = useCallback(() => {
+    const today = getTodayDateKey();
     setTasbih((prev) => {
       if (prev.count <= 0) return prev;
       const nextCount = prev.count - 1;
+      const nextDaily = { ...(prev.dailyCounts || {}) };
+      if (typeof nextDaily[today] === 'number') {
+        nextDaily[today] = Math.max(0, nextDaily[today] - 1);
+      }
       return {
         ...prev,
         count: nextCount,
         countsMap: { ...prev.countsMap, [prev.presetId]: nextCount },
+        dailyCounts: nextDaily,
         lifetimeTotal: Math.max(0, prev.lifetimeTotal - 1),
         updatedAt: Date.now(),
       };
