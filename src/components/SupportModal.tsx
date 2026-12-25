@@ -152,7 +152,7 @@ export function SupportModal({
               {showDonationBox && (
                 <div className="rounded-2xl border border-goldAccent/45 bg-[var(--surface)] p-4 space-y-3">
                   <div className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-lg bg-goldAccent/20 text-goldAccent flex items-center justify-center shrink-0">
+                    <span className="w-7 h-7 rounded-lg bg-amber-400/20 la-amber-text flex items-center justify-center shrink-0">
                       <Wallet className="w-4 h-4" />
                     </span>
                     <div className="min-w-0">

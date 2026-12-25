@@ -6,11 +6,8 @@ import {
   Cloud,
   Download,
   LogOut,
-  Moon,
   RefreshCw,
   Shield,
-  Sparkles,
-  Sunset,
 } from 'lucide-react';
 import {
   GOOGLE_CLIENT_ID,
@@ -209,7 +206,10 @@ export function SettingsView({
           });
           googleBtnRef.current.innerHTML = '';
           gsi.renderButton(googleBtnRef.current, {
-            theme: themeMode === 'theme-night' ? 'filled_black' : 'outline',
+            theme:
+              themeMode === 'default' || themeMode === 'theme-night'
+                ? 'filled_black'
+                : 'outline',
             size: 'medium',
             shape: 'pill',
             text: 'signin_with',
@@ -256,25 +256,55 @@ export function SettingsView({
             <h2 className="text-[14px] font-bold text-[var(--ink)] mb-2.5">
               Tema Tampilan
             </h2>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {[
-                { id: 'default' as ThemeMode, label: 'Glass Neu', Icon: Sparkles },
-                { id: 'theme-sepia' as ThemeMode, label: 'Sepia Hangat', Icon: Sunset },
-                { id: 'theme-night' as ThemeMode, label: 'Mode Malam', Icon: Moon },
-              ].map(({ id, label, Icon }) => {
+                {
+                  id: 'default' as ThemeMode,
+                  label: 'Glass Neu',
+                  swatch: 'from-teal-400 to-emerald-700',
+                },
+                {
+                  id: 'theme-liquid' as ThemeMode,
+                  label: 'Ocean Sky',
+                  swatch: 'from-sky-400 to-indigo-500',
+                },
+                {
+                  id: 'theme-blush' as ThemeMode,
+                  label: 'Blush Pastel',
+                  swatch: 'from-rose-400 to-orange-300',
+                },
+                {
+                  id: 'theme-sage' as ThemeMode,
+                  label: 'Soft Sage',
+                  swatch: 'from-emerald-400 to-lime-300',
+                },
+                {
+                  id: 'theme-sepia' as ThemeMode,
+                  label: 'Sepia Hangat',
+                  swatch: 'from-amber-400 to-amber-800',
+                },
+                {
+                  id: 'theme-night' as ThemeMode,
+                  label: 'Mode Malam',
+                  swatch: 'from-emerald-900 to-slate-950',
+                },
+              ].map(({ id, label, swatch }) => {
                 const active = themeMode === id;
                 return (
                   <button
                     key={id}
                     type="button"
                     onClick={() => onSetTheme(id)}
-                    className={`flex flex-col sm:flex-row items-center justify-center gap-2 rounded-2xl py-3 px-3 border text-[12px] font-bold cursor-pointer transition-colors ${
+                    className={`flex items-center justify-center gap-2 rounded-2xl py-3 px-3 border text-[12px] font-bold cursor-pointer transition-all ${
                       active
-                        ? 'bg-[var(--primary)] text-white border-transparent'
-                        : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] hover:border-[var(--primary)]'
+                        ? 'bg-[var(--primary)] text-white border-transparent shadow-md -translate-y-0.5'
+                        : 'la-soft-btn hover:-translate-y-0.5'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <span
+                      aria-hidden="true"
+                      className={`w-3 h-3 rounded-full bg-gradient-to-tr ${swatch} shrink-0 ring-1 ring-white/60`}
+                    />
                     <span>{label}</span>
                   </button>
                 );
@@ -587,7 +617,7 @@ export function SettingsView({
           style={{ boxShadow: 'var(--shadow-card)' }}
         >
           <div className="flex items-center gap-3.5 min-w-0">
-            <BrandLogo className="w-14 h-14 rounded-2xl shadow-md" />
+            <BrandLogo className="w-14 h-14 rounded-[25%] shadow-md" />
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-extrabold text-[var(--primary-ink)]">
                 Unduh Logo LenteraAyat

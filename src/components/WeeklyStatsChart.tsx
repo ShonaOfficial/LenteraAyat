@@ -144,10 +144,26 @@ export function WeeklyStatsChart({
   }, [data]);
 
   const isSepia = themeMode === 'theme-sepia';
-  const gridColor = isSepia ? 'rgba(146, 105, 40, 0.16)' : 'rgba(167, 243, 208, 0.10)';
-  const axisColor = isSepia ? '#786148' : '#8ab8ad';
-  const murottalColor = isSepia ? '#0f766e' : '#2dd4bf';
-  const dzikirColor = isSepia ? '#b45309' : '#f5b951';
+  const isLiquidLight =
+    themeMode === 'theme-liquid' ||
+    themeMode === 'theme-blush' ||
+    themeMode === 'theme-sage';
+  const gridColor = isSepia
+    ? 'rgba(146, 105, 40, 0.16)'
+    : isLiquidLight
+      ? 'rgba(100, 116, 139, 0.16)'
+      : 'rgba(167, 243, 208, 0.10)';
+  const axisColor = isSepia ? '#786148' : isLiquidLight ? '#64748b' : '#8ab8ad';
+  const murottalColor = isSepia
+    ? '#0f766e'
+    : themeMode === 'theme-liquid'
+      ? '#2563eb'
+      : themeMode === 'theme-blush'
+        ? '#e11d48'
+        : themeMode === 'theme-sage'
+          ? '#059669'
+          : '#2dd4bf';
+  const dzikirColor = isSepia ? '#b45309' : isLiquidLight ? '#f59e0b' : '#f5b951';
 
   return (
     <section

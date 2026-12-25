@@ -83,16 +83,12 @@ function NavRow({
           : undefined
       }
       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer ${
-        active
-          ? 'nav-item-active text-white'
-          : 'border border-transparent hover:bg-white/5 hover:border-emerald-200/10 text-[var(--ink)]'
+        active ? 'nav-item-active' : 'la-nav-row'
       } ${isLockedSoon ? 'opacity-80' : ''}`}
     >
       <span
-        className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-          active
-            ? 'bg-teal-400/20 border border-teal-300/30 text-teal-200'
-            : 'bg-white/5 border border-white/10 text-emerald-200/80 dark:text-emerald-200/80 [html.theme-sepia_&]:bg-[#efe5d2] [html.theme-sepia_&]:border-[#b4782833] [html.theme-sepia_&]:text-[#92400e]'
+        className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-all ${
+          active ? 'la-nav-icon-active' : 'la-nav-icon'
         }`}
       >
         {icon}
@@ -101,9 +97,7 @@ function NavRow({
         <div className="flex items-center justify-between gap-1">
           <span
             className={`text-[13.5px] leading-tight truncate ${
-              active
-                ? 'font-semibold text-white'
-                : 'font-medium text-[var(--ink)]'
+              active ? 'font-bold' : 'font-medium'
             }`}
           >
             {title}
@@ -123,7 +117,7 @@ function NavRow({
         </div>
         <div
           className={`text-[10.5px] truncate mt-0.5 ${
-            active ? 'text-emerald-100/70' : 'text-[var(--ink-muted)]'
+            active ? 'la-nav-sub-active' : 'text-[var(--ink-muted)]'
           }`}
         >
           {subtitle}
@@ -185,7 +179,7 @@ export function Sidebar({
             onClick={() => onSelectTab('home')}
             className="flex items-center gap-2.5 text-left cursor-pointer"
           >
-            <BrandLogo className="w-9 h-9 rounded-xl shadow-sm" />
+            <BrandLogo className="w-9 h-9 rounded-[25%] shadow-sm" />
             <div>
               <div className="font-bold text-sm text-[var(--ink)] leading-tight tracking-tight">
                 Lentera<span className="text-[var(--primary-ink)]">Ayat</span>
@@ -200,7 +194,7 @@ export function Sidebar({
             type="button"
             onClick={onToggleMobile}
             aria-label="Buka Menu Sidebar"
-            className="p-2 rounded-xl bg-white/5 border border-[var(--border-subtle)] text-[var(--primary-ink)] cursor-pointer hover:bg-white/10 transition"
+            className="la-soft-btn p-2 rounded-xl text-[var(--primary-ink)] cursor-pointer"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -231,7 +225,7 @@ export function Sidebar({
               onClick={() => handlePick(() => onSelectTab('home'))}
               className="flex items-center gap-3 text-left min-w-0 cursor-pointer"
             >
-              <BrandLogo className="w-11 h-11 rounded-2xl shadow-sm" />
+              <BrandLogo className="w-11 h-11 rounded-[25%] shadow-sm" />
               <div className="min-w-0">
                 <div className="font-bold text-base text-[var(--ink)] tracking-tight leading-tight truncate">
                   Lentera<span className="text-[var(--primary-ink)]">Ayat</span>
@@ -425,7 +419,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => handlePick(onOpenSupport)}
-              className="neu-inset rounded-xl py-2 flex items-center justify-center text-rose-400 hover:text-rose-300 hover:border-rose-400/35 transition cursor-pointer"
+              className="neu-inset la-rose-icon-btn rounded-xl py-2 flex items-center justify-center cursor-pointer"
               title="Support"
               aria-label="Support"
             >
@@ -453,7 +447,7 @@ export function Sidebar({
 
           {/* Install App Promo Card — hidden when running in standalone PWA mode */}
           {!isInstalled && (
-            <div className="rounded-2xl p-3 bg-gradient-to-br from-emerald-950/70 to-teal-950/60 border border-amber-300/20 text-center [html.theme-sepia_&]:from-[#efe5d2] [html.theme-sepia_&]:to-[#fcf7ec] [html.theme-sepia_&]:border-[#b4782833]">
+            <div className="la-promo-card rounded-2xl p-3 text-center">
               <p className="text-[10.5px] text-[var(--ink-muted)] leading-snug mb-2">
                 Pasang ke layar utama HP, langsung pakai tanpa Play Store.
               </p>
@@ -475,7 +469,7 @@ export function Sidebar({
             className="w-full flex items-center justify-between px-3 py-2 rounded-xl neu-inset hover:border-teal-300/30 transition cursor-pointer"
           >
             <div className="flex items-center gap-2.5 text-left">
-              <span className="h-6 w-6 rounded-lg bg-amber-400/20 border border-amber-300/30 flex items-center justify-center text-amber-300 shrink-0 [html.theme-sepia_&]:text-amber-700">
+              <span className="h-6 w-6 rounded-lg bg-amber-400/20 border border-amber-300/35 flex items-center justify-center la-amber-text shrink-0">
                 <Sparkles className="w-3.5 h-3.5" />
               </span>
               <div>
@@ -485,36 +479,42 @@ export function Sidebar({
                 <div className="text-[10px] text-[var(--ink-muted)]">Versi {appVersion}</div>
               </div>
             </div>
-            <span className="text-[10px] font-medium text-[var(--primary-ink)]">Log</span>
+            <span className="text-[10px] font-bold text-[var(--primary-ink)]">Log</span>
           </button>
 
           {/* Bottom User / Login Pill */}
           <button
             type="button"
             onClick={() => handlePick(() => (cloudAuth.user ? onOpenAccount() : onOpenLogin()))}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 border border-teal-300/30 transition cursor-pointer [html.theme-sepia_&]:bg-[#92400e] [html.theme-sepia_&]:text-white [html.theme-sepia_&]:border-[#92400e]"
+            className="la-sidebar-login group w-full flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer"
           >
             {cloudAuth.user ? (
               <>
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="h-7 w-7 rounded-full bg-gradient-to-br from-teal-300 to-emerald-600 text-emerald-950 font-bold text-xs flex items-center justify-center shadow-inner shrink-0">
+                  <div
+                    className="h-7 w-7 rounded-lg font-bold text-xs flex items-center justify-center shadow-sm shrink-0"
+                    style={{ background: 'var(--cta-grad)', color: 'var(--cta-ink)' }}
+                  >
                     {cloudAuth.user.name.slice(0, 1).toUpperCase()}
                   </div>
-                  <span className="text-sm font-semibold text-white truncate">
+                  <span className="text-sm font-semibold truncate">
                     {cloudAuth.user.name.split(' ')[0]}
                   </span>
                 </div>
-                <ChevronRight className="w-4 h-4 text-teal-200/80 shrink-0" />
+                <ChevronRight className="w-4 h-4 opacity-70 group-hover:translate-x-0.5 transition-transform shrink-0" />
               </>
             ) : (
               <>
                 <div className="flex items-center gap-2.5">
-                  <div className="h-7 w-7 rounded-full bg-gradient-to-br from-teal-300 to-emerald-600 text-emerald-950 flex items-center justify-center shadow-inner shrink-0">
+                  <div
+                    className="h-7 w-7 rounded-lg flex items-center justify-center shadow-sm shrink-0"
+                    style={{ background: 'var(--cta-grad)', color: 'var(--cta-ink)' }}
+                  >
                     <LogIn className="w-3.5 h-3.5" />
                   </div>
-                  <span className="text-sm font-semibold text-white">Login</span>
+                  <span className="text-sm font-semibold">Login</span>
                 </div>
-                <ChevronRight className="w-4 h-4 text-teal-200/80 shrink-0" />
+                <ChevronRight className="w-4 h-4 opacity-70 group-hover:translate-x-0.5 transition-transform shrink-0" />
               </>
             )}
           </button>

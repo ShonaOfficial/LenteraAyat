@@ -163,9 +163,9 @@ export function StatistikView({
                   / {dailyTarget} ayat
                 </span>
               </p>
-              <div className="h-2 rounded-full bg-white/10 [html.theme-sepia_&]:bg-[#e8dcc6] overflow-hidden mt-2">
+              <div className="h-2 rounded-full la-progress-track overflow-hidden mt-2">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-teal-400 to-emerald-400 transition-all duration-300"
+                  className="h-full rounded-full la-progress-fill transition-all duration-300"
                   style={{ width: `${dailyPct}%` }}
                 />
               </div>
@@ -173,10 +173,10 @@ export function StatistikView({
 
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3.5">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)]">
-                <Flame className="w-3.5 h-3.5 text-amber-400" />
+                <Flame className="w-3.5 h-3.5 la-amber-text" />
                 <span>Streak Konsistensi</span>
               </div>
-              <p className="text-[20px] font-extrabold text-amber-400 [html.theme-sepia_&]:text-amber-700 tabular-nums mt-1">
+              <p className="text-[20px] font-extrabold la-amber-text tabular-nums mt-1">
                 {khatam.streak || 0}{' '}
                 <span className="text-xs font-semibold text-[var(--ink-muted)]">
                   hari berturut
@@ -202,7 +202,7 @@ export function StatistikView({
                   / {TOTAL_QURAN_AYAT.toLocaleString('id-ID')}
                 </span>
               </p>
-              <div className="h-2 rounded-full bg-white/10 [html.theme-sepia_&]:bg-[#e8dcc6] overflow-hidden mt-2">
+              <div className="h-2 rounded-full la-progress-track overflow-hidden mt-2">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-amber-400 to-amber-300 transition-all duration-300"
                   style={{ width: `${quranPct}%` }}
