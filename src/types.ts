@@ -18,6 +18,7 @@ export type TabId =
   | 'kisah_sahabat'
   | 'statistik'
   | 'settings'
+  | 'inbox'
   | 'admin';
 
 export type ThemeMode =
@@ -161,12 +162,23 @@ export interface KhatamState {
   completedJuz: Record<number, boolean>;
 }
 
+export interface UserModerationStatus {
+  commentBanUntil: number;
+  dmBanUntil: number;
+  banReason: string;
+  nameChangesUsed?: number;
+  nameChangeLimit?: number;
+  nameChangePeriod?: UsernameChangePeriod;
+  nameChangeRemaining?: number;
+}
+
 export interface CloudUser {
   id?: string;
   email: string;
   name: string;
   picture?: string;
   isAdmin?: boolean;
+  moderation?: UserModerationStatus;
 }
 
 export interface CloudAuth {
@@ -398,6 +410,16 @@ export interface AppMenuItemConfig {
   badge?: MenuBadge;
 }
 
+export type UsernameChangePeriod = 'day' | 'month' | 'year';
+
+export interface AppCommunityConfig {
+  commentsEnabled: boolean;
+  dmEnabled: boolean;
+  allowUsernameChange: boolean;
+  usernameChangeLimit: number;
+  usernameChangePeriod: UsernameChangePeriod;
+}
+
 export interface AppConfig {
   announcement: AppAnnouncement;
   changelog: AppChangelog;
@@ -406,6 +428,7 @@ export interface AppConfig {
   memorial: AppMemorialConfig;
   menuOrder: AppMenuItemConfig[];
   seo: AppSeoConfig;
+  community?: AppCommunityConfig;
 }
 
 export interface AdminUserRow {
@@ -418,6 +441,9 @@ export interface AdminUserRow {
   bookmarkCount: number;
   totalDzikir: number;
   murotalSeconds: number;
+  commentBanUntil?: number;
+  dmBanUntil?: number;
+  banReason?: string;
 }
 
 export interface SocialItemStats {
@@ -439,6 +465,8 @@ export interface SocialComment {
   authorName: string;
   authorPicture: string;
   content: string;
+  likeCount?: number;
+  likedByMe?: boolean;
   createdAt: number;
 }
 
@@ -460,6 +488,70 @@ export interface CommentReport {
   resolvedAt: number;
 }
 
+export type ProfileReportStatus = 'open' | 'resolved' | 'dismissed';
+
+export interface ProfileReport {
+  id: string;
+  reportedUserId: string;
+  reportedUserName: string;
+  reportedUserEmail: string;
+  reportedUserPicture: string;
+  reporterId: string;
+  reporterName: string;
+  reason: string;
+  status: ProfileReportStatus;
+  createdAt: number;
+  resolvedAt: number;
+}
+
+export interface PublicUserProfile {
+  id: string;
+  name: string;
+  picture: string;
+  isAdmin?: boolean;
+  createdAt?: number;
+}
+
+export interface DirectMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderPicture: string;
+  recipientId: string;
+  content: string;
+  createdAt: number;
+  readAt: number;
+}
+
+export interface ConversationSummary {
+  peerId: string;
+  peerName: string;
+  peerPicture: string;
+  peerIsAdmin?: boolean;
+  lastMessage: string;
+  lastMessageAt: number;
+  lastSenderId: string;
+  unreadCount: number;
+}
+
+export type AppNotificationType = 'comment_reply' | 'comment_like' | 'dm' | 'moderation';
+
+export interface AppNotification {
+  id: string;
+  type: AppNotificationType;
+  actorId: string;
+  actorName: string;
+  actorPicture: string;
+  title: string;
+  body: string;
+  targetKind?: 'doa' | 'dzikir' | 'dm' | 'settings';
+  targetItemId?: string;
+  targetPeerId?: string;
+  isRead: boolean;
+  createdAt: number;
+}
+
 export interface AdminOverviewData {
   globalStats: GlobalStats;
   totalCustomDzikir: number;
@@ -471,8 +563,10 @@ export interface AdminOverviewData {
   memorial: AppMemorialConfig;
   menuOrder: AppMenuItemConfig[];
   seo: AppSeoConfig;
+  community?: AppCommunityConfig;
   submissions?: DzikirSubmission[];
   commentReports?: CommentReport[];
+  profileReports?: ProfileReport[];
 }
 
 

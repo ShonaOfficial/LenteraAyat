@@ -1,22 +1,28 @@
-import { CLOUDFLARE_API_BASE, DEFAULT_SEO_CONFIG } from '../data/constants';
+import { CLOUDFLARE_API_BASE, DEFAULT_COMMUNITY_CONFIG, DEFAULT_SEO_CONFIG } from '../data/constants';
 import type {
   AdminOverviewData,
   AppAnnouncement,
   AppChangelog,
+  AppCommunityConfig,
   AppConfig,
   AppDoaItem,
   AppMemorialConfig,
   AppMenuItemConfig,
+  AppNotification,
   AppSeoConfig,
   AppSupportConfig,
   BookmarkItem,
   CloudUser,
   CommentReport,
+  ConversationSummary,
+  DirectMessage,
   DzikirItem,
   DzikirSubmission,
   GlobalStats,
   LastRead,
   MurottalStats,
+  ProfileReport,
+  PublicUserProfile,
   SocialComment,
   SocialItemStats,
   TasbihState,
@@ -30,6 +36,7 @@ export function isWorkerConfigured(): boolean {
 export interface WorkerSyncPayload {
   ok?: boolean;
   isAdmin?: boolean;
+  user?: CloudUser;
   progress?: {
     bookmarks?: Array<Partial<BookmarkItem> & { surah?: number; ayat?: number }>;
     lastRead?: (Partial<LastRead> & { surah?: number; ayat?: number }) | null;
@@ -271,6 +278,7 @@ export async function fetchAppConfig(): Promise<AppConfig | null> {
       memorial: data.memorial as AppMemorialConfig,
       menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
       seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
+      community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
     };
   } catch {
     return null;
@@ -307,8 +315,10 @@ export async function fetchAdminOverview(token: string): Promise<AdminOverviewDa
     memorial: data.memorial,
     menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
     seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
+    community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
     submissions: Array.isArray(data.submissions) ? data.submissions : [],
     commentReports: Array.isArray(data.commentReports) ? data.commentReports : [],
+    profileReports: Array.isArray(data.profileReports) ? data.profileReports : [],
   };
 }
 
@@ -322,6 +332,7 @@ export async function saveAdminSettings(
     memorial?: AppMemorialConfig;
     menuOrder?: AppMenuItemConfig[];
     seo?: AppSeoConfig;
+    community?: AppCommunityConfig;
   }
 ): Promise<AppConfig> {
   if (!token) throw new Error('TOKEN_EXPIRED');
@@ -353,6 +364,7 @@ export async function saveAdminSettings(
     memorial: data.memorial,
     menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
     seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
+    community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
   };
 }
 
@@ -572,7 +584,7 @@ export async function fetchSocialSummary(
 export async function fetchSocialItem(
   itemId: string,
   token?: string | null
-): Promise<{ stats: SocialItemStats; comments: SocialComment[] }> {
+): Promise<{ stats: SocialItemStats; comments: SocialComment[]; commentsEnabled: boolean }> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetchWithTimeout(
@@ -584,10 +596,43 @@ export async function fetchSocialItem(
     ok?: boolean;
     stats?: SocialItemStats;
     comments?: SocialComment[];
+    commentsEnabled?: boolean;
   }>(res);
   return {
     stats: data?.stats || { ...EMPTY_SOCIAL_STATS },
     comments: Array.isArray(data?.comments) ? data.comments : [],
+    commentsEnabled: data?.commentsEnabled !== false,
+  };
+}
+
+export async function toggleCommentLike(
+  token: string,
+  commentId: string
+): Promise<{ commentId: string; liked: boolean; likeCount: number }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/social/comments/like`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ commentId }),
+    },
+    8000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    commentId?: string;
+    liked?: boolean;
+    likeCount?: number;
+  }>(res);
+  return {
+    commentId: String(data?.commentId || commentId),
+    liked: Boolean(data?.liked),
+    likeCount: Number(data?.likeCount || 0),
   };
 }
 
@@ -787,6 +832,11 @@ export interface SocialStreamHandlers {
     deletedIds: string[];
     stats: SocialItemStats;
   }) => void;
+  onCommentLiked?: (payload: {
+    itemId: string;
+    commentId: string;
+    likeCount: number;
+  }) => void;
   onStatsUpdated?: (payload: { itemId: string; stats: SocialItemStats }) => void;
   onSyncItem?: (payload: {
     itemId: string;
@@ -827,6 +877,10 @@ export function subscribeSocialStream(
     const data = safeParse<{ itemId: string; deletedIds: string[]; stats: SocialItemStats }>(ev);
     if (data?.deletedIds) handlers.onCommentDeleted?.(data);
   });
+  es.addEventListener('comment:liked', (ev) => {
+    const data = safeParse<{ itemId: string; commentId: string; likeCount: number }>(ev);
+    if (data?.commentId) handlers.onCommentLiked?.(data);
+  });
   es.addEventListener('stats:updated', (ev) => {
     const data = safeParse<{ itemId: string; stats: SocialItemStats }>(ev);
     if (data?.itemId && data?.stats) handlers.onStatsUpdated?.(data);
@@ -849,4 +903,421 @@ export function subscribeSocialStream(
     es.close();
   };
 }
+
+// Profile, Directory & Reporting
+export async function fetchMyProfile(
+  token: string
+): Promise<{ user: CloudUser; unread: { unreadDm: number; unreadNotif: number } } | null> {
+  if (!token) return null;
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/profile/me`,
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
+    8000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    user?: CloudUser;
+    unread?: { unreadDm: number; unreadNotif: number };
+  }>(res);
+  if (!data?.user) return null;
+  return {
+    user: data.user,
+    unread: data.unread || { unreadDm: 0, unreadNotif: 0 },
+  };
+}
+
+export async function updateMyProfile(
+  token: string,
+  payload: { name?: string; picture?: string }
+): Promise<CloudUser> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/profile/update`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    },
+    12000
+  );
+  const data = await parseJsonSafe<{ ok?: boolean; user?: CloudUser }>(res);
+  if (!data?.user) throw new Error('PROFILE_UPDATE_FAILED');
+  return data.user;
+}
+
+export async function searchUsersDirectory(
+  token: string,
+  query: string
+): Promise<PublicUserProfile[]> {
+  if (!token) return [];
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/search?q=${encodeURIComponent(query.trim())}`,
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
+    8000
+  );
+  const data = await parseJsonSafe<{ ok?: boolean; users?: PublicUserProfile[] }>(res);
+  return Array.isArray(data?.users) ? data.users : [];
+}
+
+export async function reportUserProfile(
+  token: string,
+  userId: string,
+  reason: string
+): Promise<boolean> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/report`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ userId, reason }),
+    },
+    10000
+  );
+  await parseJsonSafe(res);
+  return true;
+}
+
+// Direct Messages
+export async function fetchConversations(token: string): Promise<{
+  conversations: ConversationSummary[];
+  dmEnabled: boolean;
+  unreadDm: number;
+  unreadNotif: number;
+}> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/dm/conversations`,
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
+    8000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    conversations?: ConversationSummary[];
+    dmEnabled?: boolean;
+    unreadDm?: number;
+    unreadNotif?: number;
+  }>(res);
+  return {
+    conversations: Array.isArray(data?.conversations) ? data.conversations : [],
+    dmEnabled: data?.dmEnabled !== false,
+    unreadDm: Number(data?.unreadDm || 0),
+    unreadNotif: Number(data?.unreadNotif || 0),
+  };
+}
+
+export async function fetchDirectMessages(
+  token: string,
+  peerId: string
+): Promise<{
+  peer: PublicUserProfile | null;
+  messages: DirectMessage[];
+  dmEnabled: boolean;
+  unreadDm: number;
+  unreadNotif: number;
+}> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/dm/messages?peerId=${encodeURIComponent(peerId)}`,
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
+    8000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    peer?: PublicUserProfile | null;
+    messages?: DirectMessage[];
+    dmEnabled?: boolean;
+    unreadDm?: number;
+    unreadNotif?: number;
+  }>(res);
+  return {
+    peer: data?.peer || null,
+    messages: Array.isArray(data?.messages) ? data.messages : [],
+    dmEnabled: data?.dmEnabled !== false,
+    unreadDm: Number(data?.unreadDm || 0),
+    unreadNotif: Number(data?.unreadNotif || 0),
+  };
+}
+
+export async function sendDirectMessage(
+  token: string,
+  recipientId: string,
+  content: string
+): Promise<DirectMessage> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/dm/messages`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ recipientId, content }),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{ ok?: boolean; message?: DirectMessage }>(res);
+  if (!data?.message) throw new Error('SEND_DM_FAILED');
+  return data.message;
+}
+
+// Notifications
+export async function fetchNotifications(token: string): Promise<{
+  notifications: AppNotification[];
+  unreadDm: number;
+  unreadNotif: number;
+}> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/notifications`,
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
+    8000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    notifications?: AppNotification[];
+    unreadDm?: number;
+    unreadNotif?: number;
+  }>(res);
+  return {
+    notifications: Array.isArray(data?.notifications) ? data.notifications : [],
+    unreadDm: Number(data?.unreadDm || 0),
+    unreadNotif: Number(data?.unreadNotif || 0),
+  };
+}
+
+export async function markNotificationsRead(
+  token: string,
+  id: string | 'all' = 'all'
+): Promise<{ unreadDm: number; unreadNotif: number }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/notifications/read`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ id }),
+    },
+    8000
+  );
+  const data = await parseJsonSafe<{ unreadDm?: number; unreadNotif?: number }>(res);
+  return {
+    unreadDm: Number(data?.unreadDm || 0),
+    unreadNotif: Number(data?.unreadNotif || 0),
+  };
+}
+
+// Admin Moderation & User Management
+export async function renameAdminUser(
+  token: string,
+  payload: { userId: string; name?: string; resetPicture?: boolean }
+): Promise<{ id: string; name: string; picture: string }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/admin/users/rename`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    },
+    10000
+  );
+  if (res.status === 403) throw new Error('FORBIDDEN');
+  const data = await parseJsonSafe<{ ok?: boolean; user?: { id: string; name: string; picture: string } }>(res);
+  if (!data?.user) throw new Error('RENAME_FAILED');
+  return data.user;
+}
+
+export async function moderateAdminUser(
+  token: string,
+  payload: {
+    userId: string;
+    target: 'comment' | 'dm' | 'both';
+    duration: 'unblock' | '1h' | '1d' | '7d' | '30d' | 'permanent';
+    reason?: string;
+  }
+): Promise<{ userId: string; commentBanUntil: number; dmBanUntil: number; banReason: string }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/admin/users/moderate`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    },
+    10000
+  );
+  if (res.status === 403) throw new Error('FORBIDDEN');
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    moderation?: { userId: string; commentBanUntil: number; dmBanUntil: number; banReason: string };
+  }>(res);
+  if (!data?.moderation) throw new Error('MODERATE_FAILED');
+  return data.moderation;
+}
+
+export async function resolveAdminProfileReport(
+  token: string,
+  reportId: string,
+  action: 'resolve' | 'dismiss'
+): Promise<ProfileReport[]> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/admin/profile-reports/resolve`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ reportId, action }),
+    },
+    10000
+  );
+  if (res.status === 403) throw new Error('FORBIDDEN');
+  const data = await parseJsonSafe<{ ok?: boolean; reports?: ProfileReport[] }>(res);
+  return Array.isArray(data?.reports) ? data.reports : [];
+}
+
+export interface UserStreamHandlers {
+  onUnread?: (counts: { unreadDm: number; unreadNotif: number }) => void;
+  onNotification?: (payload: {
+    notification: AppNotification;
+    unreadDm: number;
+    unreadNotif: number;
+  }) => void;
+  onDirectMessage?: (payload: {
+    message: DirectMessage;
+    peerId: string;
+    unreadDm: number;
+    unreadNotif: number;
+  }) => void;
+}
+
+/**
+ * Opens a private real-time stream using a short-lived opaque ticket (Express preview),
+ * with automatic fallback polling (for stateless Cloudflare Workers).
+ */
+export function subscribeUserStream(
+  token: string,
+  handlers: UserStreamHandlers
+): () => void {
+  if (typeof window === 'undefined' || !token) return () => {};
+  let disposed = false;
+  let es: EventSource | null = null;
+  let pollTimer: number | null = null;
+
+  const startPollingFallback = () => {
+    if (disposed || pollTimer !== null) return;
+    pollTimer = window.setInterval(() => {
+      if (disposed) return;
+      fetchNotifications(token)
+        .then((res) => {
+          handlers.onUnread?.({ unreadDm: res.unreadDm, unreadNotif: res.unreadNotif });
+        })
+        .catch(() => {});
+    }, 6000);
+  };
+
+  const connectSse = async () => {
+    if (disposed || typeof EventSource === 'undefined') {
+      startPollingFallback();
+      return;
+    }
+    try {
+      const res = await fetchWithTimeout(
+        `${CLOUDFLARE_API_BASE}/api/user/stream-ticket`,
+        {
+          method: 'POST',
+          headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+        },
+        6000
+      );
+      if (!res.ok || disposed) {
+        startPollingFallback();
+        return;
+      }
+      const data = (await res.json()) as { ticket?: string };
+      if (!data?.ticket || disposed) {
+        startPollingFallback();
+        return;
+      }
+      es = new EventSource(
+        `${CLOUDFLARE_API_BASE}/api/user/stream?ticket=${encodeURIComponent(data.ticket)}`
+      );
+      const safeParse = <T,>(ev: Event): T | null => {
+        try {
+          const msg = ev as MessageEvent<string>;
+          return msg.data ? (JSON.parse(msg.data) as T) : null;
+        } catch {
+          return null;
+        }
+      };
+      es.addEventListener('ready', (ev) => {
+        const d = safeParse<{ unreadDm?: number; unreadNotif?: number }>(ev);
+        if (d) handlers.onUnread?.({ unreadDm: Number(d.unreadDm || 0), unreadNotif: Number(d.unreadNotif || 0) });
+      });
+      es.addEventListener('unread:updated', (ev) => {
+        const d = safeParse<{ unreadDm?: number; unreadNotif?: number }>(ev);
+        if (d) handlers.onUnread?.({ unreadDm: Number(d.unreadDm || 0), unreadNotif: Number(d.unreadNotif || 0) });
+      });
+      es.addEventListener('notification:new', (ev) => {
+        const d = safeParse<{
+          notification: AppNotification;
+          unreadDm: number;
+          unreadNotif: number;
+        }>(ev);
+        if (d?.notification) handlers.onNotification?.(d);
+      });
+      es.addEventListener('dm:new', (ev) => {
+        const d = safeParse<{
+          message: DirectMessage;
+          peerId: string;
+          unreadDm: number;
+          unreadNotif: number;
+        }>(ev);
+        if (d?.message) handlers.onDirectMessage?.(d);
+      });
+      es.onerror = () => {
+        es?.close();
+        es = null;
+        startPollingFallback();
+      };
+    } catch {
+      startPollingFallback();
+    }
+  };
+
+  connectSse();
+
+  return () => {
+    disposed = true;
+    es?.close();
+    if (pollTimer !== null) window.clearInterval(pollTimer);
+  };
+}
+
 

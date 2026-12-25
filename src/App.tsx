@@ -4,14 +4,17 @@ import { DashboardHomeView } from './components/DashboardHomeView';
 import { DzikirView } from './components/DzikirView';
 import { GuideView, RamadhanView } from './components/GuideView';
 import { HadithQuizView } from './components/HadithQuizView';
+import { InboxView } from './components/InboxView';
 import { IqraView } from './components/IqraView';
 import { JadwalView } from './components/JadwalView';
 import { BookmarksModal } from './components/modals/BookmarksModal';
 import { IOSInstallModal } from './components/modals/IOSInstallModal';
 import { LoginModal } from './components/modals/LoginModal';
+import { NotificationsModal } from './components/modals/NotificationsModal';
 import { SearchModal } from './components/modals/SearchModal';
 import { SurahModal } from './components/modals/SurahModal';
 import { TafsirModal } from './components/modals/TafsirModal';
+import { UserProfileModal } from './components/modals/UserProfileModal';
 import { MushafView } from './components/MushafView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { QiblaView } from './components/QiblaView';
@@ -28,6 +31,7 @@ import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   AL_FATIHAH_FALLBACK,
   DEFAULT_CHANGELOG,
+  DEFAULT_COMMUNITY_CONFIG,
   DEFAULT_MENU_BADGES,
   DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
@@ -43,10 +47,13 @@ import {
 } from './data/constants';
 import type {
   AppConfig,
+  AppNotification,
   Ayat,
   BookmarkItem,
   ChapterAudioData,
   CloudAuth,
+  CloudUser,
+  DirectMessage,
   DzikirItem,
   FontLevel,
   GlobalStats,
@@ -54,6 +61,7 @@ import type {
   LastRead,
   MenuBadge,
   MurottalStats,
+  PublicUserProfile,
   QuizMode,
   SurahDetail,
   SurahSummary,
@@ -71,6 +79,7 @@ import {
   cancelDeleteRequestSubmission,
   deleteMySubmission,
   fetchAppConfig,
+  fetchMyProfile,
   fetchMySubmissions,
   fetchWorkerGlobalStats,
   fetchWorkerSync,
@@ -78,6 +87,7 @@ import {
   pushWorkerProgress,
   requestDeleteSubmission,
   submitCommunityDzikir,
+  subscribeUserStream,
   syncWorkerCustomDzikir,
 } from './utils/cloudSync';
 import { applySeoToHead } from './utils/seo';
@@ -280,9 +290,33 @@ export default function App() {
     },
     menuOrder: DEFAULT_MENU_ORDER.map((item) => ({ ...item })),
     seo: { ...DEFAULT_SEO_CONFIG },
+    community: { ...DEFAULT_COMMUNITY_CONFIG },
   });
   const isAdmin = Boolean(cloudAuth.user?.isAdmin);
   const [mySubmissions, setMySubmissions] = useState<DzikirSubmission[]>([]);
+  const [unreadDm, setUnreadDm] = useState(0);
+  const [unreadNotif, setUnreadNotif] = useState(0);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifRefreshKey, setNotifRefreshKey] = useState(0);
+  const [inboxPeerId, setInboxPeerId] = useState<string | null>(null);
+  const [profileModalTarget, setProfileModalTarget] = useState<PublicUserProfile | null>(null);
+  const [liveDmCounter, setLiveDmCounter] = useState(0);
+  const [lastIncomingDm, setLastIncomingDm] = useState<DirectMessage | null>(null);
+  const activeTabRef = useRef<TabId>(activeTab);
+  activeTabRef.current = activeTab;
+  const showToastRef = useRef<(msg: string) => void>(() => {});
+
+  const handleUnreadChange = useCallback((counts: { unreadDm: number; unreadNotif: number }) => {
+    setUnreadDm(counts.unreadDm);
+    setUnreadNotif(counts.unreadNotif);
+  }, []);
+
+  const handleProfileUpdated = useCallback((updatedUser: CloudUser) => {
+    setCloudAuth((prev) => ({
+      ...prev,
+      user: prev.user ? { ...prev.user, ...updatedUser } : updatedUser,
+    }));
+  }, []);
 
   const refreshMySubmissions = useCallback(async (token: string) => {
     if (!token) {
@@ -296,10 +330,44 @@ export default function App() {
   useEffect(() => {
     if (cloudAuth.token) {
       refreshMySubmissions(cloudAuth.token);
+      fetchMyProfile(cloudAuth.token)
+        .then((res) => {
+          if (!res) return;
+          handleProfileUpdated(res.user);
+          setUnreadDm(res.unread.unreadDm);
+          setUnreadNotif(res.unread.unreadNotif);
+        })
+        .catch(() => {});
+      const unsubscribe = subscribeUserStream(cloudAuth.token, {
+        onUnread: (counts) => {
+          setUnreadDm(counts.unreadDm);
+          setUnreadNotif(counts.unreadNotif);
+        },
+        onNotification: (payload) => {
+          setUnreadDm(payload.unreadDm);
+          setUnreadNotif(payload.unreadNotif);
+          setNotifRefreshKey((k) => k + 1);
+          if (payload.notification.title) {
+            showToastRef.current(payload.notification.title);
+          }
+        },
+        onDirectMessage: (payload) => {
+          setUnreadDm(payload.unreadDm);
+          setUnreadNotif(payload.unreadNotif);
+          setLastIncomingDm(payload.message);
+          setLiveDmCounter((c) => c + 1);
+          if (activeTabRef.current !== 'inbox' && payload.message.senderId !== cloudAuth.user?.id) {
+            showToastRef.current(`Pesan baru dari ${payload.message.senderName}`);
+          }
+        },
+      });
+      return unsubscribe;
     } else {
       setMySubmissions([]);
+      setUnreadDm(0);
+      setUnreadNotif(0);
     }
-  }, [cloudAuth.token, refreshMySubmissions]);
+  }, [cloudAuth.token, cloudAuth.user?.id, handleProfileUpdated, refreshMySubmissions]);
 
   useEffect(() => {
     if (appConfig.seo) {
@@ -334,6 +402,7 @@ export default function App() {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2600);
   }, []);
+  showToastRef.current = showToast;
 
   // Combined Doa & Dzikir items (presets overridden by admin + admin/community + user custom)
   const adminDoaMeta = useMemo(() => {
@@ -1662,7 +1731,7 @@ export default function App() {
 
   useEffect(() => {
     if (isAdmin) return;
-    if (activeTab === 'home' || activeTab === 'statistik' || activeTab === 'admin' || activeTab === 'settings') return;
+    if (activeTab === 'home' || activeTab === 'statistik' || activeTab === 'admin' || activeTab === 'settings' || activeTab === 'inbox') return;
     const tabToMenuId: Partial<Record<TabId, string>> = {
       quran: 'quran',
       iqra: 'iqra',
@@ -1788,6 +1857,22 @@ export default function App() {
           menuOrder={appConfig.menuOrder}
           onOpenAccount={() => setActiveTab('settings')}
           onOpenLogin={() => setLoginModalOpen(true)}
+          unreadDm={unreadDm}
+          unreadNotif={unreadNotif}
+          onOpenInbox={() => {
+            if (!cloudAuth.token) {
+              setLoginModalOpen(true);
+              return;
+            }
+            setActiveTab('inbox');
+          }}
+          onOpenNotifications={() => {
+            if (!cloudAuth.token) {
+              setLoginModalOpen(true);
+              return;
+            }
+            setNotificationsOpen(true);
+          }}
         />
       )}
 
@@ -2096,6 +2181,25 @@ export default function App() {
                 // Ignore history errors
               }
             }}
+            commentsEnabled={appConfig.community?.commentsEnabled !== false}
+            commentBanUntil={cloudAuth.user?.moderation?.commentBanUntil || 0}
+            commentBanReason={cloudAuth.user?.moderation?.banReason || ''}
+            onOpenUserProfile={(profile) => setProfileModalTarget(profile)}
+            onToast={showToast}
+          />
+        )}
+
+        {activeTab === 'inbox' && (
+          <InboxView
+            cloudAuth={cloudAuth}
+            initialPeerId={inboxPeerId}
+            dmEnabled={appConfig.community?.dmEnabled !== false}
+            liveDmCounter={liveDmCounter}
+            lastIncomingDm={lastIncomingDm}
+            onClearInitialPeer={() => setInboxPeerId(null)}
+            onUnreadChange={handleUnreadChange}
+            onOpenUserProfile={(profile) => setProfileModalTarget(profile)}
+            onRequireLogin={() => setLoginModalOpen(true)}
             onToast={showToast}
           />
         )}
@@ -2149,6 +2253,9 @@ export default function App() {
               setCoverReopened(true);
               setShowCover(true);
             }}
+            communityConfig={appConfig.community}
+            onProfileUpdated={handleProfileUpdated}
+            onToast={showToast}
           />
         )}
       </main>
@@ -2229,6 +2336,51 @@ export default function App() {
       <IOSInstallModal
         open={pwaInstall.showIOSGuide}
         onClose={() => pwaInstall.setShowIOSGuide(false)}
+      />
+
+      <NotificationsModal
+        open={notificationsOpen}
+        cloudAuth={cloudAuth}
+        refreshKey={notifRefreshKey}
+        onClose={() => setNotificationsOpen(false)}
+        onUnreadChange={handleUnreadChange}
+        onSelectNotification={(notif: AppNotification) => {
+          if (notif.targetKind === 'dm' && notif.targetPeerId) {
+            setInboxPeerId(notif.targetPeerId);
+            setActiveTab('inbox');
+            return;
+          }
+          if ((notif.targetKind === 'doa' || notif.targetKind === 'dzikir') && notif.targetItemId) {
+            setActiveTab(notif.targetKind);
+            setSelectedSocialItemId(notif.targetItemId);
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.set('tab', notif.targetKind);
+              url.searchParams.set('item', notif.targetItemId);
+              window.history.replaceState({}, '', url.toString());
+            } catch {
+              // Ignore history errors
+            }
+            return;
+          }
+          if (notif.targetKind === 'settings') {
+            setActiveTab('settings');
+          }
+        }}
+        onToast={showToast}
+      />
+
+      <UserProfileModal
+        profile={profileModalTarget}
+        cloudAuth={cloudAuth}
+        dmEnabled={appConfig.community?.dmEnabled !== false}
+        onClose={() => setProfileModalTarget(null)}
+        onStartMessage={(profile) => {
+          setInboxPeerId(profile.id);
+          setActiveTab('inbox');
+        }}
+        onRequireLogin={() => setLoginModalOpen(true)}
+        onToast={showToast}
       />
 
       <OfflineIndicator />
