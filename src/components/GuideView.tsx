@@ -1,8 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen, Check, CheckCircle2, Moon } from 'lucide-react';
+import {
+  ArrowLeft,
+  BookOpen,
+  Calculator,
+  CalendarCheck,
+  Check,
+  CheckCircle2,
+  ListChecks,
+  Moon,
+  Sparkles,
+} from 'lucide-react';
 import { GUIDE_CONTENTS, INDONESIAN_CITIES } from '../data/learningContent';
 import type { KhatamState, TabId } from '../types';
 import { fetchWithTimeout } from '../utils/helpers';
+import {
+  QadhaTrackerPanel,
+  RamadhanAmalanPanel,
+  RamadhanDoaPanel,
+  ZakatCalculatorPanel,
+} from './RamadhanTools';
 
 interface GuideViewProps {
   guideId: 'umroh' | 'sholat' | 'jenazah';
@@ -140,6 +156,10 @@ export function RamadhanView({
   const [imsak, setImsak] = useState('--:--');
   const [subuh, setSubuh] = useState('--:--');
   const [maghrib, setMaghrib] = useState('--:--');
+  const [activeRamadhanTab, setActiveRamadhanTab] = useState<
+    'khatam' | 'zakat' | 'qadha' | 'doa' | 'amalan'
+  >('khatam');
+  const [zakatInitialSub, setZakatInitialSub] = useState<'fitrah' | 'fidyah'>('fitrah');
 
   useEffect(() => {
     let active = true;
@@ -183,10 +203,10 @@ export function RamadhanView({
             </button>
             <div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--primary-ink)]">
-                Ramadhan &amp; Tracker Khatam
+                Menu Ramadhan
               </h1>
               <p className="text-xs sm:text-sm text-[var(--ink-muted)]">
-                Jadwal Imsakiyah harian {city.name} &amp; target khatam 30 Juz Al-Qur&apos;an.
+                Imsakiyah {city.name}, Tracker Khatam, Kalkulator Zakat &amp; Fidyah, Qadha, Doa &amp; Amalan.
               </p>
             </div>
           </div>
@@ -231,69 +251,119 @@ export function RamadhanView({
           </div>
         </section>
 
+        {/* Ramadhan Sub-Navigation */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {[
+            { id: 'khatam' as const, label: 'Tracker Khatam', Icon: BookOpen },
+            { id: 'zakat' as const, label: 'Kalkulator Zakat', Icon: Calculator },
+            { id: 'qadha' as const, label: 'Hutang Puasa', Icon: CalendarCheck },
+            { id: 'doa' as const, label: 'Doa & Niat', Icon: Sparkles },
+            { id: 'amalan' as const, label: 'Amalan Harian', Icon: ListChecks },
+          ].map(({ id, label, Icon }) => {
+            const active = activeRamadhanTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  if (id === 'zakat') setZakatInitialSub('fitrah');
+                  setActiveRamadhanTab(id);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer transition ${
+                  active
+                    ? 'bg-emeraldDeep text-white border-emeraldDeep shadow-sm'
+                    : 'bg-[var(--surface-strong)] border-[var(--border-subtle)] text-[var(--ink)] hover:border-emeraldDeep/60'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Khatam 30 Juz Checklist */}
-        <section
-          className="bg-[var(--surface-strong)] border border-[var(--border-subtle)] rounded-3xl p-5 sm:p-6 space-y-4"
-          style={{ boxShadow: 'var(--shadow-card)' }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base sm:text-lg font-extrabold text-[var(--primary-ink)]">
-                Progres Khatam 30 Juz
-              </h2>
-              <p className="text-xs text-[var(--ink-muted)] tabular-nums">
-                {completedJuzCount} dari 30 juz selesai ({pct}%) &bull; Streak {khatam.streak} hari
-              </p>
+        {activeRamadhanTab === 'khatam' && (
+          <section
+            className="bg-[var(--surface-strong)] border border-[var(--border-subtle)] rounded-3xl p-5 sm:p-6 space-y-4"
+            style={{ boxShadow: 'var(--shadow-card)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold text-[var(--primary-ink)]">
+                  Progres Khatam 30 Juz
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)] tabular-nums">
+                  {completedJuzCount} dari 30 juz selesai ({pct}%) &bull; Streak {khatam.streak} hari
+                </p>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-muted)]">
+                Target harian:
+                <select
+                  value={khatam.dailyTarget}
+                  onChange={(e) => onChangeDailyTarget(Number(e.target.value))}
+                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1 text-xs font-bold text-[var(--primary-ink)] cursor-pointer"
+                >
+                  {[10, 20, 30, 50, 100].map((v) => (
+                    <option key={v} value={v}>
+                      {v} ayat/hari
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
 
-            <label className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-muted)]">
-              Target harian:
-              <select
-                value={khatam.dailyTarget}
-                onChange={(e) => onChangeDailyTarget(Number(e.target.value))}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1 text-xs font-bold text-[var(--primary-ink)] cursor-pointer"
-              >
-                {[10, 20, 30, 50, 100].map((v) => (
-                  <option key={v} value={v}>
-                    {v} ayat/hari
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+            <div className="w-full h-2.5 rounded-full bg-[var(--surface)] overflow-hidden border border-[var(--border-subtle)]">
+              <div
+                className="h-full bg-[#0d7c49] rounded-full transition-all duration-300"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
 
-          <div className="w-full h-2.5 rounded-full bg-[var(--surface)] overflow-hidden border border-[var(--border-subtle)]">
-            <div
-              className="h-full bg-[#0d7c49] rounded-full transition-all duration-300"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
+            <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2.5">
+              {Array.from({ length: 30 }, (_, i) => i + 1).map((juz) => {
+                const done = Boolean(khatam.completedJuz?.[juz]);
+                return (
+                  <button
+                    key={juz}
+                    type="button"
+                    onClick={() => onToggleJuz(juz)}
+                    className={`rounded-2xl border py-3 px-2 flex flex-col items-center gap-1 transition cursor-pointer ${
+                      done
+                        ? 'bg-emeraldDeep text-white border-emeraldDeep shadow-sm'
+                        : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--primary-ink)] hover:border-[var(--primary)]'
+                    }`}
+                  >
+                    {done ? (
+                      <CheckCircle2 className="w-4 h-4 text-goldLight" />
+                    ) : (
+                      <span className="w-4 h-4 rounded-full border border-[var(--border-strong)]" />
+                    )}
+                    <span className="text-xs font-bold tabular-nums">Juz {juz}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
-          <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2.5">
-            {Array.from({ length: 30 }, (_, i) => i + 1).map((juz) => {
-              const done = Boolean(khatam.completedJuz?.[juz]);
-              return (
-                <button
-                  key={juz}
-                  type="button"
-                  onClick={() => onToggleJuz(juz)}
-                  className={`rounded-2xl border py-3 px-2 flex flex-col items-center gap-1 transition cursor-pointer ${
-                    done
-                      ? 'bg-emeraldDeep text-white border-emeraldDeep shadow-sm'
-                      : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--primary-ink)] hover:border-[var(--primary)]'
-                  }`}
-                >
-                  {done ? (
-                    <CheckCircle2 className="w-4 h-4 text-goldLight" />
-                  ) : (
-                    <span className="w-4 h-4 rounded-full border border-[var(--border-strong)]" />
-                  )}
-                  <span className="text-xs font-bold tabular-nums">Juz {juz}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        {activeRamadhanTab === 'zakat' && (
+          <ZakatCalculatorPanel initialSubTab={zakatInitialSub} />
+        )}
+
+        {activeRamadhanTab === 'qadha' && (
+          <QadhaTrackerPanel
+            onOpenFidyah={() => {
+              setZakatInitialSub('fidyah');
+              setActiveRamadhanTab('zakat');
+            }}
+          />
+        )}
+
+        {activeRamadhanTab === 'doa' && <RamadhanDoaPanel />}
+
+        {activeRamadhanTab === 'amalan' && <RamadhanAmalanPanel />}
       </div>
     </div>
   );

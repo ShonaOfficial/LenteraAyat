@@ -15,9 +15,21 @@ const DEFAULT_ANNOUNCEMENT = {
 };
 
 const DEFAULT_CHANGELOG = {
-  version: '1.2.0',
+  version: '0.0.1',
   autoTrack: true,
   items: [
+    {
+      title: 'Statistik Murottal untuk Semua Audio',
+      desc: 'Durasi mendengarkan audio Ruqyah, Kisah Nabi, Kisah Sahabat, dan Kuis Ayat kini ikut tercatat dalam statistik murottal harian dan total.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
+    {
+      title: 'Menu Ramadhan: Kalkulator Zakat & Lainnya',
+      desc: 'Menu Ramadhan kini dilengkapi Kalkulator Zakat Fitrah, Maal, Profesi & Fidyah, pencatat Hutang Puasa (Qadha), kumpulan Doa & Niat Puasa, serta checklist Amalan Harian.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
     {
       title: "Mode Fokus pada Mushaf Al-Qur'an",
       desc: "Tambah tombol sakelar Mode Fokus di header Mushaf dan panel Opsi untuk menyembunyikan sidebar, dock audio, serta tombol aksi ayat agar teks Al-Qur'an tampil maksimal.",

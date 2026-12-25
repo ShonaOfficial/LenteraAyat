@@ -64,7 +64,7 @@ export function SupportModal({
   onToast,
 }: SupportModalProps) {
   const memorialStats = useMemo(() => getMemorialStats(new Date()), []);
-  const activeVersion = changelog?.version || '1.0.0';
+  const activeVersion = changelog?.version || '0.0.1';
   const logItems = changelog?.items || [];
   const cfg: AppSupportConfig = { ...DEFAULT_SUPPORT_CONFIG, ...support };
   const mem: AppMemorialConfig = {

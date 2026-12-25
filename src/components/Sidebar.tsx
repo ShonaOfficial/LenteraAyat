@@ -148,7 +148,7 @@ export function Sidebar({
   isInstalled,
   cloudAuth,
   isAdmin,
-  appVersion = '1.0.0',
+  appVersion = '0.0.1',
   menuOrder,
   onOpenAccount,
   onOpenLogin,

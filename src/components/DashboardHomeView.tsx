@@ -299,7 +299,7 @@ export function DashboardHomeView({
     {
       id: 'ramadhan',
       title: 'Ramadhan',
-      subtitle: 'Imsakiyah & Khatam',
+      subtitle: 'Imsakiyah, Zakat & Khatam',
       tone: 'gold',
       icon: <Moon className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('ramadhan'),
