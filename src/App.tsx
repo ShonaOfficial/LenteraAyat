@@ -146,11 +146,35 @@ const FONT_ORDER: FontLevel[] = ['font-sm', 'font-md', 'font-lg'];
 const TRANS_ORDER: TransMode[] = ['trans-all', 'trans-arti', 'trans-latin', 'trans-none'];
 
 export default function App() {
-  const [showCover, setShowCover] = useState(true);
+  const initialDeepLink = useMemo(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const tabParam = (sp.get('tab') || '').trim();
+      const itemParam = (sp.get('item') || '').trim();
+      const doaParam = (sp.get('doa') || '').trim();
+      const dzikirParam = (sp.get('dzikir') || '').trim();
+      if (doaParam) return { tab: 'doa' as TabId, itemId: doaParam };
+      if (dzikirParam) return { tab: 'dzikir' as TabId, itemId: dzikirParam };
+      if ((tabParam === 'doa' || tabParam === 'dzikir') && itemParam) {
+        return { tab: tabParam as TabId, itemId: itemParam };
+      }
+      if (tabParam === 'doa' || tabParam === 'dzikir') {
+        return { tab: tabParam as TabId, itemId: null };
+      }
+    } catch {
+      // Ignore URL parse issues
+    }
+    return null;
+  }, []);
+
+  const [showCover, setShowCover] = useState(() => !initialDeepLink?.itemId);
   const [coverDataReady, setCoverDataReady] = useState(false);
   const [coverReopened, setCoverReopened] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<TabId>('quran');
+  const [activeTab, setActiveTab] = useState<TabId>(() => initialDeepLink?.tab || 'quran');
+  const [selectedSocialItemId, setSelectedSocialItemId] = useState<string | null>(
+    () => initialDeepLink?.itemId || null
+  );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedCityId, setSelectedCityId] = useState<string>(() => {
@@ -1806,6 +1830,18 @@ export default function App() {
             onOpenAccount={() =>
               cloudAuth.user ? setActiveTab('settings') : setLoginModalOpen(true)
             }
+            onOpenSocialItem={(kind, itemId) => {
+              setActiveTab(kind);
+              setSelectedSocialItemId(itemId);
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('tab', kind);
+                url.searchParams.set('item', itemId);
+                window.history.replaceState({}, '', url.toString());
+              } catch {
+                // Ignore history errors
+              }
+            }}
             onToast={showToast}
           />
         )}
@@ -2005,8 +2041,30 @@ export default function App() {
             items={activeTab === 'doa' ? doaItems : dzikirItems}
             adminDoaMeta={adminDoaMeta}
             mySubmissions={mySubmissions}
+            token={cloudAuth.token}
             currentUserId={cloudAuth.user?.id}
+            currentUserName={cloudAuth.user?.name}
+            isAdmin={isAdmin}
             isLoggedIn={Boolean(cloudAuth.token)}
+            selectedItemId={selectedSocialItemId}
+            onSelectItem={(id) => {
+              setSelectedSocialItemId(id);
+              try {
+                const url = new URL(window.location.href);
+                if (id) {
+                  url.searchParams.set('tab', activeTab);
+                  url.searchParams.set('item', id);
+                } else {
+                  url.searchParams.delete('item');
+                  url.searchParams.delete('doa');
+                  url.searchParams.delete('dzikir');
+                }
+                window.history.replaceState({}, '', url.toString());
+              } catch {
+                // Ignore history errors
+              }
+            }}
+            onRequireLogin={() => setLoginModalOpen(true)}
             onAddCustom={handleAddCustomDzikir}
             onUpdateCustom={handleUpdateCustomDzikir}
             onDeleteCustom={handleDeleteCustomDzikir}
@@ -2024,7 +2082,20 @@ export default function App() {
             onOpenTasbihPage={
               activeTab === 'dzikir' ? () => setActiveTab('tasbih') : undefined
             }
-            onSwitchMode={(nextMode) => setActiveTab(nextMode)}
+            onSwitchMode={(nextMode) => {
+              setSelectedSocialItemId(null);
+              setActiveTab(nextMode);
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('item');
+                url.searchParams.delete('doa');
+                url.searchParams.delete('dzikir');
+                url.searchParams.set('tab', nextMode);
+                window.history.replaceState({}, '', url.toString());
+              } catch {
+                // Ignore history errors
+              }
+            }}
             onToast={showToast}
           />
         )}

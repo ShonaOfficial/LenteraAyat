@@ -704,9 +704,180 @@ async function ensureSchema(db) {
     )`,
     `CREATE INDEX IF NOT EXISTS idx_la_submissions_author ON la_dzikir_submissions(author_id)`,
     `CREATE INDEX IF NOT EXISTS idx_la_submissions_status ON la_dzikir_submissions(status)`,
+    `CREATE TABLE IF NOT EXISTS la_social_likes (
+      item_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (item_id, user_id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_social_likes_item ON la_social_likes(item_id)`,
+    `CREATE TABLE IF NOT EXISTS la_social_shares (
+      item_id TEXT PRIMARY KEY,
+      share_count INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS la_social_comments (
+      id TEXT PRIMARY KEY,
+      item_id TEXT NOT NULL,
+      item_kind TEXT NOT NULL DEFAULT 'doa',
+      parent_id TEXT NOT NULL DEFAULT '',
+      root_id TEXT NOT NULL DEFAULT '',
+      reply_to_user_id TEXT NOT NULL DEFAULT '',
+      reply_to_name TEXT NOT NULL DEFAULT '',
+      author_id TEXT NOT NULL,
+      author_name TEXT NOT NULL DEFAULT '',
+      author_picture TEXT NOT NULL DEFAULT '',
+      content TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_social_comments_item ON la_social_comments(item_id, created_at)`,
+    `CREATE TABLE IF NOT EXISTS la_comment_reports (
+      id TEXT PRIMARY KEY,
+      comment_id TEXT NOT NULL,
+      item_id TEXT NOT NULL,
+      item_kind TEXT NOT NULL DEFAULT 'doa',
+      comment_content TEXT NOT NULL DEFAULT '',
+      comment_author_id TEXT NOT NULL DEFAULT '',
+      comment_author_name TEXT NOT NULL DEFAULT '',
+      reporter_id TEXT NOT NULL,
+      reporter_name TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at INTEGER NOT NULL DEFAULT 0,
+      resolved_at INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (comment_id, reporter_id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_comment_reports_status ON la_comment_reports(status, created_at)`,
   ];
   await db.batch(statements.map((sql) => db.prepare(sql)));
   schemaInitialized = true;
+}
+
+const SOCIAL_ITEM_ID_RE = /^[A-Za-z0-9_.\-:]{1,120}$/;
+
+function mapSocialCommentRow(r) {
+  return {
+    id: String(r.id),
+    itemId: String(r.item_id),
+    itemKind: r.item_kind === 'dzikir' ? 'dzikir' : 'doa',
+    parentId: String(r.parent_id || ''),
+    rootId: String(r.root_id || ''),
+    replyToUserId: String(r.reply_to_user_id || ''),
+    replyToName: String(r.reply_to_name || ''),
+    authorId: String(r.author_id || ''),
+    authorName: String(r.author_name || ''),
+    authorPicture: String(r.author_picture || ''),
+    content: String(r.content || ''),
+    createdAt: Number(r.created_at || 0),
+  };
+}
+
+function mapCommentReportRow(r) {
+  return {
+    id: String(r.id),
+    commentId: String(r.comment_id),
+    itemId: String(r.item_id),
+    itemKind: r.item_kind === 'dzikir' ? 'dzikir' : 'doa',
+    commentContent: String(r.comment_content || ''),
+    commentAuthorId: String(r.comment_author_id || ''),
+    commentAuthorName: String(r.comment_author_name || ''),
+    reporterId: String(r.reporter_id || ''),
+    reporterName: String(r.reporter_name || ''),
+    reason: String(r.reason || ''),
+    status: r.status === 'resolved' || r.status === 'dismissed' ? r.status : 'open',
+    createdAt: Number(r.created_at || 0),
+    resolvedAt: Number(r.resolved_at || 0),
+  };
+}
+
+async function readSocialStatsForItem(db, itemId, viewerUserId) {
+  const [likesRow, commentsRow, sharesRow, myLikeRow] = await Promise.all([
+    db.prepare('SELECT COUNT(*) AS cnt FROM la_social_likes WHERE item_id = ?').bind(itemId).first(),
+    db.prepare('SELECT COUNT(*) AS cnt FROM la_social_comments WHERE item_id = ?').bind(itemId).first(),
+    db.prepare('SELECT share_count FROM la_social_shares WHERE item_id = ?').bind(itemId).first(),
+    viewerUserId
+      ? db.prepare('SELECT 1 AS ok FROM la_social_likes WHERE item_id = ? AND user_id = ? LIMIT 1').bind(itemId, viewerUserId).first()
+      : Promise.resolve(null),
+  ]);
+  return {
+    likeCount: Number(likesRow?.cnt || 0),
+    commentCount: Number(commentsRow?.cnt || 0),
+    shareCount: Number(sharesRow?.share_count || 0),
+    likedByMe: Boolean(myLikeRow?.ok),
+  };
+}
+
+async function readSocialSummary(db, viewerUserId) {
+  const [likesRes, commentsRes, sharesRes, myLikesRes] = await Promise.all([
+    db.prepare('SELECT item_id, COUNT(*) AS cnt FROM la_social_likes GROUP BY item_id').all(),
+    db.prepare('SELECT item_id, COUNT(*) AS cnt FROM la_social_comments GROUP BY item_id').all(),
+    db.prepare('SELECT item_id, share_count FROM la_social_shares').all(),
+    viewerUserId
+      ? db.prepare('SELECT item_id FROM la_social_likes WHERE user_id = ?').bind(viewerUserId).all()
+      : Promise.resolve({ results: [] }),
+  ]);
+  const map = {};
+  const ensure = (id) => {
+    if (!map[id]) map[id] = { likeCount: 0, commentCount: 0, shareCount: 0, likedByMe: false };
+    return map[id];
+  };
+  for (const r of likesRes.results || []) ensure(String(r.item_id)).likeCount = Number(r.cnt || 0);
+  for (const r of commentsRes.results || []) ensure(String(r.item_id)).commentCount = Number(r.cnt || 0);
+  for (const r of sharesRes.results || []) ensure(String(r.item_id)).shareCount = Number(r.share_count || 0);
+  for (const r of myLikesRes.results || []) ensure(String(r.item_id)).likedByMe = true;
+  return map;
+}
+
+async function listCommentsForItemDb(db, itemId) {
+  const res = await db
+    .prepare('SELECT * FROM la_social_comments WHERE item_id = ? ORDER BY created_at ASC')
+    .bind(itemId)
+    .all();
+  return (res.results || []).map(mapSocialCommentRow);
+}
+
+async function listCommentReportsDb(db) {
+  const res = await db
+    .prepare(
+      `SELECT * FROM la_comment_reports
+       ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'resolved' THEN 1 ELSE 2 END, created_at DESC
+       LIMIT 300`
+    )
+    .all();
+  return (res.results || []).map(mapCommentReportRow);
+}
+
+async function deleteCommentCascadeDb(db, commentId) {
+  const rootRow = await db
+    .prepare('SELECT * FROM la_social_comments WHERE id = ? LIMIT 1')
+    .bind(commentId)
+    .first();
+  if (!rootRow) return null;
+  const itemId = String(rootRow.item_id);
+  const allRes = await db
+    .prepare('SELECT id, parent_id FROM la_social_comments WHERE item_id = ?')
+    .bind(itemId)
+    .all();
+  const rows = allRes.results || [];
+  const toDelete = new Set([commentId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const r of rows) {
+      const id = String(r.id);
+      const pid = String(r.parent_id || '');
+      if (pid && toDelete.has(pid) && !toDelete.has(id)) {
+        toDelete.add(id);
+        changed = true;
+      }
+    }
+  }
+  const deletedIds = Array.from(toDelete);
+  const stmts = deletedIds.map((id) =>
+    db.prepare('DELETE FROM la_social_comments WHERE id = ?').bind(id)
+  );
+  if (stmts.length > 0) await db.batch(stmts);
+  return { itemId, deletedIds };
 }
 
 async function verifyGoogleIdToken(idToken, expectedClientId) {
@@ -1227,6 +1398,275 @@ async function handleApi(request, env, path) {
     return jsonResponse(request, { ok: true, submission: mapSubmissionRow(updatedRow) });
   }
 
+  // Public / Authenticated Social API (Likes, Shares, Threaded Comments, Reports, Real-time SSE)
+  if (path === '/api/social/stream' && request.method === 'GET') {
+    const urlObj = new URL(request.url);
+    const rawItemId = String(urlObj.searchParams.get('itemId') || '*').trim();
+    const channelKey = rawItemId === '*' ? '*' : SOCIAL_ITEM_ID_RE.test(rawItemId) ? rawItemId : '*';
+    const encoder = new TextEncoder();
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    const stream = new ReadableStream({
+      async start(controller) {
+        const sendEvent = (event, data) => {
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        };
+        try {
+          sendEvent('ready', { channel: channelKey, ts: Date.now() });
+          let lastSig = '';
+          const cycles = 9;
+          for (let i = 0; i < cycles; i += 1) {
+            if (request.signal?.aborted) break;
+            if (channelKey === '*') {
+              const summary = await readSocialSummary(env.DB, null);
+              const sig = JSON.stringify(summary);
+              if (lastSig && sig !== lastSig) {
+                sendEvent('sync:summary', { stats: summary });
+              }
+              lastSig = sig;
+            } else {
+              const [stats, comments] = await Promise.all([
+                readSocialStatsForItem(env.DB, channelKey, null),
+                listCommentsForItemDb(env.DB, channelKey),
+              ]);
+              const sig = `${stats.likeCount}:${stats.commentCount}:${stats.shareCount}:${comments.map((c) => c.id).join(',')}`;
+              if (lastSig && sig !== lastSig) {
+                sendEvent('sync:item', { itemId: channelKey, stats, comments });
+              }
+              lastSig = sig;
+            }
+            if (i < cycles - 1) {
+              await sleep(2500);
+            }
+          }
+        } catch {
+          // Gracefully close on DB or abort error
+        } finally {
+          try {
+            controller.close();
+          } catch {
+            // Already closed
+          }
+        }
+      },
+    });
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      },
+    });
+  }
+
+  if (path === '/api/social/summary' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    const stats = await readSocialSummary(env.DB, session?.user_id || null);
+    return jsonResponse(request, { ok: true, stats });
+  }
+
+  if (path === '/api/social/item' && request.method === 'GET') {
+    const urlObj = new URL(request.url);
+    const itemId = String(urlObj.searchParams.get('itemId') || '').trim();
+    if (!SOCIAL_ITEM_ID_RE.test(itemId)) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_ITEM_ID' }, 400);
+    }
+    const session = await requireSession(request, env.DB);
+    const [stats, comments] = await Promise.all([
+      readSocialStatsForItem(env.DB, itemId, session?.user_id || null),
+      listCommentsForItemDb(env.DB, itemId),
+    ]);
+    return jsonResponse(request, { ok: true, stats, comments });
+  }
+
+  if (path === '/api/social/share' && request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const itemId = String(body.itemId || '').trim();
+    if (!SOCIAL_ITEM_ID_RE.test(itemId)) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_ITEM_ID' }, 400);
+    }
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO la_social_shares (item_id, share_count, updated_at)
+       VALUES (?, 1, ?)
+       ON CONFLICT(item_id) DO UPDATE SET share_count = share_count + 1, updated_at = excluded.updated_at`
+    )
+      .bind(itemId, now)
+      .run();
+    const session = await requireSession(request, env.DB);
+    const stats = await readSocialStatsForItem(env.DB, itemId, session?.user_id || null);
+    return jsonResponse(request, { ok: true, stats });
+  }
+
+  if (path === '/api/social/like' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const itemId = String(body.itemId || '').trim();
+    if (!SOCIAL_ITEM_ID_RE.test(itemId)) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_ITEM_ID' }, 400);
+    }
+    const existing = await env.DB.prepare(
+      'SELECT 1 AS ok FROM la_social_likes WHERE item_id = ? AND user_id = ? LIMIT 1'
+    )
+      .bind(itemId, session.user_id)
+      .first();
+    let liked = false;
+    if (existing?.ok) {
+      await env.DB.prepare('DELETE FROM la_social_likes WHERE item_id = ? AND user_id = ?')
+        .bind(itemId, session.user_id)
+        .run();
+      liked = false;
+    } else {
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO la_social_likes (item_id, user_id, created_at) VALUES (?, ?, ?)'
+      )
+        .bind(itemId, session.user_id, Date.now())
+        .run();
+      liked = true;
+    }
+    const stats = await readSocialStatsForItem(env.DB, itemId, session.user_id);
+    return jsonResponse(request, { ok: true, liked, stats });
+  }
+
+  if (path === '/api/social/comments' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const itemId = String(body.itemId || '').trim();
+    const itemKind = body.itemKind === 'dzikir' ? 'dzikir' : 'doa';
+    const content = String(body.content || '').trim().slice(0, 1000);
+    const parentIdRaw = String(body.parentId || '').trim();
+    if (!SOCIAL_ITEM_ID_RE.test(itemId)) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_ITEM_ID' }, 400);
+    }
+    if (!content) {
+      return jsonResponse(request, { ok: false, error: 'EMPTY_COMMENT' }, 400);
+    }
+
+    let parentId = '';
+    let rootId = '';
+    let replyToUserId = '';
+    let replyToName = '';
+    if (parentIdRaw) {
+      const parent = await env.DB.prepare(
+        'SELECT * FROM la_social_comments WHERE id = ? AND item_id = ? LIMIT 1'
+      )
+        .bind(parentIdRaw, itemId)
+        .first();
+      if (!parent) return jsonResponse(request, { ok: false, error: 'PARENT_NOT_FOUND' }, 404);
+      parentId = String(parent.id);
+      rootId = String(parent.root_id || parent.id);
+      replyToUserId = String(parent.author_id || '');
+      replyToName = String(parent.author_name || '');
+    }
+
+    const now = Date.now();
+    const id = `cmt_${now}_${crypto.randomUUID().slice(0, 8)}`;
+    const authorName = String(session.name || String(session.email || '').split('@')[0] || 'Pengguna').slice(0, 100);
+    const authorPicture = String(session.picture || '').slice(0, 500);
+
+    await env.DB.prepare(
+      `INSERT INTO la_social_comments
+        (id, item_id, item_kind, parent_id, root_id, reply_to_user_id, reply_to_name, author_id, author_name, author_picture, content, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(id, itemId, itemKind, parentId, rootId, replyToUserId, replyToName, session.user_id, authorName, authorPicture, content, now)
+      .run();
+
+    const comment = {
+      id,
+      itemId,
+      itemKind,
+      parentId,
+      rootId,
+      replyToUserId,
+      replyToName,
+      authorId: session.user_id,
+      authorName,
+      authorPicture,
+      content,
+      createdAt: now,
+    };
+    const stats = await readSocialStatsForItem(env.DB, itemId, session.user_id);
+    return jsonResponse(request, { ok: true, comment, stats });
+  }
+
+  if (path === '/api/social/comments/delete' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const commentId = String(body.commentId || '').trim();
+    const existing = await env.DB.prepare('SELECT * FROM la_social_comments WHERE id = ? LIMIT 1')
+      .bind(commentId)
+      .first();
+    if (!existing) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    const isOwner = String(existing.author_id) === session.user_id;
+    const isAdmin = isAdminEmail(session.email, env);
+    if (!isOwner && !isAdmin) {
+      return jsonResponse(request, { ok: false, error: 'FORBIDDEN' }, 403);
+    }
+    const deleted = await deleteCommentCascadeDb(env.DB, commentId);
+    if (!deleted) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    const now = Date.now();
+    await env.DB.batch(
+      deleted.deletedIds.map((id) =>
+        env.DB.prepare(
+          `UPDATE la_comment_reports SET status = 'resolved', resolved_at = ? WHERE comment_id = ? AND status = 'open'`
+        ).bind(now, id)
+      )
+    );
+    const stats = await readSocialStatsForItem(env.DB, deleted.itemId, session.user_id);
+    return jsonResponse(request, { ok: true, deletedIds: deleted.deletedIds, stats });
+  }
+
+  if (path === '/api/social/comments/report' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const commentId = String(body.commentId || '').trim();
+    const reason = String(body.reason || '').trim().slice(0, 300);
+    if (!reason) return jsonResponse(request, { ok: false, error: 'EMPTY_REASON' }, 400);
+    const comment = await env.DB.prepare('SELECT * FROM la_social_comments WHERE id = ? LIMIT 1')
+      .bind(commentId)
+      .first();
+    if (!comment) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    if (String(comment.author_id) === session.user_id) {
+      return jsonResponse(request, { ok: false, error: 'CANNOT_REPORT_OWN' }, 400);
+    }
+    const now = Date.now();
+    const reporterName = String(session.name || String(session.email || '').split('@')[0] || 'Pengguna').slice(0, 100);
+    const id = `rpt_${now}_${crypto.randomUUID().slice(0, 8)}`;
+    await env.DB.prepare(
+      `INSERT INTO la_comment_reports
+        (id, comment_id, item_id, item_kind, comment_content, comment_author_id, comment_author_name, reporter_id, reporter_name, reason, status, created_at, resolved_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 0)
+       ON CONFLICT(comment_id, reporter_id) DO UPDATE SET
+         reason = excluded.reason,
+         status = 'open',
+         created_at = excluded.created_at,
+         resolved_at = 0`
+    )
+      .bind(
+        id,
+        String(comment.id),
+        String(comment.item_id),
+        comment.item_kind === 'dzikir' ? 'dzikir' : 'doa',
+        String(comment.content || ''),
+        String(comment.author_id || ''),
+        String(comment.author_name || ''),
+        session.user_id,
+        reporterName,
+        reason,
+        now
+      )
+      .run();
+    return jsonResponse(request, { ok: true });
+  }
+
   // Protected Admin Endpoints
   if (path.startsWith('/api/admin/')) {
     const session = await requireSession(request, env.DB);
@@ -1336,6 +1776,48 @@ async function handleApi(request, env, path) {
       return jsonResponse(request, { ok: true, submissions: nextSubs, ...nextConfig });
     }
 
+    if (path === '/api/admin/comment-reports' && request.method === 'GET') {
+      const reports = await listCommentReportsDb(env.DB);
+      return jsonResponse(request, { ok: true, reports });
+    }
+
+    if (path === '/api/admin/comment-reports/resolve' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const reportId = String(body.reportId || '').trim();
+      const action = String(body.action || '').trim();
+      const row = await env.DB.prepare('SELECT * FROM la_comment_reports WHERE id = ? LIMIT 1')
+        .bind(reportId)
+        .first();
+      if (!row) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+      const now = Date.now();
+      if (action === 'delete_comment') {
+        const deleted = await deleteCommentCascadeDb(env.DB, String(row.comment_id));
+        const ids = deleted ? deleted.deletedIds : [String(row.comment_id)];
+        await env.DB.batch(
+          ids.map((cid) =>
+            env.DB.prepare(
+              `UPDATE la_comment_reports SET status = 'resolved', resolved_at = ? WHERE comment_id = ? AND status = 'open'`
+            ).bind(now, cid)
+          )
+        );
+        await env.DB.prepare(
+          `UPDATE la_comment_reports SET status = 'resolved', resolved_at = ? WHERE id = ?`
+        ).bind(now, reportId).run();
+      } else if (action === 'dismiss') {
+        await env.DB.prepare(
+          `UPDATE la_comment_reports SET status = 'dismissed', resolved_at = ? WHERE id = ?`
+        ).bind(now, reportId).run();
+      } else if (action === 'resolve') {
+        await env.DB.prepare(
+          `UPDATE la_comment_reports SET status = 'resolved', resolved_at = ? WHERE id = ?`
+        ).bind(now, reportId).run();
+      } else {
+        return jsonResponse(request, { ok: false, error: 'INVALID_ACTION' }, 400);
+      }
+      const reports = await listCommentReportsDb(env.DB);
+      return jsonResponse(request, { ok: true, reports });
+    }
+
     if (path === '/api/admin/overview' && request.method === 'GET') {
       const globalStats = await readGlobalStats(env.DB);
       const dzikirRow = await env.DB.prepare(
@@ -1366,9 +1848,10 @@ async function handleApi(request, env, path) {
         };
       });
 
-      const [config, submissions] = await Promise.all([
+      const [config, submissions, commentReports] = await Promise.all([
         readAppConfig(env.DB),
         listSubmissionsFromDb(env.DB),
+        listCommentReportsDb(env.DB),
       ]);
       return jsonResponse(request, {
         ok: true,
@@ -1376,6 +1859,7 @@ async function handleApi(request, env, path) {
         totalCustomDzikir: Number(dzikirRow?.cnt || 0),
         users,
         submissions,
+        commentReports,
         ...config,
       });
     }

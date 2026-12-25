@@ -11,11 +11,14 @@ import type {
   AppSupportConfig,
   BookmarkItem,
   CloudUser,
+  CommentReport,
   DzikirItem,
   DzikirSubmission,
   GlobalStats,
   LastRead,
   MurottalStats,
+  SocialComment,
+  SocialItemStats,
   TasbihState,
 } from '../types';
 import { fetchWithTimeout } from './helpers';
@@ -305,6 +308,7 @@ export async function fetchAdminOverview(token: string): Promise<AdminOverviewDa
     menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
     seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
     submissions: Array.isArray(data.submissions) ? data.submissions : [],
+    commentReports: Array.isArray(data.commentReports) ? data.commentReports : [],
   };
 }
 
@@ -527,3 +531,322 @@ export async function reviewAdminSubmission(
     },
   };
 }
+
+export const EMPTY_SOCIAL_STATS: SocialItemStats = {
+  likeCount: 0,
+  commentCount: 0,
+  shareCount: 0,
+  likedByMe: false,
+};
+
+export function buildSocialShareUrl(kind: 'doa' | 'dzikir', itemId: string): string {
+  if (typeof window === 'undefined') return '';
+  const url = new URL(window.location.origin + '/');
+  url.searchParams.set('tab', kind);
+  url.searchParams.set('item', itemId);
+  return url.toString();
+}
+
+export async function fetchSocialSummary(
+  token?: string | null
+): Promise<Record<string, SocialItemStats>> {
+  try {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetchWithTimeout(
+      `${CLOUDFLARE_API_BASE}/api/social/summary`,
+      { headers },
+      8000
+    );
+    if (!res.ok) return {};
+    const data = (await res.json()) as {
+      ok?: boolean;
+      stats?: Record<string, SocialItemStats>;
+    };
+    return data?.stats && typeof data.stats === 'object' ? data.stats : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function fetchSocialItem(
+  itemId: string,
+  token?: string | null
+): Promise<{ stats: SocialItemStats; comments: SocialComment[] }> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/social/item?itemId=${encodeURIComponent(itemId)}`,
+    { headers },
+    8000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    stats?: SocialItemStats;
+    comments?: SocialComment[];
+  }>(res);
+  return {
+    stats: data?.stats || { ...EMPTY_SOCIAL_STATS },
+    comments: Array.isArray(data?.comments) ? data.comments : [],
+  };
+}
+
+export async function toggleSocialLike(
+  token: string,
+  itemId: string
+): Promise<{ liked: boolean; stats: SocialItemStats }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/social/like`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ itemId }),
+    },
+    8000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    liked?: boolean;
+    stats?: SocialItemStats;
+  }>(res);
+  return {
+    liked: Boolean(data?.liked),
+    stats: data?.stats || { ...EMPTY_SOCIAL_STATS },
+  };
+}
+
+export async function incrementSocialShare(
+  itemId: string,
+  token?: string | null
+): Promise<SocialItemStats | null> {
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetchWithTimeout(
+      `${CLOUDFLARE_API_BASE}/api/social/share`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ itemId }),
+      },
+      6000
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; stats?: SocialItemStats };
+    return data?.stats || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function postSocialComment(
+  token: string,
+  payload: {
+    itemId: string;
+    itemKind: 'doa' | 'dzikir';
+    content: string;
+    parentId?: string;
+  }
+): Promise<{ comment: SocialComment; stats: SocialItemStats }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/social/comments`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    comment?: SocialComment;
+    stats?: SocialItemStats;
+  }>(res);
+  if (!data?.comment) throw new Error('COMMENT_FAILED');
+  return {
+    comment: data.comment,
+    stats: data.stats || { ...EMPTY_SOCIAL_STATS },
+  };
+}
+
+export async function deleteSocialComment(
+  token: string,
+  commentId: string
+): Promise<{ deletedIds: string[]; stats: SocialItemStats }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/social/comments/delete`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ commentId }),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    deletedIds?: string[];
+    stats?: SocialItemStats;
+  }>(res);
+  return {
+    deletedIds: Array.isArray(data?.deletedIds) ? data.deletedIds : [commentId],
+    stats: data?.stats || { ...EMPTY_SOCIAL_STATS },
+  };
+}
+
+export async function reportSocialComment(
+  token: string,
+  commentId: string,
+  reason: string
+): Promise<boolean> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/social/comments/report`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ commentId, reason }),
+    },
+    10000
+  );
+  await parseJsonSafe(res);
+  return true;
+}
+
+export async function fetchAdminCommentReports(token: string): Promise<CommentReport[]> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/admin/comment-reports`,
+    {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    },
+    10000
+  );
+  if (res.status === 403) throw new Error('FORBIDDEN');
+  const data = await parseJsonSafe<{ ok?: boolean; reports?: CommentReport[] }>(res);
+  return Array.isArray(data?.reports) ? data.reports : [];
+}
+
+export async function resolveAdminCommentReport(
+  token: string,
+  reportId: string,
+  action: 'delete_comment' | 'dismiss' | 'resolve'
+): Promise<CommentReport[]> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/admin/comment-reports/resolve`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ reportId, action }),
+    },
+    10000
+  );
+  if (res.status === 403) throw new Error('FORBIDDEN');
+  const data = await parseJsonSafe<{ ok?: boolean; reports?: CommentReport[] }>(res);
+  return Array.isArray(data?.reports) ? data.reports : [];
+}
+
+export interface SocialStreamHandlers {
+  onStatus?: (connected: boolean) => void;
+  onCommentCreated?: (payload: {
+    itemId: string;
+    comment: SocialComment;
+    stats: SocialItemStats;
+  }) => void;
+  onCommentDeleted?: (payload: {
+    itemId: string;
+    deletedIds: string[];
+    stats: SocialItemStats;
+  }) => void;
+  onStatsUpdated?: (payload: { itemId: string; stats: SocialItemStats }) => void;
+  onSyncItem?: (payload: {
+    itemId: string;
+    stats: SocialItemStats;
+    comments: SocialComment[];
+  }) => void;
+  onSyncSummary?: (payload: { stats: Record<string, SocialItemStats> }) => void;
+}
+
+export function subscribeSocialStream(
+  itemId: string,
+  handlers: SocialStreamHandlers
+): () => void {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
+    return () => {};
+  }
+  const url = `${CLOUDFLARE_API_BASE}/api/social/stream?itemId=${encodeURIComponent(itemId || '*')}`;
+  const es = new EventSource(url);
+
+  const safeParse = <T,>(ev: Event): T | null => {
+    try {
+      const msg = ev as MessageEvent<string>;
+      return msg.data ? (JSON.parse(msg.data) as T) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  es.addEventListener('ready', () => handlers.onStatus?.(true));
+  es.onopen = () => handlers.onStatus?.(true);
+  es.onerror = () => handlers.onStatus?.(false);
+
+  es.addEventListener('comment:created', (ev) => {
+    const data = safeParse<{ itemId: string; comment: SocialComment; stats: SocialItemStats }>(ev);
+    if (data?.comment) handlers.onCommentCreated?.(data);
+  });
+  es.addEventListener('comment:deleted', (ev) => {
+    const data = safeParse<{ itemId: string; deletedIds: string[]; stats: SocialItemStats }>(ev);
+    if (data?.deletedIds) handlers.onCommentDeleted?.(data);
+  });
+  es.addEventListener('stats:updated', (ev) => {
+    const data = safeParse<{ itemId: string; stats: SocialItemStats }>(ev);
+    if (data?.itemId && data?.stats) handlers.onStatsUpdated?.(data);
+  });
+  es.addEventListener('sync:item', (ev) => {
+    const data = safeParse<{
+      itemId: string;
+      stats: SocialItemStats;
+      comments: SocialComment[];
+    }>(ev);
+    if (data?.itemId && data?.stats) handlers.onSyncItem?.(data);
+  });
+  es.addEventListener('sync:summary', (ev) => {
+    const data = safeParse<{ stats: Record<string, SocialItemStats> }>(ev);
+    if (data?.stats) handlers.onSyncSummary?.(data);
+  });
+
+  return () => {
+    handlers.onStatus?.(false);
+    es.close();
+  };
+}
+

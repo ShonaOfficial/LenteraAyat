@@ -80,3 +80,55 @@ CREATE TABLE IF NOT EXISTS la_dzikir_submissions (
 
 CREATE INDEX IF NOT EXISTS idx_la_submissions_author ON la_dzikir_submissions(author_id);
 CREATE INDEX IF NOT EXISTS idx_la_submissions_status ON la_dzikir_submissions(status);
+
+CREATE TABLE IF NOT EXISTS la_social_likes (
+  item_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (item_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_social_likes_item ON la_social_likes(item_id);
+
+CREATE TABLE IF NOT EXISTS la_social_shares (
+  item_id TEXT PRIMARY KEY,
+  share_count INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS la_social_comments (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL,
+  item_kind TEXT NOT NULL DEFAULT 'doa',
+  parent_id TEXT NOT NULL DEFAULT '',
+  root_id TEXT NOT NULL DEFAULT '',
+  reply_to_user_id TEXT NOT NULL DEFAULT '',
+  reply_to_name TEXT NOT NULL DEFAULT '',
+  author_id TEXT NOT NULL,
+  author_name TEXT NOT NULL DEFAULT '',
+  author_picture TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_social_comments_item ON la_social_comments(item_id, created_at);
+
+CREATE TABLE IF NOT EXISTS la_comment_reports (
+  id TEXT PRIMARY KEY,
+  comment_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  item_kind TEXT NOT NULL DEFAULT 'doa',
+  comment_content TEXT NOT NULL DEFAULT '',
+  comment_author_id TEXT NOT NULL DEFAULT '',
+  comment_author_name TEXT NOT NULL DEFAULT '',
+  reporter_id TEXT NOT NULL,
+  reporter_name TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  resolved_at INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (comment_id, reporter_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_comment_reports_status ON la_comment_reports(status, created_at);
+

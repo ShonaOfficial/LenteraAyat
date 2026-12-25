@@ -1,10 +1,12 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   CircleDot,
   Clock,
   Copy,
   Heart,
+  Image as ImageIcon,
+  MessageCircle,
   Pencil,
   Plus,
   Search,
@@ -16,8 +18,17 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
+import { DoaDetailView } from './DoaDetailView';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
-import type { DzikirItem, DzikirSubmission } from '../types';
+import type { DzikirItem, DzikirSubmission, SocialItemStats } from '../types';
+import {
+  EMPTY_SOCIAL_STATS,
+  buildSocialShareUrl,
+  fetchSocialSummary,
+  incrementSocialShare,
+  subscribeSocialStream,
+  toggleSocialLike,
+} from '../utils/cloudSync';
 
 type FilterTab = 'all' | 'builtin' | 'admin' | 'community' | 'custom';
 
@@ -26,8 +37,14 @@ interface DzikirViewProps {
   items: DzikirItem[];
   adminDoaMeta?: Record<string, string>;
   mySubmissions?: DzikirSubmission[];
+  token?: string | null;
   currentUserId?: string;
+  currentUserName?: string;
+  isAdmin?: boolean;
   isLoggedIn?: boolean;
+  selectedItemId?: string | null;
+  onSelectItem?: (id: string | null) => void;
+  onRequireLogin?: () => void;
   onAddCustom: (item: Omit<DzikirItem, 'id' | 'isCustom'>) => void;
   onUpdateCustom: (id: string, item: Omit<DzikirItem, 'id' | 'isCustom'>) => void;
   onDeleteCustom: (id: string) => void;
@@ -45,8 +62,14 @@ export function DzikirView({
   items,
   adminDoaMeta,
   mySubmissions = [],
+  token,
   currentUserId,
+  currentUserName,
+  isAdmin = false,
   isLoggedIn = false,
+  selectedItemId,
+  onSelectItem,
+  onRequireLogin,
   onAddCustom,
   onUpdateCustom,
   onDeleteCustom,
@@ -67,6 +90,10 @@ export function DzikirView({
   const [busySubId, setBusySubId] = useState<string | null>(null);
   const [deleteReqTargetId, setDeleteReqTargetId] = useState<string | null>(null);
   const [deleteReqReason, setDeleteReqReason] = useState('');
+  const [socialStatsMap, setSocialStatsMap] = useState<Record<string, SocialItemStats>>({});
+  const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
+  const [scrollDetailComments, setScrollDetailComments] = useState(false);
+  const [likeBusyId, setLikeBusyId] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
 
   const [title, setTitle] = useState('');
@@ -77,6 +104,126 @@ export function DzikirView({
 
   const labelSingular = isDoa ? 'Doa' : 'Dzikir';
   const labelLower = isDoa ? 'doa' : 'dzikir';
+
+  const activeItemId = selectedItemId !== undefined ? selectedItemId : internalSelectedId;
+  const setActiveItemId = useCallback(
+    (id: string | null, toComments = false) => {
+      setScrollDetailComments(toComments);
+      if (onSelectItem) onSelectItem(id);
+      else setInternalSelectedId(id);
+    },
+    [onSelectItem]
+  );
+
+  // Load initial social summary stats (likes, comments, shares)
+  useEffect(() => {
+    let active = true;
+    fetchSocialSummary(token).then((stats) => {
+      if (!active) return;
+      setSocialStatsMap(stats);
+    });
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  // Real-time SSE subscription for list counters
+  useEffect(() => {
+    return subscribeSocialStream('*', {
+      onStatsUpdated: ({ itemId, stats }) => {
+        setSocialStatsMap((prev) => ({
+          ...prev,
+          [itemId]: {
+            ...stats,
+            likedByMe: prev[itemId]?.likedByMe ?? false,
+          },
+        }));
+      },
+      onSyncSummary: ({ stats }) => {
+        setSocialStatsMap((prev) => {
+          const next: Record<string, SocialItemStats> = {};
+          for (const [id, st] of Object.entries(stats)) {
+            next[id] = {
+              ...st,
+              likedByMe: prev[id]?.likedByMe ?? false,
+            };
+          }
+          return next;
+        });
+      },
+    });
+  }, []);
+
+  const handleStatsChanged = useCallback((itemId: string, next: SocialItemStats) => {
+    setSocialStatsMap((prev) => ({ ...prev, [itemId]: next }));
+  }, []);
+
+  const handleCardLike = async (itemId: string) => {
+    if (!token) {
+      onRequireLogin?.();
+      return;
+    }
+    if (likeBusyId === itemId) return;
+    setLikeBusyId(itemId);
+    const prev = socialStatsMap[itemId] || { ...EMPTY_SOCIAL_STATS };
+    const optimisticLiked = !prev.likedByMe;
+    setSocialStatsMap((m) => ({
+      ...m,
+      [itemId]: {
+        ...prev,
+        likedByMe: optimisticLiked,
+        likeCount: Math.max(0, prev.likeCount + (optimisticLiked ? 1 : -1)),
+      },
+    }));
+    try {
+      const res = await toggleSocialLike(token, itemId);
+      setSocialStatsMap((m) => ({ ...m, [itemId]: res.stats }));
+    } catch {
+      setSocialStatsMap((m) => ({ ...m, [itemId]: prev }));
+      onToast('Gagal memperbarui suka');
+    } finally {
+      setLikeBusyId(null);
+    }
+  };
+
+  const handleCardShareLink = async (item: DzikirItem) => {
+    const shareUrl = buildSocialShareUrl(mode, item.id);
+    const shareTitle = `${item.title} — Lentera Ayat`;
+    const shareText = item.arti ? `${item.title}\n"${item.arti}"` : item.title;
+    let didShare = false;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
+        didShare = true;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      }
+    }
+    if (!didShare) {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        onToast(`Link ${labelLower} disalin`);
+        didShare = true;
+      } catch {
+        onToast('Gagal menyalin link');
+      }
+    }
+    if (didShare) {
+      const next = await incrementSocialShare(item.id, token);
+      if (next) setSocialStatsMap((m) => ({ ...m, [item.id]: next }));
+    }
+  };
+
+  const getSourceLabel = useCallback(
+    (item: DzikirItem) => {
+      if (item.isCustom) return `${labelSingular} Kustom`;
+      if (item.source === 'community') return 'Komunitas';
+      if (item.source === 'builtin') return 'Bawaan';
+      if (adminDoaMeta?.[item.id]) return `${adminDoaMeta[item.id]} · Pilihan Admin`;
+      return 'Bawaan';
+    },
+    [labelSingular, adminDoaMeta]
+  );
 
   const { subBySourceId, subById } = useMemo(() => {
     const bySource = new Map<string, DzikirSubmission>();
@@ -204,6 +351,32 @@ export function DzikirView({
       : []),
     { id: 'custom', label: `${labelSingular} Kustom`, count: counts.custom },
   ];
+
+  const selectedItem = useMemo(
+    () => (activeItemId ? items.find((i) => i.id === activeItemId) || null : null),
+    [activeItemId, items]
+  );
+
+  if (selectedItem) {
+    return (
+      <DoaDetailView
+        mode={mode}
+        item={selectedItem}
+        sourceLabel={getSourceLabel(selectedItem)}
+        initialStats={socialStatsMap[selectedItem.id]}
+        token={token}
+        currentUserId={currentUserId}
+        currentUserName={currentUserName}
+        isAdmin={isAdmin}
+        scrollToComments={scrollDetailComments}
+        onBack={() => setActiveItemId(null)}
+        onRequireLogin={() => onRequireLogin?.()}
+        onStatsChanged={handleStatsChanged}
+        onOpenInTasbih={onOpenInTasbih}
+        onToast={onToast}
+      />
+    );
+  }
 
   return (
     <div className="h-full overflow-y-auto px-4 py-5">
@@ -452,16 +625,22 @@ export function DzikirView({
                   linkedSub.status === 'pending' ||
                   linkedSub.status === 'rejected');
 
+              const itemStats = socialStatsMap[item.id] || EMPTY_SOCIAL_STATS;
+
               return (
                 <article
                   key={item.id}
-                  className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-4 flex flex-col justify-between gap-3"
+                  className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-4 flex flex-col justify-between gap-3 transition hover:border-emeraldDeep/40"
                   style={{ boxShadow: 'var(--shadow-soft)' }}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2 mb-2">
-                      <div className="min-w-0">
-                        <h3 className="text-[14.5px] font-bold text-[var(--ink)]">
+                      <button
+                        type="button"
+                        onClick={() => setActiveItemId(item.id, false)}
+                        className="min-w-0 text-left cursor-pointer group flex-1"
+                      >
+                        <h3 className="text-[14.5px] font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors">
                           {item.title}
                         </h3>
                         <p className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -512,7 +691,7 @@ export function DzikirView({
                             Publik &amp; Permanen
                           </span>
                         )}
-                      </div>
+                      </button>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
@@ -538,7 +717,7 @@ export function DzikirView({
                           aria-label={`Bagikan gambar ${item.title}`}
                           title="Simpan & bagikan gambar"
                         >
-                          <Share2 className="w-3.5 h-3.5" />
+                          <ImageIcon className="w-3.5 h-3.5" />
                         </button>
                         {item.isCustom && (
                           <button
@@ -568,24 +747,79 @@ export function DzikirView({
                       </div>
                     </div>
 
-                    {item.arab && (
-                      <p
-                        dir="rtl"
-                        className="font-arabic text-[24px] leading-[1.95] text-[var(--arab-ink)] text-right my-2"
+                    <button
+                      type="button"
+                      onClick={() => setActiveItemId(item.id, false)}
+                      className="block w-full text-left cursor-pointer"
+                    >
+                      {item.arab && (
+                        <p
+                          dir="rtl"
+                          className="font-arabic text-[24px] leading-[1.95] text-[var(--arab-ink)] text-right my-2"
+                        >
+                          {item.arab}
+                        </p>
+                      )}
+                      {item.latin && (
+                        <p className="text-[12px] font-semibold italic text-[var(--primary-ink)] mb-1 leading-relaxed">
+                          {item.latin}
+                        </p>
+                      )}
+                      {item.arti && (
+                        <p className="text-[12px] leading-relaxed text-[var(--arti-ink)]">
+                          &ldquo;{item.arti}&rdquo;
+                        </p>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Social Engagement Bar: Like / Komentar / Bagikan */}
+                  <div className="pt-2.5 border-t border-[var(--border-subtle)]/80 flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleCardLike(item.id)}
+                        disabled={likeBusyId === item.id}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11.5px] font-bold cursor-pointer transition ${
+                          itemStats.likedByMe
+                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                            : 'text-[var(--ink-muted)] hover:text-rose-600 hover:bg-rose-500/10'
+                        }`}
+                        aria-label={`Suka ${item.title}`}
                       >
-                        {item.arab}
-                      </p>
-                    )}
-                    {item.latin && (
-                      <p className="text-[12px] font-semibold italic text-[var(--primary-ink)] mb-1 leading-relaxed">
-                        {item.latin}
-                      </p>
-                    )}
-                    {item.arti && (
-                      <p className="text-[12px] leading-relaxed text-[var(--arti-ink)]">
-                        &ldquo;{item.arti}&rdquo;
-                      </p>
-                    )}
+                        <Heart className={`w-3.5 h-3.5 ${itemStats.likedByMe ? 'fill-current' : ''}`} />
+                        <span className="tabular-nums">{itemStats.likeCount}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setActiveItemId(item.id, true)}
+                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11.5px] font-bold text-[var(--ink-muted)] hover:text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] cursor-pointer transition"
+                        aria-label={`Komentar ${item.title}`}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span className="tabular-nums">{itemStats.commentCount}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleCardShareLink(item)}
+                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11.5px] font-bold text-[var(--ink-muted)] hover:text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] cursor-pointer transition"
+                        aria-label={`Bagikan link ${item.title}`}
+                        title="Bagikan tautan langsung"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span className="tabular-nums">{itemStats.shareCount}</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveItemId(item.id, false)}
+                      className="text-[11px] font-bold text-[var(--primary-ink)] hover:underline cursor-pointer px-1.5 py-1 shrink-0"
+                    >
+                      Buka &amp; Diskusi
+                    </button>
                   </div>
 
                   {/* Inline Delete Request Box for Own Approved Item */}

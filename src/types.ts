@@ -420,6 +420,46 @@ export interface AdminUserRow {
   murotalSeconds: number;
 }
 
+export interface SocialItemStats {
+  likeCount: number;
+  commentCount: number;
+  shareCount: number;
+  likedByMe: boolean;
+}
+
+export interface SocialComment {
+  id: string;
+  itemId: string;
+  itemKind: 'doa' | 'dzikir';
+  parentId: string;
+  rootId: string;
+  replyToUserId: string;
+  replyToName: string;
+  authorId: string;
+  authorName: string;
+  authorPicture: string;
+  content: string;
+  createdAt: number;
+}
+
+export type CommentReportStatus = 'open' | 'resolved' | 'dismissed';
+
+export interface CommentReport {
+  id: string;
+  commentId: string;
+  itemId: string;
+  itemKind: 'doa' | 'dzikir';
+  commentContent: string;
+  commentAuthorId: string;
+  commentAuthorName: string;
+  reporterId: string;
+  reporterName: string;
+  reason: string;
+  status: CommentReportStatus;
+  createdAt: number;
+  resolvedAt: number;
+}
+
 export interface AdminOverviewData {
   globalStats: GlobalStats;
   totalCustomDzikir: number;
@@ -432,5 +472,7 @@ export interface AdminOverviewData {
   menuOrder: AppMenuItemConfig[];
   seo: AppSeoConfig;
   submissions?: DzikirSubmission[];
+  commentReports?: CommentReport[];
 }
+
 
