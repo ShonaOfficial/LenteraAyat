@@ -19,9 +19,6 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
-          'robots.txt',
-          'sitemap.xml',
-          'ads.txt',
         ],
         manifest: {
           id: '/',
@@ -65,6 +62,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,json}'],
+          globIgnores: ['**/ads.txt', '**/robots.txt', '**/sitemap.xml', '**/google*.html'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
             /^\/api\//,
@@ -74,6 +72,13 @@ export default defineConfig(() => {
             /^\/google[a-zA-Z0-9_-]{4,64}\.html$/,
           ],
           runtimeCaching: [
+            {
+              urlPattern: ({ url }) =>
+                /^\/(ads\.txt|robots\.txt|sitemap\.xml|google[a-zA-Z0-9_-]{4,64}\.html)$/i.test(
+                  url.pathname
+                ),
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'StaleWhileRevalidate',

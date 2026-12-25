@@ -1243,7 +1243,7 @@ async function startServer() {
       }
     }
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.send(`${lines.join('\n')}\n`);
   });
 
@@ -1252,7 +1252,7 @@ async function startServer() {
     const configuredFile = (getAppConfig().seo.googleHtmlVerificationFile || '').toLowerCase();
     if (configuredFile && requestedFile === configuredFile) {
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.send(`google-site-verification: ${configuredFile}`);
       return;
     }
