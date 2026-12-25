@@ -136,11 +136,13 @@ export const DEFAULT_SEO_CONFIG = {
     "Mushaf Al-Qur'an digital dengan Tajwid interaktif, sinkronisasi bacaan Tartil per kata, Tasbih digital, Jadwal Sholat, Dzikir & Doa, Kuis Al-Qur'an, Kisah Nabi, dan Audio Ruqyah.",
   twitterImageUrl: '',
   googleSiteVerification: '',
+  googleHtmlVerificationFile: '',
   bingSiteVerification: '',
   yandexVerification: '',
   enableJsonLd: true,
   adsenseEnabled: false,
   adsenseClientId: '',
+  adsTxtContent: '',
 };
 
 export const DEFAULT_MENU_ITEMS = [

@@ -99,11 +99,13 @@ interface AppSeoConfig {
   twitterDescription: string;
   twitterImageUrl: string;
   googleSiteVerification: string;
+  googleHtmlVerificationFile: string;
   bingSiteVerification: string;
   yandexVerification: string;
   enableJsonLd: boolean;
   adsenseEnabled: boolean;
   adsenseClientId: string;
+  adsTxtContent: string;
 }
 
 type MenuBadge = 'none' | 'new' | 'coming_soon';
@@ -260,11 +262,13 @@ const DEFAULT_SEO: AppSeoConfig = {
     "Mushaf Al-Qur'an digital dengan Tajwid interaktif, sinkronisasi bacaan Tartil per kata, Tasbih digital, Jadwal Sholat, Dzikir & Doa, Kuis Al-Qur'an, Kisah Nabi, dan Audio Ruqyah.",
   twitterImageUrl: '',
   googleSiteVerification: '',
+  googleHtmlVerificationFile: '',
   bingSiteVerification: '',
   yandexVerification: '',
   enableJsonLd: true,
   adsenseEnabled: false,
   adsenseClientId: '',
+  adsTxtContent: '',
 };
 
 // In-memory store (replaces Cloudflare D1 binding env.DB)
@@ -465,14 +469,75 @@ const ALLOWED_ROBOTS = new Set([
   'noindex, nofollow',
 ]);
 const ADSENSE_ID_RE = /^ca-pub-\d{10,20}$/;
+const GOOGLE_HTML_FILE_RE = /^google[a-zA-Z0-9_-]{4,64}\.html$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function extractAttrFromMetaTag(input: string, attrName: string): string {
+  const doubleMatch = input.match(new RegExp(`${attrName}\\s*=\\s*"([^"]+)"`, 'i'));
+  if (doubleMatch?.[1]) return doubleMatch[1].trim();
+  const singleMatch = input.match(new RegExp(`${attrName}\\s*=\\s*'([^']+)'`, 'i'));
+  if (singleMatch?.[1]) return singleMatch[1].trim();
+  const unquotedMatch = input.match(new RegExp(`${attrName}\\s*=\\s*([^\\s/>"']+)`, 'i'));
+  if (unquotedMatch?.[1]) return unquotedMatch[1].trim();
+  return '';
+}
+
+function sanitizeVerificationCode(raw: unknown, allowDnsPrefix = false): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (/<meta\b/i.test(trimmed) || /\bcontent\s*=/i.test(trimmed)) {
+    const contentVal = extractAttrFromMetaTag(trimmed, 'content');
+    if (contentVal) return contentVal.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+  }
+  if (allowDnsPrefix) {
+    const dnsMatch = trimmed.match(/google-site-verification\s*=\s*([a-zA-Z0-9_-]+)/i);
+    if (dnsMatch?.[1]) return dnsMatch[1].slice(0, 120);
+  }
+  return trimmed.replace(/[<>"'\s]/g, '').slice(0, 120);
+}
+
+function sanitizeGoogleHtmlFile(raw: unknown): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const contentMatch = trimmed.match(
+    /google-site-verification\s*:\s*(google[a-zA-Z0-9_-]{4,64}\.html)/i
+  );
+  if (contentMatch?.[1]) return contentMatch[1].toLowerCase();
+  if (GOOGLE_HTML_FILE_RE.test(trimmed)) return trimmed.toLowerCase();
+  return '';
+}
+
+function extractAdsenseClientIdServer(raw: unknown): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const caPubMatch = trimmed.match(/ca-pub-(\d{10,20})/i);
+  if (caPubMatch?.[1]) return `ca-pub-${caPubMatch[1]}`;
+  const pubMatch = trimmed.match(/\bpub-(\d{10,20})\b/i);
+  if (pubMatch?.[1]) return `ca-pub-${pubMatch[1]}`;
+  return ADSENSE_ID_RE.test(trimmed) ? trimmed : '';
+}
+
+function sanitizeAdsTxtContent(raw: unknown): string {
+  return String(raw || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 20000);
+}
 
 function sanitizeSeoConfig(raw: unknown): AppSeoConfig {
   const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const rawRobots = String(obj.robots || DEFAULT_SEO.robots).trim();
   const rawTheme = String(obj.themeColor || DEFAULT_SEO.themeColor).trim();
-  const rawClientId = String(obj.adsenseClientId || '').trim();
-  const cleanClientId = ADSENSE_ID_RE.test(rawClientId) ? rawClientId : '';
+  const cleanClientId = extractAdsenseClientIdServer(obj.adsenseClientId);
+  const rawGoogleInput = String(obj.googleSiteVerification || '').trim();
+  const extractedHtmlFromMain = sanitizeGoogleHtmlFile(rawGoogleInput);
+  const cleanHtmlFile =
+    sanitizeGoogleHtmlFile(obj.googleHtmlVerificationFile) || extractedHtmlFromMain;
+  const cleanGoogleCode = extractedHtmlFromMain
+    ? ''
+    : sanitizeVerificationCode(rawGoogleInput, true);
+
   return {
     siteTitle: String(obj.siteTitle ?? DEFAULT_SEO.siteTitle).trim().slice(0, 100) || DEFAULT_SEO.siteTitle,
     metaDescription: String(obj.metaDescription ?? DEFAULT_SEO.metaDescription).trim().slice(0, 320),
@@ -493,12 +558,14 @@ function sanitizeSeoConfig(raw: unknown): AppSeoConfig {
     twitterTitle: String(obj.twitterTitle ?? '').trim().slice(0, 120),
     twitterDescription: String(obj.twitterDescription ?? '').trim().slice(0, 320),
     twitterImageUrl: sanitizeSafeUrl(obj.twitterImageUrl),
-    googleSiteVerification: String(obj.googleSiteVerification || '').trim().replace(/[<>"']/g, '').slice(0, 120),
-    bingSiteVerification: String(obj.bingSiteVerification || '').trim().replace(/[<>"']/g, '').slice(0, 120),
-    yandexVerification: String(obj.yandexVerification || '').trim().replace(/[<>"']/g, '').slice(0, 120),
+    googleSiteVerification: cleanGoogleCode,
+    googleHtmlVerificationFile: cleanHtmlFile,
+    bingSiteVerification: sanitizeVerificationCode(obj.bingSiteVerification),
+    yandexVerification: sanitizeVerificationCode(obj.yandexVerification),
     enableJsonLd: obj.enableJsonLd !== false,
     adsenseEnabled: Boolean(obj.adsenseEnabled && cleanClientId),
     adsenseClientId: cleanClientId,
+    adsTxtContent: sanitizeAdsTxtContent(obj.adsTxtContent),
   };
 }
 
@@ -1157,15 +1224,39 @@ async function startServer() {
 
   app.get('/ads.txt', (_req: Request, res: Response) => {
     const seo = getAppConfig().seo;
-    const lines = ['# Lentera Ayat ads.txt'];
-    if (seo.adsenseEnabled && ADSENSE_ID_RE.test(seo.adsenseClientId)) {
-      const pubId = seo.adsenseClientId.replace(/^ca-/i, '');
-      lines.push(`google.com, ${pubId}, DIRECT, f08c47fec0942fa0`);
+    const custom = sanitizeAdsTxtContent(seo.adsTxtContent);
+    const hasValidAdsense = Boolean(seo.adsenseEnabled && ADSENSE_ID_RE.test(seo.adsenseClientId));
+    const pubId = hasValidAdsense ? seo.adsenseClientId.replace(/^ca-/i, '') : '';
+
+    const lines: string[] = [];
+    if (custom) {
+      lines.push(custom);
+      if (pubId && !new RegExp(`\\b${pubId}\\b`, 'i').test(custom)) {
+        lines.push(`google.com, ${pubId}, DIRECT, f08c47fec0942fa0`);
+      }
     } else {
-      lines.push('# Google AdSense belum diaktifkan di Admin Panel.');
+      lines.push('# Lentera Ayat ads.txt');
+      if (pubId) {
+        lines.push(`google.com, ${pubId}, DIRECT, f08c47fec0942fa0`);
+      } else {
+        lines.push('# Google AdSense belum diaktifkan di Admin Panel.');
+      }
     }
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
     res.send(`${lines.join('\n')}\n`);
+  });
+
+  app.get(/^\/(google[a-zA-Z0-9_-]{4,64}\.html)$/, (req: Request, res: Response, next) => {
+    const requestedFile = (req.params[0] || '').toLowerCase();
+    const configuredFile = (getAppConfig().seo.googleHtmlVerificationFile || '').toLowerCase();
+    if (configuredFile && requestedFile === configuredFile) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.send(`google-site-verification: ${configuredFile}`);
+      return;
+    }
+    next();
   });
 
   const httpServer = http.createServer(app);

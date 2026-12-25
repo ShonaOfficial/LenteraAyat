@@ -335,11 +335,13 @@ export interface AppSeoConfig {
   twitterDescription: string;
   twitterImageUrl: string;
   googleSiteVerification: string;
+  googleHtmlVerificationFile?: string;
   bingSiteVerification: string;
   yandexVerification: string;
   enableJsonLd: boolean;
   adsenseEnabled: boolean;
   adsenseClientId: string;
+  adsTxtContent?: string;
 }
 
 export type MenuBadge = 'none' | 'new' | 'coming_soon';
