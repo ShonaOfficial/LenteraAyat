@@ -8,9 +8,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-  Maximize2,
+  Eye,
+  EyeOff,
   Mic,
-  Minimize2,
   Moon,
   Pause,
   Play,
@@ -236,6 +236,27 @@ export function MushafView({
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  const toggleFocusMode = useCallback(() => {
+    if (!isFullscreen) {
+      setShowToolsDrawer(false);
+      setActiveWordPopup(null);
+      setActiveTajwidRule(null);
+    }
+    onToggleFullscreen();
+  }, [isFullscreen, onToggleFullscreen]);
+
+  // Allow exiting Mode Fokus with Escape
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !quoteTarget) {
+        onToggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullscreen, onToggleFullscreen, quoteTarget]);
 
   // Pause audio when requested by parent (e.g. opening Ruqyah or Quiz audio)
   useEffect(() => {
@@ -932,9 +953,19 @@ export function MushafView({
     const madinahPage = firstAyat?.pageNumber;
 
     return (
-      <div className="flex flex-col h-full min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--paper-frame)] p-3 sm:p-4 overflow-hidden">
+      <div
+        className={`flex flex-col h-full min-h-0 overflow-hidden bg-[var(--paper-frame)] ${
+          isFullscreen
+            ? 'rounded-xl border border-[var(--border-subtle)]/70 p-2.5 sm:p-4'
+            : 'rounded-2xl border border-[var(--border-subtle)] p-3 sm:p-4'
+        }`}
+      >
         {/* Page Header */}
-        <div className="shrink-0 flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--border-subtle)] text-[11px] font-bold text-[var(--primary-ink)]">
+        <div
+          className={`shrink-0 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] text-[11px] font-bold text-[var(--primary-ink)] ${
+            isFullscreen ? 'pb-1.5 mb-1.5' : 'pb-2 mb-2'
+          }`}
+        >
           <span className="truncate">{surah.namaLatin}</span>
           <span className="shrink-0 text-[var(--ink-muted)] tabular-nums">
             Juz {juzNo} &bull; Hal {madinahPage || pageNum}
@@ -1057,7 +1088,7 @@ export function MushafView({
                 )}
 
                 {/* Self-recitation comparison bar */}
-                {myRecUrl && (
+                {!isFullscreen && myRecUrl && (
                   <div className="mt-2 flex items-center flex-wrap gap-1.5 rounded-lg bg-[var(--surface-soft)] px-2.5 py-1.5 text-[11px] font-semibold">
                     <span className="text-[var(--ink-muted)] mr-1">Bandingkan:</span>
                     <button
@@ -1086,7 +1117,8 @@ export function MushafView({
                 )}
 
                 {/* Mini action row */}
-                <div className="mt-2 flex items-center justify-end flex-wrap gap-1">
+                {!isFullscreen && (
+                  <div className="mt-2 flex items-center justify-end flex-wrap gap-1">
                   <button
                     type="button"
                     onClick={() => playSingleAyat(ayat)}
@@ -1173,16 +1205,19 @@ export function MushafView({
                   >
                     <Share2 className="w-3 h-3" />
                   </button>
-                </div>
+                  </div>
+                )}
               </article>
             );
           })}
         </div>
 
         {/* Page Footer */}
-        <div className="shrink-0 pt-2 mt-1 border-t border-[var(--border-subtle)] text-center text-[11px] font-extrabold text-[var(--ink-muted)] tabular-nums">
-          Hal {pageNum} / {totalPages}
-        </div>
+        {!isFullscreen && (
+          <div className="shrink-0 pt-2 mt-1 border-t border-[var(--border-subtle)] text-center text-[11px] font-extrabold text-[var(--ink-muted)] tabular-nums">
+            Hal {pageNum} / {totalPages}
+          </div>
+        )}
       </div>
     );
   };
@@ -1255,14 +1290,40 @@ export function MushafView({
         }}
       />
 
-      {/* Slim Distraction-Free Fullscreen Toolbar */}
+      {/* Slim Floating Mode Fokus Toolbar */}
       {isFullscreen && (
         <div
-          className="fixed top-2.5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-1.5 rounded-full bg-[#06211f]/90 border border-goldAccent/40 px-2.5 py-1.5 text-white shadow-2xl backdrop-blur-md max-w-[95vw]"
+          role="toolbar"
+          aria-label="Kontrol Mode Fokus"
+          className="fixed top-2.5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-1 rounded-full bg-[#06211f]/90 border border-goldAccent/40 px-2 py-1 text-white shadow-2xl backdrop-blur-md max-w-[96vw]"
         >
-          <span className="text-[11px] font-bold text-goldLight truncate max-w-[120px] sm:max-w-[180px] pl-1">
-            {surah ? `${surah.nomor}. ${surah.namaLatin}` : 'Al-Qur\'an'}
+          <span className="text-[11px] font-bold text-goldLight truncate max-w-[95px] sm:max-w-[170px] pl-1.5 pr-0.5">
+            {surah ? `${surah.nomor}. ${surah.namaLatin}` : "Al-Qur'an"}
           </span>
+          <span className="w-px h-4 bg-white/15 shrink-0" />
+          <button
+            type="button"
+            disabled={!canPrevPage}
+            onClick={() => setPageIndex((p) => Math.max(0, p - stepSize))}
+            aria-label="Halaman sebelumnya"
+            title="Halaman sebelumnya"
+            className="w-7 h-7 rounded-full hover:bg-white/15 text-white flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer shrink-0 transition"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+          <span className="text-[10.5px] font-bold text-emerald-100/90 tabular-nums px-0.5 shrink-0">
+            {clampedPageIndex + 1}/{Math.max(1, totalPages)}
+          </span>
+          <button
+            type="button"
+            disabled={!canNextPage}
+            onClick={() => setPageIndex((p) => p + stepSize)}
+            aria-label="Halaman berikutnya"
+            title="Halaman berikutnya"
+            className="w-7 h-7 rounded-full hover:bg-white/15 text-white flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer shrink-0 transition"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
           <span className="w-px h-4 bg-white/15 shrink-0" />
           <button
             type="button"
@@ -1282,11 +1343,13 @@ export function MushafView({
           </button>
           <button
             type="button"
-            onClick={onToggleFullscreen}
-            className="inline-flex items-center gap-1 rounded-full bg-goldAccent/25 hover:bg-goldAccent/40 border border-goldAccent/45 px-2.5 h-7 text-[11px] font-bold text-goldLight cursor-pointer shrink-0 transition"
+            onClick={toggleFocusMode}
+            aria-pressed={isFullscreen}
+            title="Keluar Mode Fokus (Esc)"
+            className="inline-flex items-center gap-1 rounded-full bg-goldAccent/25 hover:bg-goldAccent/40 border border-goldAccent/45 px-2.5 h-7 text-[11px] font-bold text-goldLight cursor-pointer shrink-0 transition whitespace-nowrap"
           >
-            <Minimize2 className="w-3 h-3" />
-            <span className="hidden sm:inline">Keluar</span>
+            <Eye className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Keluar Fokus</span>
           </button>
         </div>
       )}
@@ -1380,6 +1443,22 @@ export function MushafView({
                     {bookmarks.length}
                   </span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleFocusMode}
+                aria-pressed={isFullscreen}
+                aria-label="Aktifkan Mode Fokus"
+                title="Mode Fokus — sembunyikan navigasi & tombol samping"
+                className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl border text-[11.5px] font-bold transition cursor-pointer whitespace-nowrap ${
+                  isFullscreen
+                    ? 'bg-emeraldDeep text-goldLight border-emeraldDeep'
+                    : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--primary-ink)] hover:border-[var(--primary)]'
+                }`}
+              >
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Mode Fokus</span>
               </button>
 
               <button
@@ -1601,11 +1680,16 @@ export function MushafView({
                 </button>
                 <button
                   type="button"
-                  onClick={onToggleFullscreen}
-                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold border bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] cursor-pointer"
+                  onClick={toggleFocusMode}
+                  aria-pressed={isFullscreen}
+                  className={`col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold border cursor-pointer transition ${
+                    isFullscreen
+                      ? 'bg-emeraldDeep text-goldLight border-emeraldDeep'
+                      : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)]'
+                  }`}
                 >
-                  <Maximize2 className="w-3 h-3 shrink-0" />
-                  <span>Layar Penuh</span>
+                  <EyeOff className="w-3 h-3 shrink-0" />
+                  <span>Mode Fokus</span>
                 </button>
               </div>
 
@@ -1735,14 +1819,18 @@ export function MushafView({
       {/* Main Open Mushaf Stage */}
       <div
         ref={spreadContainerRef}
-        className={`flex-1 min-h-0 flex items-center justify-center p-2 sm:p-3 overflow-hidden relative ${
-          isFullscreen ? 'pt-14 pb-3 px-2 sm:px-6' : ''
+        className={`flex-1 min-h-0 flex items-center justify-center overflow-hidden relative ${
+          isFullscreen ? 'pt-12 pb-1.5 px-1 sm:px-3' : 'p-2 sm:p-3'
         } ${
           tajwidOn ? 'tajwid-on' : ''
         } ${tartilSyncMode ? 'tartil-sync-on' : ''}`}
       >
         <div
-          className="w-full max-w-[1280px] h-full rounded-[22px] p-2 sm:p-2.5 border border-white/90 dark:border-slate-700/60 bg-[var(--surface)] relative overflow-hidden"
+          className={`w-full h-full border border-white/90 dark:border-slate-700/60 bg-[var(--surface)] relative overflow-hidden ${
+            isFullscreen
+              ? 'max-w-[1520px] rounded-xl sm:rounded-2xl p-1 sm:p-1.5'
+              : 'max-w-[1280px] rounded-[22px] p-2 sm:p-2.5'
+          }`}
           style={{ boxShadow: 'var(--shadow-soft)' }}
         >
           {loading ? (
@@ -1752,7 +1840,11 @@ export function MushafView({
             </div>
           ) : (
             <div
-              className={`h-full grid gap-2 sm:gap-3 rounded-2xl bg-[var(--paper-bg)] p-1.5 sm:p-2 relative overflow-hidden ${
+              className={`h-full grid bg-[var(--paper-bg)] relative overflow-hidden ${
+                isFullscreen
+                  ? 'gap-1.5 sm:gap-2 rounded-xl p-1 sm:p-1.5'
+                  : 'gap-2 sm:gap-3 rounded-2xl p-1.5 sm:p-2'
+              } ${
                 isMobile ? 'grid-cols-1' : 'grid-cols-2'
               }`}
             >
@@ -1865,7 +1957,8 @@ export function MushafView({
       </div>
 
       {/* Slim Bottom Audio Player + Pagination Dock */}
-      <div className="shrink-0 bg-[var(--surface-strong)] border-t border-[var(--border-subtle)] px-3 sm:px-4 pt-1.5 pb-2 z-30 space-y-1.5">
+      {!isFullscreen && (
+        <div className="shrink-0 bg-[var(--surface-strong)] border-t border-[var(--border-subtle)] px-3 sm:px-4 pt-1.5 pb-2 z-30 space-y-1.5">
         <div className="max-w-[1280px] mx-auto flex flex-col gap-1.5">
           {/* Thin Seek Bar Row */}
           <div className="flex items-center gap-2">
@@ -2021,7 +2114,8 @@ export function MushafView({
             </button>
           </div>
         </div>
-      </div>
+        </div>
+      )}
 
       <QuoteShareModal
         open={Boolean(quoteTarget)}

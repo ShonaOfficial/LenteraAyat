@@ -1,4 +1,5 @@
 import type {
+  AppChangelog,
   DzikirItem,
   JuzStartEntry,
   MenuBadge,
@@ -65,6 +66,37 @@ export const DEFAULT_SUPPORT_CONFIG = {
   donationLinkLabel: '',
   donationLinkUrl: '',
   qrisImageUrl: '',
+};
+
+export const DEFAULT_CHANGELOG: AppChangelog = {
+  version: '1.2.0',
+  autoTrack: true,
+  items: [
+    {
+      title: 'Mode Fokus pada Mushaf Al-Qur\'an',
+      desc: 'Tambah tombol sakelar Mode Fokus di header Mushaf dan panel Opsi untuk menyembunyikan sidebar, dock audio, serta tombol aksi ayat agar teks Al-Qur\'an tampil maksimal.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
+    {
+      title: 'Peta Arah Kiblat Interaktif 360°',
+      desc: 'Peta Leaflet kini mendukung gestur dua jari untuk mencubit (zoom) dan memutar arah peta secara langsung, tombol reset kompas, serta tampilan Peta dan Satelit yang lebih bersih.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
+    {
+      title: 'Kompas Kiblat Otomatis & Mode 3D Layar Penuh',
+      desc: 'Sensor kompas aktif otomatis saat tab Kompas dibuka tanpa tombol manual, desain piringan 3D diperbarui lebih presisi, dan tersedia mode layar penuh untuk tampilan 3D.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
+    {
+      title: 'Riwayat Apa yang Baru di Admin Panel',
+      desc: 'Catatan pembaruan kini dapat dilihat, ditambah, diurutkan, dan diedit langsung dari Admin Panel.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
+  ],
 };
 
 export const DEFAULT_SEO_CONFIG = {

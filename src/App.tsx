@@ -27,6 +27,7 @@ import { TasbihView } from './components/TasbihView';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   AL_FATIHAH_FALLBACK,
+  DEFAULT_CHANGELOG,
   DEFAULT_MENU_BADGES,
   DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
@@ -224,8 +225,8 @@ export default function App() {
       message: 'Klik menu Iqra & tajwid -> Latihan Baca Iqra Jilid 1-6...',
     },
     changelog: {
-      version: '1.0.0',
-      items: [],
+      ...DEFAULT_CHANGELOG,
+      items: DEFAULT_CHANGELOG.items.map((item) => ({ ...item })),
     },
     doaList: [],
     support: { ...DEFAULT_SUPPORT_CONFIG },

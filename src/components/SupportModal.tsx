@@ -299,12 +299,19 @@ export function SupportModal({
                 {logItems.map((item, idx) => (
                   <li
                     key={`${item.title}-${idx}`}
-                    className="rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] p-3.5"
+                    className="rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] p-3.5 space-y-1"
                   >
-                    <strong className="text-[var(--primary-ink)] block mb-0.5">
-                      {item.title}
-                    </strong>
-                    {item.desc}
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <strong className="text-[var(--primary-ink)] leading-snug">
+                        {item.title}
+                      </strong>
+                      {item.date && (
+                        <span className="text-[10.5px] font-semibold text-[var(--ink-muted)] tabular-nums shrink-0">
+                          {item.date}
+                        </span>
+                      )}
+                    </div>
+                    {item.desc && <p className="leading-relaxed">{item.desc}</p>}
                   </li>
                 ))}
               </ul>
@@ -314,7 +321,7 @@ export function SupportModal({
                   Versi {activeVersion}
                 </p>
                 <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-                  Riwayat pembaruan telah direset. Catatan perubahan berikutnya akan tampil di sini.
+                  Belum ada catatan pembaruan. Catatan perubahan berikutnya akan tampil otomatis di sini.
                 </p>
               </div>
             ))}

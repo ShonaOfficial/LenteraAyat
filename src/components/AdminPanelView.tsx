@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Bookmark,
   BookOpenText,
+  Check,
   Clock,
   Eye,
   EyeOff,
@@ -14,6 +15,7 @@ import {
   ImageUp,
   LayoutList,
   Megaphone,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -24,8 +26,10 @@ import {
   Trash2,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import {
+  DEFAULT_CHANGELOG,
   DEFAULT_MENU_BADGES,
   DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
@@ -154,11 +158,16 @@ export function AdminPanelView({
 
   // Editable Changelog state
   const [changelog, setChangelog] = useState<AppChangelog>({
-    version: '1.0.0',
-    items: [],
+    ...DEFAULT_CHANGELOG,
+    items: DEFAULT_CHANGELOG.items.map((item) => ({ ...item })),
   });
   const [newLogTitle, setNewLogTitle] = useState('');
   const [newLogDesc, setNewLogDesc] = useState('');
+  const [newLogDate, setNewLogDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [editingLogIdx, setEditingLogIdx] = useState<number | null>(null);
+  const [editLogTitle, setEditLogTitle] = useState('');
+  const [editLogDesc, setEditLogDesc] = useState('');
+  const [editLogDate, setEditLogDate] = useState('');
 
   // Editable Doa List state
   const [doaList, setDoaList] = useState<AppDoaItem[]>([]);
@@ -194,7 +203,12 @@ export function AdminPanelView({
       const res = await fetchAdminOverview(cloudAuth.token);
       setData(res);
       setAnnouncement(res.announcement);
-      setChangelog(res.changelog);
+      setChangelog({
+        ...res.changelog,
+        autoTrack: res.changelog.autoTrack !== false,
+        items: Array.isArray(res.changelog.items) ? res.changelog.items : [],
+      });
+      setEditingLogIdx(null);
       setDoaList(Array.isArray(res.doaList) ? res.doaList : []);
       if (res.support) setSupport({ ...DEFAULT_SUPPORT_CONFIG, ...res.support });
       if (res.memorial) setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...res.memorial });
@@ -242,6 +256,7 @@ export function AdminPanelView({
     try {
       const updated = await saveAdminSettings(cloudAuth.token, { announcement });
       setAnnouncement(updated.announcement);
+      setChangelog(updated.changelog);
       onConfigUpdated(updated);
       onToast('Pengumuman beranda berhasil diperbarui');
     } catch {
@@ -283,6 +298,7 @@ export function AdminPanelView({
     try {
       const updated = await saveAdminSettings(cloudAuth.token, { doaList });
       setDoaList(updated.doaList);
+      setChangelog(updated.changelog);
       onConfigUpdated(updated);
       onToast('Daftar doa berhasil diterbitkan untuk seluruh pengguna');
     } catch {
@@ -299,6 +315,7 @@ export function AdminPanelView({
     try {
       const updated = await saveAdminSettings(cloudAuth.token, { support });
       setSupport({ ...DEFAULT_SUPPORT_CONFIG, ...updated.support });
+      setChangelog(updated.changelog);
       onConfigUpdated(updated);
       onToast('Pengaturan Support & Kotak Donasi berhasil disimpan');
     } catch {
@@ -325,6 +342,7 @@ export function AdminPanelView({
     try {
       const updated = await saveAdminSettings(cloudAuth.token, { menuOrder });
       setMenuOrder(normalizeMenuOrder(updated.menuOrder));
+      setChangelog(updated.changelog);
       onConfigUpdated(updated);
       onToast('Urutan & label menu berhasil disimpan');
     } catch {
@@ -341,6 +359,7 @@ export function AdminPanelView({
     try {
       const updated = await saveAdminSettings(cloudAuth.token, { memorial });
       setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...updated.memorial });
+      setChangelog(updated.changelog);
       onConfigUpdated(updated);
       onToast('Dedikasi Ayah & durasi loader berhasil disimpan');
     } catch {
@@ -364,6 +383,7 @@ export function AdminPanelView({
         seo: { ...seo, adsenseClientId: trimmedAdId },
       });
       setSeo({ ...DEFAULT_SEO_CONFIG, ...updated.seo });
+      setChangelog(updated.changelog);
       onConfigUpdated(updated);
       onToast('Meta SEO & Google AdSense berhasil diterapkan ke header');
     } catch {
@@ -381,15 +401,90 @@ export function AdminPanelView({
     }
     setChangelog((prev) => ({
       ...prev,
-      items: [{ title: t, desc: newLogDesc.trim() }, ...prev.items].slice(0, 20),
+      items: [
+        {
+          title: t,
+          desc: newLogDesc.trim(),
+          date: newLogDate.trim() || new Date().toISOString().slice(0, 10),
+          source: 'manual' as const,
+        },
+        ...prev.items,
+      ].slice(0, 30),
     }));
     setNewLogTitle('');
     setNewLogDesc('');
   };
 
+  const handleLoadAutoChangelog = () => {
+    setChangelog((prev) => {
+      const existingTitles = new Set(prev.items.map((it) => it.title.trim().toLowerCase()));
+      const additions = DEFAULT_CHANGELOG.items
+        .filter((it) => !existingTitles.has(it.title.trim().toLowerCase()))
+        .map((it) => ({ ...it }));
+      if (additions.length === 0) {
+        onToast('Semua pembaruan otomatis sudah ada dalam daftar');
+        return prev;
+      }
+      onToast(`${additions.length} pembaruan otomatis dimuat — klik Simpan Apa yang Baru untuk menerbitkan`);
+      return {
+        ...prev,
+        version: prev.version === '1.0.0' ? DEFAULT_CHANGELOG.version : prev.version,
+        items: [...additions, ...prev.items].slice(0, 30),
+      };
+    });
+  };
+
+  const handleStartEditLog = (idx: number) => {
+    const item = changelog.items[idx];
+    if (!item) return;
+    setEditingLogIdx(idx);
+    setEditLogTitle(item.title);
+    setEditLogDesc(item.desc || '');
+    setEditLogDate(item.date || new Date().toISOString().slice(0, 10));
+  };
+
+  const handleApplyEditLog = () => {
+    if (editingLogIdx === null) return;
+    const t = editLogTitle.trim();
+    if (!t) {
+      onToast('Judul catatan tidak boleh kosong');
+      return;
+    }
+    setChangelog((prev) => ({
+      ...prev,
+      items: prev.items.map((item, i) =>
+        i === editingLogIdx
+          ? {
+              ...item,
+              title: t,
+              desc: editLogDesc.trim(),
+              date: editLogDate.trim() || undefined,
+            }
+          : item
+      ),
+    }));
+    setEditingLogIdx(null);
+    onToast('Perubahan diterapkan — klik Simpan Apa yang Baru untuk menyimpan ke server');
+  };
+
+  const handleMoveLogItem = (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= changelog.items.length || fromIdx === toIdx) return;
+    setEditingLogIdx(null);
+    setChangelog((prev) => {
+      const next = [...prev.items];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return { ...prev, items: next };
+    });
+  };
+
   const handleSaveChangelog = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cloudAuth.token) return;
+    if (editingLogIdx !== null) {
+      onToast('Selesaikan atau batalkan edit catatan terlebih dahulu');
+      return;
+    }
     setSaving(true);
     try {
       const updated = await saveAdminSettings(cloudAuth.token, { changelog });
@@ -1959,38 +2054,86 @@ export function AdminPanelView({
             className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-4"
             style={{ boxShadow: 'var(--shadow-card)' }}
           >
-            <div>
-              <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
-                Kelola Apa yang Baru
-              </h2>
-              <p className="text-xs text-[var(--ink-muted)]">
-                Atur nomor versi dan daftar catatan perubahan yang muncul pada sidebar serta dialog Apa yang Baru.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
+                  Kelola Apa yang Baru
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  Catatan pembaruan terisi otomatis dan setiap perubahan pengaturan di Admin Panel dapat tercatat otomatis. Anda tetap bebas mengedit, mengurutkan, menambah, atau menghapus setiap item kapan saja.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleLoadAutoChangelog}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-emeraldDeep px-3.5 py-2 text-xs font-bold text-[var(--primary-ink)] cursor-pointer transition shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Muat Pembaruan Otomatis
+              </button>
             </div>
 
-            <label className="block space-y-1 max-w-[200px]">
-              <span className="text-xs font-bold text-[var(--ink)]">Nomor Versi</span>
-              <input
-                type="text"
-                maxLength={24}
-                value={changelog.version}
-                onChange={(e) => setChangelog((p) => ({ ...p, version: e.target.value }))}
-                placeholder="1.0.0"
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs sm:text-sm font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep tabular-nums"
-              />
-            </label>
+            <div className="grid sm:grid-cols-[200px_1fr] gap-3 items-center">
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Nomor Versi</span>
+                <input
+                  type="text"
+                  maxLength={24}
+                  value={changelog.version}
+                  onChange={(e) => setChangelog((p) => ({ ...p, version: e.target.value }))}
+                  placeholder="1.2.0"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs sm:text-sm font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep tabular-nums"
+                />
+              </label>
+
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[var(--ink)]">
+                    Catat Otomatis Perubahan Admin
+                  </p>
+                  <p className="text-[11px] text-[var(--ink-muted)] leading-snug">
+                    Tambahkan catatan otomatis saat Anda menyimpan Menu, Doa, Donasi, Dedikasi, Pengumuman, atau SEO.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={changelog.autoTrack !== false}
+                  onClick={() =>
+                    setChangelog((p) => ({ ...p, autoTrack: p.autoTrack === false ? true : false }))
+                  }
+                  className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                    changelog.autoTrack !== false ? 'bg-emeraldDeep' : 'bg-slate-400/50'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      changelog.autoTrack !== false ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
 
             {/* Add New Entry */}
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5">
-              <p className="text-xs font-bold text-[var(--primary-ink)]">Tambah Catatan Baru</p>
-              <input
-                type="text"
-                maxLength={120}
-                value={newLogTitle}
-                onChange={(e) => setNewLogTitle(e.target.value)}
-                placeholder="Judul pembaruan (misal: Kontrol Volume Audio)"
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
-              />
+              <p className="text-xs font-bold text-[var(--primary-ink)]">Tambah Catatan Manual</p>
+              <div className="grid sm:grid-cols-[1fr_160px] gap-2.5">
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={newLogTitle}
+                  onChange={(e) => setNewLogTitle(e.target.value)}
+                  placeholder="Judul pembaruan (misal: Kontrol Volume Audio)"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+                <input
+                  type="date"
+                  value={newLogDate}
+                  onChange={(e) => setNewLogDate(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-semibold text-[var(--ink)] outline-none focus:border-emeraldDeep tabular-nums"
+                />
+              </div>
               <textarea
                 rows={2}
                 maxLength={320}
@@ -2010,49 +2153,153 @@ export function AdminPanelView({
             </div>
 
             {/* Entry List */}
+            <div className="flex items-center justify-between text-[11px] font-bold text-[var(--ink-muted)] px-1">
+              <span>Daftar Catatan ({changelog.items.length}/30)</span>
+              <span>Klik ikon pensil untuk mengedit catatan</span>
+            </div>
+
             {changelog.items.length === 0 ? (
-              <p className="text-xs text-[var(--ink-muted)] text-center py-4 rounded-2xl border border-dashed border-[var(--border-subtle)]">
-                Belum ada catatan pembaruan. Tambahkan di atas atau biarkan kosong untuk status reset.
+              <p className="text-xs text-[var(--ink-muted)] text-center py-5 rounded-2xl border border-dashed border-[var(--border-subtle)]">
+                Belum ada catatan pembaruan. Klik <strong>Muat Pembaruan Otomatis</strong> di atas atau tambahkan catatan manual.
               </p>
             ) : (
-              <ul className="space-y-2">
-                {changelog.items.map((item, idx) => (
-                  <li
-                    key={`${item.title}-${idx}`}
-                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3 flex items-start justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-bold text-[var(--primary-ink)]">
-                        {item.title}
-                      </p>
-                      {item.desc && (
-                        <p className="text-xs text-[var(--ink-muted)] mt-0.5 leading-relaxed">
-                          {item.desc}
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setChangelog((p) => ({
-                          ...p,
-                          items: p.items.filter((_, i) => i !== idx),
-                        }))
-                      }
-                      className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-rose-600 cursor-pointer shrink-0"
-                      aria-label="Hapus catatan"
+              <ul className="space-y-2.5">
+                {changelog.items.map((item, idx) => {
+                  const isEditing = editingLogIdx === idx;
+                  return (
+                    <li
+                      key={`${item.title}-${idx}`}
+                      className={`rounded-2xl border px-4 py-3 transition ${
+                        isEditing
+                          ? 'border-emeraldDeep bg-[var(--surface)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--surface)]'
+                      }`}
                     >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </li>
-                ))}
+                      {isEditing ? (
+                        <div className="space-y-2.5">
+                          <div className="grid sm:grid-cols-[1fr_160px] gap-2">
+                            <input
+                              type="text"
+                              maxLength={120}
+                              value={editLogTitle}
+                              onChange={(e) => setEditLogTitle(e.target.value)}
+                              placeholder="Judul pembaruan"
+                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-xs font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                            />
+                            <input
+                              type="date"
+                              value={editLogDate}
+                              onChange={(e) => setEditLogDate(e.target.value)}
+                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] outline-none focus:border-emeraldDeep tabular-nums"
+                            />
+                          </div>
+                          <textarea
+                            rows={2}
+                            maxLength={320}
+                            value={editLogDesc}
+                            onChange={(e) => setEditLogDesc(e.target.value)}
+                            placeholder="Deskripsi singkat pembaruan..."
+                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                          />
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingLogIdx(null)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1 text-[11px] font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                              Batal
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleApplyEditLog}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emeraldDeep hover:bg-emeraldDark text-white px-3 py-1 text-[11px] font-bold cursor-pointer"
+                            >
+                              <Check className="w-3 h-3" />
+                              Terapkan Edit
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-xs sm:text-sm font-bold text-[var(--primary-ink)]">
+                                {item.title}
+                              </p>
+                              {item.date && (
+                                <span className="text-[10.5px] font-semibold text-[var(--ink-muted)] tabular-nums">
+                                  {item.date}
+                                </span>
+                              )}
+                            </div>
+                            {item.desc && (
+                              <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                                {item.desc}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveLogItem(idx, idx - 1)}
+                              disabled={idx === 0}
+                              className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--primary-ink)] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                              aria-label="Geser ke atas"
+                              title="Geser ke atas"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveLogItem(idx, idx + 1)}
+                              disabled={idx === changelog.items.length - 1}
+                              className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--primary-ink)] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                              aria-label="Geser ke bawah"
+                              title="Geser ke bawah"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditLog(idx)}
+                              className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--primary-ink)] cursor-pointer"
+                              aria-label="Edit catatan"
+                              title="Edit catatan"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (editingLogIdx === idx) setEditingLogIdx(null);
+                                setChangelog((p) => ({
+                                  ...p,
+                                  items: p.items.filter((_, i) => i !== idx),
+                                }));
+                              }}
+                              className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-rose-600 cursor-pointer"
+                              aria-label="Hapus catatan"
+                              title="Hapus catatan"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setChangelog((p) => ({ ...p, items: [] }))}
+                onClick={() => {
+                  setEditingLogIdx(null);
+                  setChangelog((p) => ({ ...p, items: [] }));
+                }}
                 className="text-xs font-bold text-rose-600 hover:underline cursor-pointer"
               >
                 Kosongkan Semua Catatan

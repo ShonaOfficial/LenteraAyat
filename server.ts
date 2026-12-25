@@ -27,10 +27,13 @@ interface AppAnnouncement {
 interface AppChangelogItem {
   title: string;
   desc: string;
+  date?: string;
+  source?: 'auto' | 'manual';
 }
 
 interface AppChangelog {
   version: string;
+  autoTrack?: boolean;
   items: AppChangelogItem[];
 }
 
@@ -156,8 +159,34 @@ const DEFAULT_ANNOUNCEMENT: AppAnnouncement = {
 };
 
 const DEFAULT_CHANGELOG: AppChangelog = {
-  version: '1.0.0',
-  items: [],
+  version: '1.2.0',
+  autoTrack: true,
+  items: [
+    {
+      title: "Mode Fokus pada Mushaf Al-Qur'an",
+      desc: "Tambah tombol sakelar Mode Fokus di header Mushaf dan panel Opsi untuk menyembunyikan sidebar, dock audio, serta tombol aksi ayat agar teks Al-Qur'an tampil maksimal.",
+      date: '2026-12-25',
+      source: 'auto',
+    },
+    {
+      title: 'Peta Arah Kiblat Interaktif 360°',
+      desc: 'Peta Leaflet kini mendukung gestur dua jari untuk mencubit (zoom) dan memutar arah peta secara langsung, tombol reset kompas, serta tampilan Peta dan Satelit yang lebih bersih.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
+    {
+      title: 'Kompas Kiblat Otomatis & Mode 3D Layar Penuh',
+      desc: 'Sensor kompas aktif otomatis saat tab Kompas dibuka tanpa tombol manual, desain piringan 3D diperbarui lebih presisi, dan tersedia mode layar penuh untuk tampilan 3D.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
+    {
+      title: 'Riwayat Apa yang Baru di Admin Panel',
+      desc: 'Catatan pembaruan kini dapat dilihat, ditambah, diurutkan, dan diedit langsung dari Admin Panel.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
+  ],
 };
 
 const DEFAULT_SUPPORT: AppSupportConfig = {
@@ -269,7 +298,13 @@ const ALLOWED_MENU_BADGES = new Set<string>(['none', 'new', 'coming_soon']);
 
 const appSettings = new Map<string, unknown>([
   ['announcement', { ...DEFAULT_ANNOUNCEMENT }],
-  ['changelog', { ...DEFAULT_CHANGELOG }],
+  [
+    'changelog',
+    {
+      ...DEFAULT_CHANGELOG,
+      items: DEFAULT_CHANGELOG.items.map((item) => ({ ...item })),
+    },
+  ],
   ['doaList', []],
   ['support', { ...DEFAULT_SUPPORT }],
   ['memorial', { ...DEFAULT_MEMORIAL }],
@@ -555,6 +590,66 @@ function sanitizeMenuOrder(raw: unknown): AppMenuItemConfig[] {
   return result;
 }
 
+function sanitizeChangelog(raw: unknown): AppChangelog {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...DEFAULT_CHANGELOG,
+      items: DEFAULT_CHANGELOG.items.map((item) => ({ ...item })),
+    };
+  }
+  const obj = raw as Record<string, unknown>;
+  const version = String(obj.version || DEFAULT_CHANGELOG.version).trim().slice(0, 24) || DEFAULT_CHANGELOG.version;
+  const autoTrack = obj.autoTrack !== false;
+  const rawItems = Array.isArray(obj.items) ? obj.items : [];
+  const items: AppChangelogItem[] = rawItems
+    .slice(0, 30)
+    .map((it) => {
+      const entry = (it && typeof it === 'object' ? it : {}) as Record<string, unknown>;
+      const title = String(entry.title || '').trim().slice(0, 120);
+      if (!title) return null;
+      const desc = String(entry.desc || '').trim().slice(0, 320);
+      const rawDate = String(entry.date || '').trim().slice(0, 24);
+      const source: 'auto' | 'manual' | undefined =
+        entry.source === 'auto' || entry.source === 'manual' ? entry.source : undefined;
+      return {
+        title,
+        desc,
+        ...(rawDate ? { date: rawDate } : {}),
+        ...(source ? { source } : {}),
+      };
+    })
+    .filter((it): it is AppChangelogItem => it !== null);
+  return { version, autoTrack, items };
+}
+
+function recordAutoChangelogEntries(entries: Array<{ title: string; desc: string }>): void {
+  if (entries.length === 0) return;
+  const current = sanitizeChangelog(appSettings.get('changelog'));
+  if (current.autoTrack === false) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const nextItems = [...current.items];
+  for (const entry of entries) {
+    const existingIdx = nextItems.findIndex(
+      (it) => it.source === 'auto' && it.date === today && it.title === entry.title
+    );
+    const nextEntry: AppChangelogItem = {
+      title: entry.title.slice(0, 120),
+      desc: entry.desc.slice(0, 320),
+      date: today,
+      source: 'auto',
+    };
+    if (existingIdx >= 0) {
+      nextItems.splice(existingIdx, 1);
+    }
+    nextItems.unshift(nextEntry);
+  }
+  appSettings.set('changelog', {
+    version: current.version,
+    autoTrack: true,
+    items: nextItems.slice(0, 30),
+  });
+}
+
 function getAppConfig(): {
   announcement: AppAnnouncement;
   changelog: AppChangelog;
@@ -574,22 +669,7 @@ function getAppConfig(): {
         }
       : { ...DEFAULT_ANNOUNCEMENT };
 
-  const rawLog = appSettings.get('changelog') as Partial<AppChangelog> | undefined;
-  const changelog: AppChangelog =
-    rawLog && typeof rawLog === 'object'
-      ? {
-          version: String(rawLog.version || DEFAULT_CHANGELOG.version).slice(0, 24),
-          items: Array.isArray(rawLog.items)
-            ? rawLog.items
-                .slice(0, 20)
-                .map((it) => ({
-                  title: String(it?.title || '').trim().slice(0, 120),
-                  desc: String(it?.desc || '').trim().slice(0, 320),
-                }))
-                .filter((it) => it.title)
-            : [],
-        }
-      : { ...DEFAULT_CHANGELOG };
+  const changelog = sanitizeChangelog(appSettings.get('changelog'));
 
   return {
     announcement,
@@ -942,6 +1022,8 @@ async function startServer() {
 
     const body = (req.body || {}) as Record<string, unknown>;
     let updated = false;
+    let changelogExplicitlySaved = false;
+    const autoNotes: Array<{ title: string; desc: string }> = [];
 
     if (body.announcement && typeof body.announcement === 'object') {
       const raw = body.announcement as Record<string, unknown>;
@@ -956,54 +1038,78 @@ async function startServer() {
       }
       appSettings.set('announcement', cleanAnn);
       updated = true;
+      autoNotes.push({
+        title: 'Pengumuman Beranda Diperbarui',
+        desc: cleanAnn.enabled
+          ? `Banner aktif: ${cleanAnn.title}`
+          : 'Banner pengumuman beranda dinonaktifkan.',
+      });
     }
 
     if (body.changelog && typeof body.changelog === 'object') {
-      const raw = body.changelog as Record<string, unknown>;
-      const version = String(raw.version || '1.0.0').trim().slice(0, 24) || '1.0.0';
-      const rawItems = Array.isArray(raw.items) ? raw.items : [];
-      const items = rawItems
-        .slice(0, 20)
-        .map((it) => {
-          const obj = (it && typeof it === 'object' ? it : {}) as Record<string, unknown>;
-          return {
-            title: String(obj.title || '').trim().slice(0, 120),
-            desc: String(obj.desc || '').trim().slice(0, 320),
-          };
-        })
-        .filter((it) => it.title);
-      appSettings.set('changelog', { version, items });
+      appSettings.set('changelog', sanitizeChangelog(body.changelog));
       updated = true;
+      changelogExplicitlySaved = true;
     }
 
     if (Array.isArray(body.doaList)) {
-      appSettings.set('doaList', sanitizeDoaList(body.doaList));
+      const cleanDoa = sanitizeDoaList(body.doaList);
+      appSettings.set('doaList', cleanDoa);
       updated = true;
+      autoNotes.push({
+        title: 'Daftar Doa & Dzikir Diperbarui',
+        desc: `Tersedia ${cleanDoa.length} doa pilihan pada menu Dzikir & Doa.`,
+      });
     }
 
     if (body.support && typeof body.support === 'object') {
-      appSettings.set('support', sanitizeSupportConfig(body.support));
+      const cleanSupport = sanitizeSupportConfig(body.support);
+      appSettings.set('support', cleanSupport);
       updated = true;
+      autoNotes.push({
+        title: 'Informasi Support & Donasi Diperbarui',
+        desc: cleanSupport.donationEnabled
+          ? 'Teks dukungan dan kotak donasi telah diperbarui.'
+          : 'Teks informasi dukungan LenteraAyat telah diperbarui.',
+      });
     }
 
     if (body.memorial && typeof body.memorial === 'object') {
       appSettings.set('memorial', sanitizeMemorialConfig(body.memorial));
       updated = true;
+      autoNotes.push({
+        title: 'Halaman Dedikasi & Sampul Diperbarui',
+        desc: 'Teks dedikasi amal jariyah atau durasi tampilan sampul telah diperbarui.',
+      });
     }
 
     if (Array.isArray(body.menuOrder)) {
-      appSettings.set('menuOrder', sanitizeMenuOrder(body.menuOrder));
+      const cleanMenu = sanitizeMenuOrder(body.menuOrder);
+      appSettings.set('menuOrder', cleanMenu);
       updated = true;
+      const visibleCount = cleanMenu.filter((m) => m.enabled).length;
+      autoNotes.push({
+        title: 'Susunan Menu Ibadah & Belajar Diperbarui',
+        desc: `Urutan dan label ${visibleCount} menu aktif telah disesuaikan.`,
+      });
     }
 
     if (body.seo && typeof body.seo === 'object') {
       appSettings.set('seo', sanitizeSeoConfig(body.seo));
       updated = true;
+      autoNotes.push({
+        title: 'Pengaturan SEO & Metadata Diperbarui',
+        desc: 'Judul, deskripsi meta, atau konfigurasi situs telah diperbarui.',
+      });
     }
 
     if (!updated) {
       res.status(400).json({ ok: false, error: 'NOTHING_TO_UPDATE' });
       return;
+    }
+
+    if (!changelogExplicitlySaved && autoNotes.length > 0) {
+      recordAutoChangelogEntries(autoNotes);
     }
 
     res.json({ ok: true, ...getAppConfig() });
