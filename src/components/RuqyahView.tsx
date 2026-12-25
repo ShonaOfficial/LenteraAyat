@@ -29,6 +29,7 @@ import {
   fmtTime,
   parseTajwidSegments,
   resolveJuzBySurahAyat,
+  splitArabicClusters,
   toArabicDigits,
 } from '../utils/helpers';
 import { VolumeControl } from './VolumeControl';
@@ -1066,9 +1067,10 @@ export function RuqyahView({
           } else if (activePos !== null && pos === activePos) {
             wEl.classList.add('word-active');
             wEl.classList.remove('word-passed');
-            const targetCharIdx = Math.floor(
-              activeSegRatio * Math.max(0, chars.length - 1)
-            );
+            const targetCharIdx =
+              chars.length > 0
+                ? Math.min(chars.length - 1, Math.floor(activeSegRatio * chars.length))
+                : 0;
             chars.forEach((c, ci) => {
               if (ci < targetCharIdx) {
                 c.classList.add('char-passed');
@@ -1736,8 +1738,21 @@ export function RuqyahView({
 
   const renderArabicText = () => {
     if (!activeAyat) return null;
+    const wrapChars = (str: string, keyPrefix: string) => {
+      if (!tartilSyncMode) return str;
+      return splitArabicClusters(str).map((ch, ci) =>
+        /\S/.test(ch) ? (
+          <span key={`${keyPrefix}-${ci}`} className="q-char">
+            {ch}
+          </span>
+        ) : (
+          ch
+        )
+      );
+    };
+
     const renderClusters = (text: string) => {
-      if (!tajwidOn) return text;
+      if (!tajwidOn) return wrapChars(text, 'p');
       const segs = parseTajwidSegments(text);
       return segs.map((seg, si) =>
         seg.rule ? (
@@ -1750,10 +1765,10 @@ export function RuqyahView({
             }}
             title={TAJWID_RULES_DB[seg.rule]?.name || seg.rule}
           >
-            {seg.text}
+            {wrapChars(seg.text, `tj-${si}`)}
           </span>
         ) : (
-          <span key={si}>{seg.text}</span>
+          <span key={si}>{wrapChars(seg.text, `pl-${si}`)}</span>
         )
       );
     };
