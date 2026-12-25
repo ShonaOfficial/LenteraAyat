@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Flag,
   Globe,
   GripVertical,
   Heart,
@@ -57,12 +58,14 @@ import type {
   AppSeoConfig,
   AppSupportConfig,
   CloudAuth,
+  CommentReport,
   DzikirSubmission,
   MenuBadge,
   SubmissionStatus,
 } from '../types';
 import {
   fetchAdminOverview,
+  resolveAdminCommentReport,
   reviewAdminSubmission,
   saveAdminSettings,
 } from '../utils/cloudSync';
@@ -86,6 +89,7 @@ interface AdminPanelViewProps {
   onConfigUpdated: (config: AppConfig) => void;
   onBack: () => void;
   onOpenAccount: () => void;
+  onOpenSocialItem?: (kind: 'doa' | 'dzikir', itemId: string) => void;
   onToast: (msg: string) => void;
 }
 
@@ -94,6 +98,7 @@ type AdminSection =
   | 'menu'
   | 'announcement'
   | 'doa'
+  | 'reports'
   | 'support'
   | 'memorial'
   | 'seo'
@@ -165,6 +170,7 @@ export function AdminPanelView({
   onConfigUpdated,
   onBack,
   onOpenAccount,
+  onOpenSocialItem,
   onToast,
 }: AdminPanelViewProps) {
   const [section, setSection] = useState<AdminSection>('overview');
@@ -173,6 +179,9 @@ export function AdminPanelView({
   const [errorMsg, setErrorMsg] = useState('');
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [userQuery, setUserQuery] = useState('');
+  const [commentReports, setCommentReports] = useState<CommentReport[]>([]);
+  const [reportFilter, setReportFilter] = useState<'all' | 'open' | 'resolved' | 'dismissed'>('all');
+  const [reportBusyId, setReportBusyId] = useState<string | null>(null);
 
   // Editable Announcement state
   const [announcement, setAnnouncement] = useState<AppAnnouncement>({
@@ -294,6 +303,7 @@ export function AdminPanelView({
       setEditingLogIdx(null);
       setDoaList(Array.isArray(res.doaList) ? res.doaList : []);
       setSubmissions(Array.isArray(res.submissions) ? res.submissions : []);
+      setCommentReports(Array.isArray(res.commentReports) ? res.commentReports : []);
       setDoaDirty(false);
       setEditingDoaId(null);
       setEditingSubId(null);
@@ -1205,6 +1215,7 @@ export function AdminPanelView({
             { id: 'overview' as AdminSection, label: 'Ringkasan & Pengguna', Icon: Users },
             { id: 'menu' as AdminSection, label: 'Menu & Label', Icon: LayoutList },
             { id: 'doa' as AdminSection, label: 'Doa & Dzikir', Icon: BookOpenText },
+            { id: 'reports' as AdminSection, label: 'Laporan Komentar', Icon: Flag },
             { id: 'support' as AdminSection, label: 'Support & Donasi', Icon: Wallet },
             { id: 'memorial' as AdminSection, label: 'Dedikasi Ayah', Icon: Heart },
             { id: 'seo' as AdminSection, label: 'SEO & AdSense', Icon: Globe },
@@ -1212,6 +1223,9 @@ export function AdminPanelView({
             { id: 'changelog' as AdminSection, label: 'Apa yang Baru', Icon: Sparkles },
           ].map(({ id, label, Icon }) => {
             const active = section === id;
+            const openReportCount = commentReports.filter((r) => r.status === 'open').length;
+            const badgeCount =
+              id === 'doa' ? pendingSubCount : id === 'reports' ? openReportCount : 0;
             return (
               <button
                 key={id}
@@ -1225,7 +1239,7 @@ export function AdminPanelView({
               >
                 <Icon className="w-3.5 h-3.5" />
                 {label}
-                {id === 'doa' && pendingSubCount > 0 && (
+                {badgeCount > 0 && (
                   <span
                     className={`ml-0.5 inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${
                       active
@@ -1233,7 +1247,7 @@ export function AdminPanelView({
                         : 'bg-rose-500 text-white'
                     }`}
                   >
-                    {pendingSubCount}
+                    {badgeCount}
                   </span>
                 )}
               </button>
@@ -2338,6 +2352,188 @@ export function AdminPanelView({
             )}
           </div>
         )}
+
+        {/* COMMENT REPORTS MODERATION */}
+        {section === 'reports' && (() => {
+          const openCount = commentReports.filter((r) => r.status === 'open').length;
+          const resolvedCount = commentReports.filter((r) => r.status === 'resolved').length;
+          const dismissedCount = commentReports.filter((r) => r.status === 'dismissed').length;
+          const visibleReports =
+            reportFilter === 'all'
+              ? commentReports
+              : commentReports.filter((r) => r.status === reportFilter);
+
+          const handleResolveReport = async (
+            reportId: string,
+            action: 'delete_comment' | 'dismiss' | 'resolve'
+          ) => {
+            if (!cloudAuth.token) return;
+            setReportBusyId(reportId);
+            try {
+              const nextReports = await resolveAdminCommentReport(cloudAuth.token, reportId, action);
+              setCommentReports(nextReports);
+              const msgMap = {
+                delete_comment: 'Komentar dihapus & laporan diselesaikan',
+                dismiss: 'Laporan diabaikan',
+                resolve: 'Laporan ditandai selesai',
+              };
+              onToast(msgMap[action]);
+            } catch {
+              onToast('Gagal memproses laporan komentar');
+            } finally {
+              setReportBusyId(null);
+            }
+          };
+
+          return (
+            <section
+              className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-4"
+              style={{ boxShadow: 'var(--shadow-card)' }}
+            >
+              <div>
+                <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
+                  Laporan Komentar Pengguna
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)]">
+                  Tinjau komentar yang dilaporkan oleh pengguna pada halaman Doa &amp; Dzikir. Menghapus komentar di sini otomatis menghapusnya secara real-time di semua pengguna.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: `Semua (${commentReports.length})` },
+                    { id: 'open', label: `Terbuka (${openCount})` },
+                    { id: 'resolved', label: `Selesai (${resolvedCount})` },
+                    { id: 'dismissed', label: `Diabaikan (${dismissedCount})` },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setReportFilter(f.id)}
+                    className={`rounded-lg px-3 py-1.5 text-[11px] font-bold border cursor-pointer transition ${
+                      reportFilter === f.id
+                        ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                        : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {visibleReports.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] py-10 px-4 text-center space-y-1">
+                  <Flag className="w-6 h-6 text-[var(--ink-muted)] mx-auto opacity-60" />
+                  <p className="text-xs font-bold text-[var(--ink)]">
+                    Belum ada laporan komentar pada kategori ini.
+                  </p>
+                </div>
+              ) : (
+                <ul className="space-y-3">
+                  {visibleReports.map((rpt) => {
+                    const isBusy = reportBusyId === rpt.id;
+                    const statusStyle =
+                      rpt.status === 'open'
+                        ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/30'
+                        : rpt.status === 'resolved'
+                          ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                          : 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30';
+                    const statusText =
+                      rpt.status === 'open'
+                        ? 'Perlu Ditinjau'
+                        : rpt.status === 'resolved'
+                          ? 'Selesai'
+                          : 'Diabaikan';
+                    return (
+                      <li
+                        key={rpt.id}
+                        className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${statusStyle}`}>
+                                {statusText}
+                              </span>
+                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--surface-strong)] border border-[var(--border-subtle)] text-[var(--ink-muted)]">
+                                {rpt.itemKind === 'dzikir' ? 'Dzikir' : 'Doa'} · {rpt.itemId}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[var(--ink-muted)]">
+                              Dilaporkan oleh <strong className="text-[var(--ink)]">{rpt.reporterName || 'Pengguna'}</strong> ·{' '}
+                              {new Date(rpt.createdAt).toLocaleString('id-ID', {
+                                dateStyle: 'medium',
+                                timeStyle: 'short',
+                              })}
+                            </p>
+                          </div>
+
+                          {onOpenSocialItem && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenSocialItem(rpt.itemKind, rpt.itemId)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-emeraldDeep px-2.5 py-1.5 text-[11px] font-bold text-[var(--primary-ink)] cursor-pointer transition shrink-0"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              Buka Halaman
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                          <strong>Alasan laporan:</strong> {rpt.reason}
+                        </div>
+
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2.5 space-y-1">
+                          <p className="text-[11px] font-bold text-[var(--ink-muted)]">
+                            Komentar oleh <span className="text-[var(--ink)]">{rpt.commentAuthorName || 'Pengguna'}</span>:
+                          </p>
+                          <p className="text-xs text-[var(--ink)] whitespace-pre-wrap break-words leading-relaxed">
+                            &ldquo;{rpt.commentContent}&rdquo;
+                          </p>
+                        </div>
+
+                        {rpt.status === 'open' && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleResolveReport(rpt.id, 'delete_comment')}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              {isBusy ? 'Memproses...' : 'Hapus Komentar & Selesaikan'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleResolveReport(rpt.id, 'resolve')}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-emeraldDeep/40 bg-emeraldDeep/10 hover:bg-emeraldDeep/20 text-[var(--primary-ink)] px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Tandai Selesai
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleResolveReport(rpt.id, 'dismiss')}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink-muted)] hover:text-[var(--ink)] px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              Abaikan
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          );
+        })()}
 
         {/* SUPPORT & DONATION BOX */}
         {section === 'support' && (

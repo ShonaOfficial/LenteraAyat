@@ -1,0 +1,942 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  CircleDot,
+  Copy,
+  CornerDownRight,
+  Flag,
+  Heart,
+  Image as ImageIcon,
+  Link2,
+  MessageCircle,
+  Send,
+  Share2,
+  ShieldCheck,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
+import type { DzikirItem, SocialComment, SocialItemStats } from '../types';
+import {
+  EMPTY_SOCIAL_STATS,
+  buildSocialShareUrl,
+  deleteSocialComment,
+  fetchSocialItem,
+  incrementSocialShare,
+  postSocialComment,
+  reportSocialComment,
+  subscribeSocialStream,
+  toggleSocialLike,
+} from '../utils/cloudSync';
+
+const REPORT_PRESETS = [
+  'Spam / Promosi',
+  'Tidak pantas / Kasar',
+  'Informasi menyesatkan',
+  'Lainnya',
+] as const;
+
+interface DoaDetailViewProps {
+  mode: 'doa' | 'dzikir';
+  item: DzikirItem;
+  sourceLabel: string;
+  initialStats?: SocialItemStats;
+  token?: string | null;
+  currentUserId?: string;
+  currentUserName?: string;
+  isAdmin: boolean;
+  scrollToComments?: boolean;
+  onBack: () => void;
+  onRequireLogin: () => void;
+  onStatsChanged: (itemId: string, stats: SocialItemStats) => void;
+  onOpenInTasbih?: (id: string) => void;
+  onToast: (msg: string) => void;
+}
+
+function formatRelativeTime(ts: number): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Baru saja';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} mnt lalu`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} jam lalu`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 7) return `${diffDay} hari lalu`;
+  return new Date(ts).toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function AvatarBadge({ name, picture }: { name: string; picture?: string }) {
+  const initial = (name || 'P').trim().charAt(0).toUpperCase() || 'P';
+  if (picture && /^https?:\/\//i.test(picture)) {
+    return (
+      <img
+        src={picture}
+        alt={name}
+        className="w-8 h-8 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
+        referrerPolicy="no-referrer"
+      />
+    );
+  }
+  return (
+    <span className="w-8 h-8 rounded-full bg-emeraldDeep/15 border border-emeraldDeep/25 text-[var(--primary-ink)] text-xs font-extrabold flex items-center justify-center shrink-0">
+      {initial}
+    </span>
+  );
+}
+
+export function DoaDetailView({
+  mode,
+  item,
+  sourceLabel,
+  initialStats,
+  token,
+  currentUserId,
+  currentUserName,
+  isAdmin,
+  scrollToComments = false,
+  onBack,
+  onRequireLogin,
+  onStatsChanged,
+  onOpenInTasbih,
+  onToast,
+}: DoaDetailViewProps) {
+  const isDoa = mode === 'doa';
+  const [stats, setStats] = useState<SocialItemStats>(initialStats || { ...EMPTY_SOCIAL_STATS });
+  const [comments, setComments] = useState<SocialComment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [liveConnected, setLiveConnected] = useState(false);
+
+  const [newComment, setNewComment] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [likeBusy, setLikeBusy] = useState(false);
+
+  const [replyingTo, setReplyingTo] = useState<SocialComment | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
+
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null);
+
+  const [reportingId, setReportingId] = useState<string | null>(null);
+  const [reportPreset, setReportPreset] = useState<string>(REPORT_PRESETS[0]);
+  const [reportNote, setReportNote] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+
+  const [quoteTarget, setQuoteTarget] = useState<QuoteCardData | null>(null);
+
+  const commentsSectionRef = useRef<HTMLElement | null>(null);
+  const replyInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const statsRef = useRef(stats);
+  statsRef.current = stats;
+
+  const commitStats = useCallback(
+    (next: SocialItemStats) => {
+      setStats(next);
+      onStatsChanged(item.id, next);
+    },
+    [item.id, onStatsChanged]
+  );
+
+  // Initial load from server
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetchSocialItem(item.id, token)
+      .then((res) => {
+        if (!active) return;
+        setComments(res.comments);
+        commitStats(res.stats);
+      })
+      .catch(() => {
+        if (!active) return;
+        setComments([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [item.id, token, commitStats]);
+
+  // Real-time SSE subscription for comments, likes, and shares
+  useEffect(() => {
+    return subscribeSocialStream(item.id, {
+      onStatus: setLiveConnected,
+      onCommentCreated: (payload) => {
+        if (payload.itemId !== item.id) return;
+        setComments((prev) => {
+          if (prev.some((c) => c.id === payload.comment.id)) return prev;
+          return [...prev, payload.comment].sort((a, b) => a.createdAt - b.createdAt);
+        });
+        commitStats({
+          ...payload.stats,
+          likedByMe: statsRef.current.likedByMe,
+        });
+      },
+      onCommentDeleted: (payload) => {
+        if (payload.itemId !== item.id) return;
+        const removed = new Set(payload.deletedIds);
+        setComments((prev) => prev.filter((c) => !removed.has(c.id)));
+        commitStats({
+          ...payload.stats,
+          likedByMe: statsRef.current.likedByMe,
+        });
+      },
+      onStatsUpdated: (payload) => {
+        if (payload.itemId !== item.id) return;
+        commitStats({
+          ...payload.stats,
+          likedByMe: statsRef.current.likedByMe,
+        });
+      },
+      onSyncItem: (payload) => {
+        if (payload.itemId !== item.id) return;
+        setComments(payload.comments);
+        commitStats({
+          ...payload.stats,
+          likedByMe: statsRef.current.likedByMe,
+        });
+      },
+    });
+  }, [item.id, commitStats]);
+
+  useEffect(() => {
+    if (scrollToComments && !loading) {
+      window.requestAnimationFrame(() => {
+        commentsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+  }, [scrollToComments, loading]);
+
+  useEffect(() => {
+    if (replyingTo) {
+      window.requestAnimationFrame(() => {
+        replyInputRef.current?.focus();
+      });
+    }
+  }, [replyingTo]);
+
+  // Build recursive reply map for clean nested rendering
+  const { topLevelComments, childrenByParent } = useMemo(() => {
+    const map = new Map<string, SocialComment[]>();
+    const roots: SocialComment[] = [];
+    const ids = new Set(comments.map((c) => c.id));
+    for (const c of comments) {
+      if (!c.parentId || !ids.has(c.parentId)) {
+        roots.push(c);
+      } else {
+        const list = map.get(c.parentId);
+        if (list) list.push(c);
+        else map.set(c.parentId, [c]);
+      }
+    }
+    return { topLevelComments: roots, childrenByParent: map };
+  }, [comments]);
+
+  const handleToggleLike = async () => {
+    if (!token) {
+      onRequireLogin();
+      return;
+    }
+    if (likeBusy) return;
+    setLikeBusy(true);
+    const prev = stats;
+    const optimisticLiked = !prev.likedByMe;
+    commitStats({
+      ...prev,
+      likedByMe: optimisticLiked,
+      likeCount: Math.max(0, prev.likeCount + (optimisticLiked ? 1 : -1)),
+    });
+    try {
+      const res = await toggleSocialLike(token, item.id);
+      commitStats(res.stats);
+    } catch {
+      commitStats(prev);
+      onToast('Gagal memperbarui suka. Coba lagi.');
+    } finally {
+      setLikeBusy(false);
+    }
+  };
+
+  const handleShareLink = async () => {
+    const shareUrl = buildSocialShareUrl(mode, item.id);
+    const shareTitle = `${item.title} — Lentera Ayat`;
+    const shareText = item.arti
+      ? `${item.title}\n"${item.arti}"`
+      : item.title;
+
+    let didShare = false;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
+        didShare = true;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+      }
+    }
+    if (!didShare) {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        onToast(`Link ${isDoa ? 'doa' : 'dzikir'} disalin ke clipboard`);
+        didShare = true;
+      } catch {
+        onToast('Gagal menyalin link');
+      }
+    }
+    if (didShare) {
+      const nextStats = await incrementSocialShare(item.id, token);
+      if (nextStats) commitStats(nextStats);
+    }
+  };
+
+  const handleCopyText = async () => {
+    const lines = [
+      item.title,
+      item.arab,
+      item.latin,
+      item.arti ? `"${item.arti}"` : '',
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard.writeText(lines.join('\n\n'));
+      onToast(`"${item.title}" disalin`);
+    } catch {
+      onToast('Gagal menyalin bacaan');
+    }
+  };
+
+  const handlePostComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) {
+      onRequireLogin();
+      return;
+    }
+    const content = newComment.trim();
+    if (!content) return;
+    setSubmitting(true);
+    try {
+      const res = await postSocialComment(token, {
+        itemId: item.id,
+        itemKind: mode,
+        content,
+      });
+      setComments((prev) =>
+        prev.some((c) => c.id === res.comment.id)
+          ? prev
+          : [...prev, res.comment].sort((a, b) => a.createdAt - b.createdAt)
+      );
+      commitStats(res.stats);
+      setNewComment('');
+    } catch {
+      onToast('Gagal mengirim komentar. Coba lagi.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePostReply = async (e: React.FormEvent, target: SocialComment) => {
+    e.preventDefault();
+    if (!token) {
+      onRequireLogin();
+      return;
+    }
+    const content = replyText.trim();
+    if (!content) return;
+    setReplyBusy(true);
+    try {
+      const res = await postSocialComment(token, {
+        itemId: item.id,
+        itemKind: mode,
+        content,
+        parentId: target.id,
+      });
+      setComments((prev) =>
+        prev.some((c) => c.id === res.comment.id)
+          ? prev
+          : [...prev, res.comment].sort((a, b) => a.createdAt - b.createdAt)
+      );
+      commitStats(res.stats);
+      setReplyingTo(null);
+      setReplyText('');
+    } catch {
+      onToast('Gagal mengirim balasan. Coba lagi.');
+    } finally {
+      setReplyBusy(false);
+    }
+  };
+
+  const handleDeleteComment = async (commentId: string) => {
+    if (!token) return;
+    setDeleteBusyId(commentId);
+    try {
+      const res = await deleteSocialComment(token, commentId);
+      const removed = new Set(res.deletedIds);
+      setComments((prev) => prev.filter((c) => !removed.has(c.id)));
+      commitStats(res.stats);
+      setConfirmDeleteId(null);
+      if (replyingTo && removed.has(replyingTo.id)) {
+        setReplyingTo(null);
+        setReplyText('');
+      }
+      onToast('Komentar berhasil dihapus');
+    } catch {
+      onToast('Gagal menghapus komentar');
+    } finally {
+      setDeleteBusyId(null);
+    }
+  };
+
+  const handleSubmitReport = async (e: React.FormEvent, commentId: string) => {
+    e.preventDefault();
+    if (!token) {
+      onRequireLogin();
+      return;
+    }
+    const note = reportNote.trim();
+    const fullReason = note ? `${reportPreset}: ${note}` : reportPreset;
+    setReportBusy(true);
+    try {
+      await reportSocialComment(token, commentId, fullReason);
+      setReportingId(null);
+      setReportNote('');
+      setReportPreset(REPORT_PRESETS[0]);
+      onToast('Laporan komentar dikirim ke Admin Panel');
+    } catch {
+      onToast('Gagal mengirim laporan komentar');
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
+  const renderCommentNode = (comment: SocialComment, depth: number) => {
+    const replies = childrenByParent.get(comment.id) || [];
+    const canDelete = Boolean(token && (isAdmin || (currentUserId && comment.authorId === currentUserId)));
+    const canReport = Boolean(comment.authorId !== currentUserId);
+    const isReplyingHere = replyingTo?.id === comment.id;
+    const isConfirmingDelete = confirmDeleteId === comment.id;
+    const isReportingHere = reportingId === comment.id;
+    // Cap visual indentation at depth 3 so mobile stays comfortable, while preserving @mention clarity
+    const indentClass = depth > 0 && depth <= 3 ? 'ml-4 sm:ml-7 pl-3 sm:pl-4 border-l-2 border-[var(--border-subtle)]' : depth > 3 ? 'mt-2' : '';
+
+    return (
+      <div key={comment.id} className={depth > 0 ? `mt-2.5 ${indentClass}` : ''}>
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-3 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AvatarBadge name={comment.authorName} picture={comment.authorPicture} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-extrabold text-[var(--ink)] truncate">
+                    {comment.authorName || 'Pengguna'}
+                  </span>
+                  {comment.authorId === currentUserId && (
+                    <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-700 dark:text-teal-300">
+                      Anda
+                    </span>
+                  )}
+                  <span className="text-[10.5px] text-[var(--ink-muted)]">
+                    · {formatRelativeTime(comment.createdAt)}
+                  </span>
+                </div>
+                {comment.replyToName && (
+                  <p className="text-[11px] font-semibold text-[var(--primary-ink)] flex items-center gap-1 mt-0.5">
+                    <CornerDownRight className="w-3 h-3 shrink-0" />
+                    Membalas @{comment.replyToName}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {canDelete && (
+              <div className="shrink-0">
+                {isConfirmingDelete ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={deleteBusyId === comment.id}
+                      onClick={() => handleDeleteComment(comment.id)}
+                      className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-2 py-1 text-[10.5px] font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {deleteBusyId === comment.id ? '...' : 'Hapus'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2 py-1 text-[10.5px] font-bold text-[var(--ink-muted)] cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDeleteId(comment.id);
+                      setReportingId(null);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--ink-muted)] hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer transition"
+                    title={isAdmin && comment.authorId !== currentUserId ? 'Hapus sebagai Admin' : 'Hapus komentar'}
+                    aria-label={`Hapus komentar ${comment.authorName}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {isAdmin && comment.authorId !== currentUserId && (
+                      <span className="hidden sm:inline text-[10px] font-bold">Admin</span>
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <p className="text-[13px] text-[var(--ink)] leading-relaxed whitespace-pre-wrap break-words pl-10">
+            {comment.replyToName && (
+              <span className="font-bold text-[var(--primary-ink)] mr-1">
+                @{comment.replyToName}
+              </span>
+            )}
+            {comment.content}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-3 pl-10">
+            <button
+              type="button"
+              onClick={() => {
+                if (!token) {
+                  onRequireLogin();
+                  return;
+                }
+                if (isReplyingHere) {
+                  setReplyingTo(null);
+                  setReplyText('');
+                } else {
+                  setReplyingTo(comment);
+                  setReplyText('');
+                  setReportingId(null);
+                }
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--ink-muted)] hover:text-[var(--primary-ink)] cursor-pointer transition"
+            >
+              <CornerDownRight className="w-3.5 h-3.5" />
+              {isReplyingHere ? 'Tutup Balasan' : 'Balas'}
+            </button>
+
+            {canReport && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!token) {
+                    onRequireLogin();
+                    return;
+                  }
+                  setReportingId(isReportingHere ? null : comment.id);
+                  setReportNote('');
+                  setReplyingTo(null);
+                  setConfirmDeleteId(null);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)] hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer transition"
+              >
+                <Flag className="w-3 h-3" />
+                {isReportingHere ? 'Batal Lapor' : 'Laporkan'}
+              </button>
+            )}
+          </div>
+
+          {isReplyingHere && (
+            <form
+              onSubmit={(e) => handlePostReply(e, comment)}
+              className="ml-10 pt-2 border-t border-[var(--border-subtle)] space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--primary-ink)] font-semibold">
+                <span>Membalas @{comment.authorName}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyingTo(null);
+                    setReplyText('');
+                  }}
+                  className="text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                  aria-label="Batal membalas"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <textarea
+                ref={replyInputRef}
+                rows={2}
+                maxLength={1000}
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder={`Tulis balasan untuk @${comment.authorName}...`}
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--primary)] resize-none"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyingTo(null);
+                    setReplyText('');
+                  }}
+                  className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-[11px] font-bold text-[var(--ink-muted)] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={replyBusy || !replyText.trim()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emeraldDeep hover:bg-emeraldDark text-white px-3.5 py-1.5 text-[11px] font-bold cursor-pointer disabled:opacity-60 transition"
+                >
+                  <Send className="w-3 h-3" />
+                  {replyBusy ? 'Mengirim...' : 'Kirim Balasan'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {isReportingHere && (
+            <form
+              onSubmit={(e) => handleSubmitReport(e, comment.id)}
+              className="ml-10 pt-2 border-t border-amber-500/25 space-y-2"
+            >
+              <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                Laporkan komentar @{comment.authorName} ke Admin
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {REPORT_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setReportPreset(preset)}
+                    className={`rounded-lg px-2.5 py-1 text-[10.5px] font-bold border cursor-pointer transition ${
+                      reportPreset === preset
+                        ? 'bg-amber-500 text-slate-950 border-amber-500'
+                        : 'bg-[var(--surface-strong)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                maxLength={200}
+                value={reportNote}
+                onChange={(e) => setReportNote(e.target.value)}
+                placeholder="Keterangan tambahan (opsional)"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-xs text-[var(--ink)] outline-none focus:border-amber-400"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportingId(null);
+                    setReportNote('');
+                  }}
+                  className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-[11px] font-bold text-[var(--ink-muted)] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={reportBusy}
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 px-3.5 py-1.5 text-[11px] font-bold cursor-pointer disabled:opacity-60 transition"
+                >
+                  <Flag className="w-3 h-3" />
+                  {reportBusy ? 'Mengirim...' : 'Kirim Laporan'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        {replies.length > 0 && (
+          <div className="space-y-1">
+            {replies.map((child) => renderCommentNode(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="h-full overflow-y-auto px-4 py-5">
+      <div className="max-w-[820px] mx-auto space-y-5 pb-10">
+        {/* Top Navigation Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-emeraldDeep px-3.5 py-2 text-xs font-bold text-[var(--ink)] cursor-pointer transition"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Kembali ke Daftar {isDoa ? 'Doa' : 'Dzikir'}
+          </button>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!isDoa && onOpenInTasbih && (
+              <button
+                type="button"
+                onClick={() => onOpenInTasbih(item.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-3.5 py-2 text-xs font-bold cursor-pointer transition"
+              >
+                <CircleDot className="w-3.5 h-3.5" />
+                Hitung di Tasbih
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleCopyText}
+              className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-emeraldDeep px-3 py-2 text-xs font-bold text-[var(--ink)] cursor-pointer transition"
+              title="Salin teks bacaan"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              Salin
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setQuoteTarget({
+                  source: item.title,
+                  arabic: item.arab,
+                  latin: item.latin,
+                  translation: item.arti,
+                  kind: mode,
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-[var(--gold)] px-3 py-2 text-xs font-bold text-[var(--ink)] cursor-pointer transition"
+              title="Bagikan sebagai gambar"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              Gambar
+            </button>
+          </div>
+        </div>
+
+        {/* Reading Card */}
+        <article
+          className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-7 space-y-5"
+          style={{ boxShadow: 'var(--shadow-card)' }}
+        >
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10.5px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-emeraldDeep/10 text-[var(--primary-ink)] border border-emeraldDeep/20">
+                {sourceLabel}
+              </span>
+              {!isDoa && (
+                <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-md bg-[var(--surface)] border border-[var(--border-subtle)] text-[var(--ink-muted)] tabular-nums">
+                  Target {item.target}x
+                </span>
+              )}
+              {item.source === 'community' && item.authorName && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2.5 py-0.5 rounded-md bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/25">
+                  <Users className="w-3 h-3" />
+                  {item.authorName}
+                </span>
+              )}
+            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--ink)] tracking-tight leading-snug">
+              {item.title}
+            </h1>
+          </div>
+
+          {item.arab && (
+            <p
+              dir="rtl"
+              className="font-arabic text-[28px] sm:text-[34px] leading-[2.05] text-[var(--arab-ink)] text-right py-2 border-y border-[var(--border-subtle)]/70"
+            >
+              {item.arab}
+            </p>
+          )}
+
+          {item.latin && (
+            <p className="text-[13.5px] sm:text-[14.5px] font-semibold italic text-[var(--primary-ink)] leading-relaxed">
+              {item.latin}
+            </p>
+          )}
+
+          {item.arti && (
+            <p className="text-[13.5px] sm:text-[14.5px] text-[var(--arti-ink)] leading-relaxed">
+              &ldquo;{item.arti}&rdquo;
+            </p>
+          )}
+
+          {/* Engagement Bar: Like / Comments / Shares */}
+          <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleToggleLike}
+                disabled={likeBusy}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold border cursor-pointer transition ${
+                  stats.likedByMe
+                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-600 dark:text-rose-400'
+                    : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink)] hover:border-rose-400/60 hover:text-rose-600'
+                }`}
+              >
+                <Heart
+                  className={`w-4 h-4 ${stats.likedByMe ? 'fill-current' : ''}`}
+                />
+                <span className="tabular-nums">{stats.likeCount}</span>
+                <span>Suka</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  commentsSectionRef.current?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'start',
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink)] hover:border-emeraldDeep cursor-pointer transition"
+              >
+                <MessageCircle className="w-4 h-4 text-[var(--primary-ink)]" />
+                <span className="tabular-nums">{stats.commentCount}</span>
+                <span>Komentar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShareLink}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer transition"
+              >
+                <Share2 className="w-4 h-4 text-[var(--primary-ink)]" />
+                <span className="tabular-nums">{stats.shareCount}</span>
+                <span>Bagikan Link</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleShareLink}
+              className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)] hover:text-[var(--primary-ink)] cursor-pointer"
+              title="Salin tautan langsung"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              Salin tautan langsung
+            </button>
+          </div>
+        </article>
+
+        {/* Real-Time Threaded Comments Section */}
+        <section
+          ref={commentsSectionRef}
+          className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-4"
+          style={{ boxShadow: 'var(--shadow-card)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
+                Komentar &amp; Diskusi
+              </h2>
+              <span className="rounded-lg bg-[var(--surface)] border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-bold text-[var(--ink-muted)] tabular-nums">
+                {stats.commentCount}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {isAdmin && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-emeraldDeep/10 border border-emeraldDeep/20 px-2 py-0.5 text-[10px] font-bold text-[var(--primary-ink)]">
+                  <ShieldCheck className="w-3 h-3" />
+                  Mode Moderasi Admin
+                </span>
+              )}
+              <span
+                className={`inline-flex items-center gap-1.5 text-[10.5px] font-bold ${
+                  liveConnected
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    liveConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                  }`}
+                />
+                {liveConnected ? 'Real-time aktif' : 'Menghubungkan...'}
+              </span>
+            </div>
+          </div>
+
+          {/* Comment Composer */}
+          {token ? (
+            <form onSubmit={handlePostComment} className="space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <AvatarBadge name={currentUserName || 'Anda'} />
+                <div className="flex-1 space-y-2">
+                  <textarea
+                    rows={2}
+                    maxLength={1000}
+                    value={newComment}
+                    onChange={(e) => setNewComment(e.target.value)}
+                    placeholder={`Tulis komentar, doa, atau pengalaman mengamalkan ${isDoa ? 'doa' : 'dzikir'} ini...`}
+                    className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2.5 text-[13px] text-[var(--ink)] outline-none focus:border-[var(--primary)] resize-none"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] text-[var(--ink-muted)] tabular-nums">
+                      {newComment.length}/1000
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={submitting || !newComment.trim()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {submitting ? 'Mengirim...' : 'Kirim Komentar'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </form>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface)] p-4 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-[var(--ink-muted)]">
+                Masuk dengan akun Google untuk memberikan suka, menulis komentar, membalas, atau melaporkan komentar.
+              </p>
+              <button
+                type="button"
+                onClick={onRequireLogin}
+                className="rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-4 py-2 text-xs font-bold cursor-pointer transition shrink-0"
+              >
+                Masuk Sekarang
+              </button>
+            </div>
+          )}
+
+          {/* Comments List */}
+          {loading ? (
+            <p className="text-xs text-[var(--ink-muted)] text-center py-8">
+              Memuat komentar...
+            </p>
+          ) : topLevelComments.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] py-10 px-4 text-center space-y-1">
+              <MessageCircle className="w-6 h-6 text-[var(--ink-muted)] mx-auto opacity-60" />
+              <p className="text-xs font-bold text-[var(--ink)]">
+                Belum ada komentar
+              </p>
+              <p className="text-[11px] text-[var(--ink-muted)]">
+                Jadilah yang pertama berbagi komentar atau aminkan {isDoa ? 'doa' : 'dzikir'} ini.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {topLevelComments.map((root) => renderCommentNode(root, 0))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <QuoteShareModal
+        open={Boolean(quoteTarget)}
+        quote={quoteTarget}
+        onClose={() => setQuoteTarget(null)}
+        onToast={onToast}
+      />
+    </div>
+  );
+}

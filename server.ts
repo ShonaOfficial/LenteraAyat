@@ -322,6 +322,40 @@ const sessionsByHash = new Map<string, StoredSession>();
 const progressByUserId = new Map<string, StoredProgress>();
 const dzikirByUserId = new Map<string, Map<string, StoredDzikir>>();
 const submissionsById = new Map<string, StoredSubmission>();
+interface StoredSocialComment {
+  id: string;
+  itemId: string;
+  itemKind: 'doa' | 'dzikir';
+  parentId: string;
+  rootId: string;
+  replyToUserId: string;
+  replyToName: string;
+  authorId: string;
+  authorName: string;
+  authorPicture: string;
+  content: string;
+  createdAt: number;
+}
+interface StoredCommentReport {
+  id: string;
+  commentId: string;
+  itemId: string;
+  itemKind: 'doa' | 'dzikir';
+  commentContent: string;
+  commentAuthorId: string;
+  commentAuthorName: string;
+  reporterId: string;
+  reporterName: string;
+  reason: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  createdAt: number;
+  resolvedAt: number;
+}
+const socialLikesByItem = new Map<string, Set<string>>();
+const socialSharesByItem = new Map<string, number>();
+const socialCommentsById = new Map<string, StoredSocialComment>();
+const commentReportsById = new Map<string, StoredCommentReport>();
+const socialSseClients = new Map<string, Set<Response>>();
 const globalStatsState = {
   totalDzikir: 0,
   totalMurotalSeconds: 0,
@@ -1486,6 +1520,421 @@ async function startServer() {
     });
   });
 
+  const SOCIAL_ITEM_ID_RE = /^[A-Za-z0-9_.\-:]{1,120}$/;
+
+  function getSocialStatsForItem(itemId: string, viewerUserId?: string) {
+    const likes = socialLikesByItem.get(itemId);
+    let commentCount = 0;
+    for (const c of socialCommentsById.values()) {
+      if (c.itemId === itemId) commentCount += 1;
+    }
+    return {
+      likeCount: likes ? likes.size : 0,
+      commentCount,
+      shareCount: socialSharesByItem.get(itemId) || 0,
+      likedByMe: Boolean(viewerUserId && likes?.has(viewerUserId)),
+    };
+  }
+
+  function listSortedCommentsForItem(itemId: string): StoredSocialComment[] {
+    return Array.from(socialCommentsById.values())
+      .filter((c) => c.itemId === itemId)
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  function listSortedCommentReports(): StoredCommentReport[] {
+    const rank = (s: StoredCommentReport['status']) => (s === 'open' ? 0 : s === 'resolved' ? 1 : 2);
+    return Array.from(commentReportsById.values()).sort(
+      (a, b) => rank(a.status) - rank(b.status) || b.createdAt - a.createdAt
+    );
+  }
+
+  function deleteCommentCascade(commentId: string): { itemId: string; deletedIds: string[] } | null {
+    const root = socialCommentsById.get(commentId);
+    if (!root) return null;
+    const toDelete = new Set<string>([commentId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const c of socialCommentsById.values()) {
+        if (c.itemId === root.itemId && c.parentId && toDelete.has(c.parentId) && !toDelete.has(c.id)) {
+          toDelete.add(c.id);
+          changed = true;
+        }
+      }
+    }
+    for (const id of toDelete) {
+      socialCommentsById.delete(id);
+    }
+    return { itemId: root.itemId, deletedIds: Array.from(toDelete) };
+  }
+
+  function writeSseEvent(res: Response, eventName: string, data: unknown) {
+    try {
+      res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+    } catch {
+      // Ignore closed stream writes
+    }
+  }
+
+  function broadcastSocialEvent(channelKey: string, eventName: string, data: unknown) {
+    const keys = channelKey === '*' ? ['*'] : [channelKey, '*'];
+    for (const key of keys) {
+      const set = socialSseClients.get(key);
+      if (!set) continue;
+      for (const client of Array.from(set)) {
+        writeSseEvent(client, eventName, data);
+      }
+    }
+  }
+
+  // Real-time SSE stream for Doa & Dzikir likes/shares/comments
+  app.get('/api/social/stream', (req: Request, res: Response) => {
+    const rawItemId = String(req.query.itemId || '*').trim();
+    const channelKey = rawItemId === '*' ? '*' : SOCIAL_ITEM_ID_RE.test(rawItemId) ? rawItemId : '*';
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    let set = socialSseClients.get(channelKey);
+    if (!set) {
+      set = new Set();
+      socialSseClients.set(channelKey, set);
+    }
+    set.add(res);
+
+    writeSseEvent(res, 'ready', { channel: channelKey, ts: Date.now() });
+
+    const pingTimer = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(pingTimer);
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(pingTimer);
+      const currentSet = socialSseClients.get(channelKey);
+      if (currentSet) {
+        currentSet.delete(res);
+        if (currentSet.size === 0) socialSseClients.delete(channelKey);
+      }
+    });
+  });
+
+  app.get('/api/social/summary', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    const viewerId = auth?.user.id;
+    const itemIds = new Set<string>();
+    for (const k of socialLikesByItem.keys()) itemIds.add(k);
+    for (const k of socialSharesByItem.keys()) itemIds.add(k);
+    for (const c of socialCommentsById.values()) itemIds.add(c.itemId);
+
+    const stats: Record<string, ReturnType<typeof getSocialStatsForItem>> = {};
+    for (const id of itemIds) {
+      stats[id] = getSocialStatsForItem(id, viewerId);
+    }
+    res.json({ ok: true, stats });
+  });
+
+  app.get('/api/social/item', (req: Request, res: Response) => {
+    const itemId = String(req.query.itemId || '').trim();
+    if (!SOCIAL_ITEM_ID_RE.test(itemId)) {
+      res.status(400).json({ ok: false, error: 'INVALID_ITEM_ID' });
+      return;
+    }
+    const auth = requireSession(req);
+    res.json({
+      ok: true,
+      stats: getSocialStatsForItem(itemId, auth?.user.id),
+      comments: listSortedCommentsForItem(itemId),
+    });
+  });
+
+  app.post('/api/social/share', (req: Request, res: Response) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const itemId = String(body.itemId || '').trim();
+    if (!SOCIAL_ITEM_ID_RE.test(itemId)) {
+      res.status(400).json({ ok: false, error: 'INVALID_ITEM_ID' });
+      return;
+    }
+    const nextShareCount = (socialSharesByItem.get(itemId) || 0) + 1;
+    socialSharesByItem.set(itemId, nextShareCount);
+    const auth = requireSession(req);
+    const publicStats = getSocialStatsForItem(itemId);
+    broadcastSocialEvent(itemId, 'stats:updated', { itemId, stats: publicStats });
+    res.json({
+      ok: true,
+      stats: getSocialStatsForItem(itemId, auth?.user.id),
+    });
+  });
+
+  app.post('/api/social/like', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const itemId = String(body.itemId || '').trim();
+    if (!SOCIAL_ITEM_ID_RE.test(itemId)) {
+      res.status(400).json({ ok: false, error: 'INVALID_ITEM_ID' });
+      return;
+    }
+    let set = socialLikesByItem.get(itemId);
+    if (!set) {
+      set = new Set();
+      socialLikesByItem.set(itemId, set);
+    }
+    let liked = false;
+    if (set.has(auth.user.id)) {
+      set.delete(auth.user.id);
+      liked = false;
+    } else {
+      set.add(auth.user.id);
+      liked = true;
+    }
+    const publicStats = getSocialStatsForItem(itemId);
+    broadcastSocialEvent(itemId, 'stats:updated', { itemId, stats: publicStats });
+    res.json({
+      ok: true,
+      liked,
+      stats: getSocialStatsForItem(itemId, auth.user.id),
+    });
+  });
+
+  app.post('/api/social/comments', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const itemId = String(body.itemId || '').trim();
+    const itemKind: 'doa' | 'dzikir' = body.itemKind === 'dzikir' ? 'dzikir' : 'doa';
+    const content = String(body.content || '').trim().slice(0, 1000);
+    const parentIdRaw = String(body.parentId || '').trim();
+
+    if (!SOCIAL_ITEM_ID_RE.test(itemId)) {
+      res.status(400).json({ ok: false, error: 'INVALID_ITEM_ID' });
+      return;
+    }
+    if (!content) {
+      res.status(400).json({ ok: false, error: 'EMPTY_COMMENT' });
+      return;
+    }
+
+    let parentId = '';
+    let rootId = '';
+    let replyToUserId = '';
+    let replyToName = '';
+    if (parentIdRaw) {
+      const parent = socialCommentsById.get(parentIdRaw);
+      if (!parent || parent.itemId !== itemId) {
+        res.status(404).json({ ok: false, error: 'PARENT_NOT_FOUND' });
+        return;
+      }
+      parentId = parent.id;
+      rootId = parent.rootId || parent.id;
+      replyToUserId = parent.authorId;
+      replyToName = parent.authorName;
+    }
+
+    const comment: StoredSocialComment = {
+      id: `cmt_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      itemId,
+      itemKind,
+      parentId,
+      rootId,
+      replyToUserId,
+      replyToName,
+      authorId: auth.user.id,
+      authorName: auth.user.name || auth.user.email.split('@')[0] || 'Pengguna',
+      authorPicture: auth.user.picture || '',
+      content,
+      createdAt: Date.now(),
+    };
+    socialCommentsById.set(comment.id, comment);
+
+    const publicStats = getSocialStatsForItem(itemId);
+    broadcastSocialEvent(itemId, 'comment:created', { itemId, comment, stats: publicStats });
+    broadcastSocialEvent('*', 'stats:updated', { itemId, stats: publicStats });
+
+    res.json({
+      ok: true,
+      comment,
+      stats: getSocialStatsForItem(itemId, auth.user.id),
+    });
+  });
+
+  app.post('/api/social/comments/delete', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const commentId = String(body.commentId || '').trim();
+    const existing = socialCommentsById.get(commentId);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    const admin = isAdminEmail(auth.user.email);
+    if (existing.authorId !== auth.user.id && !admin) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    const deleted = deleteCommentCascade(commentId);
+    if (!deleted) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    const deletedSet = new Set(deleted.deletedIds);
+    const now = Date.now();
+    for (const r of commentReportsById.values()) {
+      if (deletedSet.has(r.commentId) && r.status === 'open') {
+        r.status = 'resolved';
+        r.resolvedAt = now;
+      }
+    }
+    const publicStats = getSocialStatsForItem(deleted.itemId);
+    broadcastSocialEvent(deleted.itemId, 'comment:deleted', {
+      itemId: deleted.itemId,
+      deletedIds: deleted.deletedIds,
+      stats: publicStats,
+    });
+    broadcastSocialEvent('*', 'stats:updated', { itemId: deleted.itemId, stats: publicStats });
+
+    res.json({
+      ok: true,
+      deletedIds: deleted.deletedIds,
+      stats: getSocialStatsForItem(deleted.itemId, auth.user.id),
+    });
+  });
+
+  app.post('/api/social/comments/report', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const commentId = String(body.commentId || '').trim();
+    const reason = String(body.reason || '').trim().slice(0, 300);
+    if (!reason) {
+      res.status(400).json({ ok: false, error: 'EMPTY_REASON' });
+      return;
+    }
+    const comment = socialCommentsById.get(commentId);
+    if (!comment) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    if (comment.authorId === auth.user.id) {
+      res.status(400).json({ ok: false, error: 'CANNOT_REPORT_OWN' });
+      return;
+    }
+    const existing = Array.from(commentReportsById.values()).find(
+      (r) => r.commentId === commentId && r.reporterId === auth.user.id
+    );
+    const now = Date.now();
+    if (existing) {
+      existing.reason = reason;
+      existing.status = 'open';
+      existing.createdAt = now;
+      existing.resolvedAt = 0;
+      res.json({ ok: true, report: existing });
+      return;
+    }
+    const report: StoredCommentReport = {
+      id: `rpt_${now}_${crypto.randomBytes(4).toString('hex')}`,
+      commentId: comment.id,
+      itemId: comment.itemId,
+      itemKind: comment.itemKind,
+      commentContent: comment.content,
+      commentAuthorId: comment.authorId,
+      commentAuthorName: comment.authorName,
+      reporterId: auth.user.id,
+      reporterName: auth.user.name || auth.user.email.split('@')[0] || 'Pengguna',
+      reason,
+      status: 'open',
+      createdAt: now,
+      resolvedAt: 0,
+    };
+    commentReportsById.set(report.id, report);
+    res.json({ ok: true, report });
+  });
+
+  app.get('/api/admin/comment-reports', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    if (!isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    res.json({ ok: true, reports: listSortedCommentReports() });
+  });
+
+  app.post('/api/admin/comment-reports/resolve', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    if (!isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const reportId = String(body.reportId || '').trim();
+    const action = String(body.action || '').trim();
+    const report = commentReportsById.get(reportId);
+    if (!report) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    const now = Date.now();
+    if (action === 'delete_comment') {
+      const deleted = deleteCommentCascade(report.commentId);
+      const deletedSet = new Set(deleted ? deleted.deletedIds : [report.commentId]);
+      for (const r of commentReportsById.values()) {
+        if (deletedSet.has(r.commentId) && r.status === 'open') {
+          r.status = 'resolved';
+          r.resolvedAt = now;
+        }
+      }
+      report.status = 'resolved';
+      report.resolvedAt = now;
+      if (deleted) {
+        const publicStats = getSocialStatsForItem(deleted.itemId);
+        broadcastSocialEvent(deleted.itemId, 'comment:deleted', {
+          itemId: deleted.itemId,
+          deletedIds: deleted.deletedIds,
+          stats: publicStats,
+        });
+        broadcastSocialEvent('*', 'stats:updated', { itemId: deleted.itemId, stats: publicStats });
+      }
+    } else if (action === 'dismiss') {
+      report.status = 'dismissed';
+      report.resolvedAt = now;
+    } else if (action === 'resolve') {
+      report.status = 'resolved';
+      report.resolvedAt = now;
+    } else {
+      res.status(400).json({ ok: false, error: 'INVALID_ACTION' });
+      return;
+    }
+    res.json({ ok: true, reports: listSortedCommentReports() });
+  });
+
   app.get('/api/admin/overview', (req: Request, res: Response) => {
     const auth = requireSession(req);
     if (!auth) {
@@ -1521,6 +1970,7 @@ async function startServer() {
       totalCustomDzikir: countAllCustomDzikir(),
       users,
       submissions: listSortedSubmissions(),
+      commentReports: listSortedCommentReports(),
       ...getAppConfig(),
     });
   });
