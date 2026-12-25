@@ -257,10 +257,13 @@ export interface AppAnnouncement {
 export interface AppChangelogItem {
   title: string;
   desc: string;
+  date?: string;
+  source?: 'auto' | 'manual';
 }
 
 export interface AppChangelog {
   version: string;
+  autoTrack?: boolean;
   items: AppChangelogItem[];
 }
 

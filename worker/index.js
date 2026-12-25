@@ -15,9 +15,65 @@ const DEFAULT_ANNOUNCEMENT = {
 };
 
 const DEFAULT_CHANGELOG = {
-  version: '1.0.0',
-  items: [],
+  version: '1.2.0',
+  autoTrack: true,
+  items: [
+    {
+      title: "Mode Fokus pada Mushaf Al-Qur'an",
+      desc: "Tambah tombol sakelar Mode Fokus di header Mushaf dan panel Opsi untuk menyembunyikan sidebar, dock audio, serta tombol aksi ayat agar teks Al-Qur'an tampil maksimal.",
+      date: '2026-12-25',
+      source: 'auto',
+    },
+    {
+      title: 'Peta Arah Kiblat Interaktif 360°',
+      desc: 'Peta Leaflet kini mendukung gestur dua jari untuk mencubit (zoom) dan memutar arah peta secara langsung, tombol reset kompas, serta tampilan Peta dan Satelit yang lebih bersih.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
+    {
+      title: 'Kompas Kiblat Otomatis & Mode 3D Layar Penuh',
+      desc: 'Sensor kompas aktif otomatis saat tab Kompas dibuka tanpa tombol manual, desain piringan 3D diperbarui lebih presisi, dan tersedia mode layar penuh untuk tampilan 3D.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
+    {
+      title: 'Riwayat Apa yang Baru di Admin Panel',
+      desc: 'Catatan pembaruan kini dapat dilihat, ditambah, diurutkan, dan diedit langsung dari Admin Panel.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
+  ],
 };
+
+function sanitizeChangelog(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...DEFAULT_CHANGELOG,
+      items: DEFAULT_CHANGELOG.items.map((item) => ({ ...item })),
+    };
+  }
+  const version = String(raw.version || DEFAULT_CHANGELOG.version).trim().slice(0, 24) || DEFAULT_CHANGELOG.version;
+  const autoTrack = raw.autoTrack !== false;
+  const rawItems = Array.isArray(raw.items) ? raw.items : [];
+  const items = rawItems
+    .slice(0, 30)
+    .map((it) => {
+      const entry = it && typeof it === 'object' ? it : {};
+      const title = String(entry.title || '').trim().slice(0, 120);
+      if (!title) return null;
+      const desc = String(entry.desc || '').trim().slice(0, 320);
+      const date = String(entry.date || '').trim().slice(0, 24);
+      const source = entry.source === 'auto' || entry.source === 'manual' ? entry.source : undefined;
+      return {
+        title,
+        desc,
+        ...(date ? { date } : {}),
+        ...(source ? { source } : {}),
+      };
+    })
+    .filter(Boolean);
+  return { version, autoTrack, items };
+}
 
 const DEFAULT_SUPPORT = {
   enabled: true,
@@ -552,22 +608,7 @@ async function readAppConfig(db) {
         }
       : { ...DEFAULT_ANNOUNCEMENT };
 
-  const rawLog = map.get('changelog');
-  const changelog =
-    rawLog && typeof rawLog === 'object'
-      ? {
-          version: String(rawLog.version || DEFAULT_CHANGELOG.version).slice(0, 24),
-          items: Array.isArray(rawLog.items)
-            ? rawLog.items
-                .slice(0, 20)
-                .map((it) => ({
-                  title: String(it?.title || '').trim().slice(0, 120),
-                  desc: String(it?.desc || '').trim().slice(0, 320),
-                }))
-                .filter((it) => it.title)
-            : [],
-        }
-      : { ...DEFAULT_CHANGELOG };
+  const changelog = sanitizeChangelog(map.get('changelog'));
 
   return {
     announcement,
@@ -860,6 +901,8 @@ async function handleApi(request, env, path) {
       const body = await request.json().catch(() => ({}));
       const now = Date.now();
       const statements = [];
+      let changelogExplicitlySaved = false;
+      const autoNotes = [];
 
       if (body.announcement && typeof body.announcement === 'object') {
         const cleanAnn = {
@@ -877,19 +920,17 @@ async function handleApi(request, env, path) {
              ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
           ).bind('announcement', JSON.stringify(cleanAnn), now)
         );
+        autoNotes.push({
+          title: 'Pengumuman Beranda Diperbarui',
+          desc: cleanAnn.enabled
+            ? `Banner aktif: ${cleanAnn.title}`
+            : 'Banner pengumuman beranda dinonaktifkan.',
+        });
       }
 
       if (body.changelog && typeof body.changelog === 'object') {
-        const version = String(body.changelog.version || '1.0.0').trim().slice(0, 24) || '1.0.0';
-        const rawItems = Array.isArray(body.changelog.items) ? body.changelog.items : [];
-        const items = rawItems
-          .slice(0, 20)
-          .map((it) => ({
-            title: String(it?.title || '').trim().slice(0, 120),
-            desc: String(it?.desc || '').trim().slice(0, 320),
-          }))
-          .filter((it) => it.title);
-        const cleanLog = { version, items };
+        const cleanLog = sanitizeChangelog(body.changelog);
+        changelogExplicitlySaved = true;
         statements.push(
           env.DB.prepare(
             `INSERT INTO la_app_settings (key, value_json, updated_at)
@@ -900,23 +941,35 @@ async function handleApi(request, env, path) {
       }
 
       if (Array.isArray(body.doaList)) {
+        const cleanDoa = sanitizeDoaList(body.doaList);
         statements.push(
           env.DB.prepare(
             `INSERT INTO la_app_settings (key, value_json, updated_at)
              VALUES (?, ?, ?)
              ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
-          ).bind('doaList', JSON.stringify(sanitizeDoaList(body.doaList)), now)
+          ).bind('doaList', JSON.stringify(cleanDoa), now)
         );
+        autoNotes.push({
+          title: 'Daftar Doa & Dzikir Diperbarui',
+          desc: `Tersedia ${cleanDoa.length} doa pilihan pada menu Dzikir & Doa.`,
+        });
       }
 
       if (body.support && typeof body.support === 'object') {
+        const cleanSupport = sanitizeSupportConfig(body.support);
         statements.push(
           env.DB.prepare(
             `INSERT INTO la_app_settings (key, value_json, updated_at)
              VALUES (?, ?, ?)
              ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
-          ).bind('support', JSON.stringify(sanitizeSupportConfig(body.support)), now)
+          ).bind('support', JSON.stringify(cleanSupport), now)
         );
+        autoNotes.push({
+          title: 'Informasi Support & Donasi Diperbarui',
+          desc: cleanSupport.donationEnabled
+            ? 'Teks dukungan dan kotak donasi telah diperbarui.'
+            : 'Teks informasi dukungan LenteraAyat telah diperbarui.',
+        });
       }
 
       if (body.memorial && typeof body.memorial === 'object') {
@@ -927,16 +980,26 @@ async function handleApi(request, env, path) {
              ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
           ).bind('memorial', JSON.stringify(sanitizeMemorialConfig(body.memorial)), now)
         );
+        autoNotes.push({
+          title: 'Halaman Dedikasi & Sampul Diperbarui',
+          desc: 'Teks dedikasi amal jariyah atau durasi tampilan sampul telah diperbarui.',
+        });
       }
 
       if (Array.isArray(body.menuOrder)) {
+        const cleanMenu = sanitizeMenuOrder(body.menuOrder);
         statements.push(
           env.DB.prepare(
             `INSERT INTO la_app_settings (key, value_json, updated_at)
              VALUES (?, ?, ?)
              ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
-          ).bind('menuOrder', JSON.stringify(sanitizeMenuOrder(body.menuOrder)), now)
+          ).bind('menuOrder', JSON.stringify(cleanMenu), now)
         );
+        const visibleCount = cleanMenu.filter((m) => m.enabled).length;
+        autoNotes.push({
+          title: 'Susunan Menu Ibadah & Belajar Diperbarui',
+          desc: `Urutan dan label ${visibleCount} menu aktif telah disesuaikan.`,
+        });
       }
 
       if (body.seo && typeof body.seo === 'object') {
@@ -947,10 +1010,50 @@ async function handleApi(request, env, path) {
              ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
           ).bind('seo', JSON.stringify(sanitizeSeoConfig(body.seo)), now)
         );
+        autoNotes.push({
+          title: 'Pengaturan SEO & Metadata Diperbarui',
+          desc: 'Judul, deskripsi meta, atau konfigurasi situs telah diperbarui.',
+        });
       }
 
       if (statements.length === 0) {
         return jsonResponse(request, { ok: false, error: 'NOTHING_TO_UPDATE' }, 400);
+      }
+
+      if (!changelogExplicitlySaved && autoNotes.length > 0) {
+        const currentConfig = await readAppConfig(env.DB);
+        const currentLog = sanitizeChangelog(currentConfig.changelog);
+        if (currentLog.autoTrack !== false) {
+          const today = new Date().toISOString().slice(0, 10);
+          const nextItems = [...currentLog.items];
+          for (const note of autoNotes) {
+            const existingIdx = nextItems.findIndex(
+              (it) => it.source === 'auto' && it.date === today && it.title === note.title
+            );
+            if (existingIdx >= 0) nextItems.splice(existingIdx, 1);
+            nextItems.unshift({
+              title: note.title.slice(0, 120),
+              desc: note.desc.slice(0, 320),
+              date: today,
+              source: 'auto',
+            });
+          }
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO la_app_settings (key, value_json, updated_at)
+               VALUES (?, ?, ?)
+               ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+            ).bind(
+              'changelog',
+              JSON.stringify({
+                version: currentLog.version,
+                autoTrack: true,
+                items: nextItems.slice(0, 30),
+              }),
+              now
+            )
+          );
+        }
       }
 
       await env.DB.batch(statements);
