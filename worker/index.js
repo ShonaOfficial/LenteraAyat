@@ -716,6 +716,30 @@ async function handleApi(request, env, path) {
     return jsonResponse(request, { ok: true, ...config });
   }
 
+  if (path === '/api/google-verify' && request.method === 'GET') {
+    const url = new URL(request.url);
+    const requestedFile = String(url.searchParams.get('file') || '').trim().toLowerCase();
+    const seo = await readSeoSafe(env.DB);
+    const configuredFile = String(seo.googleHtmlVerificationFile || '').trim().toLowerCase();
+    if (
+      GOOGLE_HTML_FILE_RE.test(requestedFile) &&
+      configuredFile &&
+      requestedFile === configuredFile
+    ) {
+      return new Response(`google-site-verification: ${configuredFile}`, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+        },
+      });
+    }
+    return new Response('Not Found', {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
+
   if (path === '/api/auth/google' && request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const idToken = String(body.idToken || body.credential || '').trim();
