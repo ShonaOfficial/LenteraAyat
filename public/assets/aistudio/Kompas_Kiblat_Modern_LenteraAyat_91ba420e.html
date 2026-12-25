@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Kompas Kiblat Modern — LenteraAyat</title>
+  <style>
+    :root {
+      --bg-deep: #041d17;
+      --bg-mid: #072c23;
+      --bg-light: #0b3b2f;
+      --gold-1: #9a7b2c;
+      --gold-2: #d4af37;
+      --gold-3: #f5d76e;
+      --gold-glow: rgba(245, 215, 110, 0.55);
+      --cyan: #38bdf8;
+      --cyan-glow: rgba(56, 189, 248, 0.65);
+      --emerald-text: #d1fae5;
+      --glass-bg: rgba(7, 44, 35, 0.62);
+      --glass-border: rgba(245, 215, 110, 0.24);
+      --red-north: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 50% 25%, #0e4a3b 0%, var(--bg-mid) 45%, var(--bg-deep) 100%);
+      color: var(--emerald-text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Pola geometris Islami tipis di latar belakang */
+    .bg-pattern {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.06;
+      background-image:
+        linear-gradient(30deg, var(--gold-2) 12%, transparent 12.5%, transparent 87%, var(--gold-2) 87.5%, var(--gold-2)),
+        linear-gradient(150deg, var(--gold-2) 12%, transparent 12.5%, transparent 87%, var(--gold-2) 87.5%, var(--gold-2)),
+        linear-gradient(30deg, var(--gold-2) 12%, transparent 12.5%, transparent 87%, var(--gold-2) 87.5%, var(--gold-2)),
+        linear-gradient(150deg, var(--gold-2) 12%, transparent 12.5%, transparent 87%, var(--gold-2) 87.5%, var(--gold-2));
+      background-size: 80px 140px;
+      background-position: 0 0, 0 0, 40px 70px, 40px 70px;
+      z-index: 0;
+    }
+
+    /* Header kontrol atas: Segmented Toggle + Tombol Sensor */
+    .top-bar {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .top-bar > * {
+      pointer-events: auto;
+    }
+
+    .mode-toggle {
+      display: inline-flex;
+      padding: 4px;
+      border-radius: 999px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+    }
+
+    .mode-btn {
+      border: none;
+      background: transparent;
+      color: rgba(209, 250, 229, 0.72);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.22s ease;
+    }
+
+    .mode-btn:hover {
+      color: #ffffff;
+    }
+
+    .mode-btn.active {
+      color: var(--gold-3);
+      background: linear-gradient(135deg, rgba(212, 175, 55, 0.26), rgba(16, 185, 129, 0.22));
+      box-shadow: inset 0 0 0 1px rgba(245, 215, 110, 0.48);
+    }
+
+    .sensor-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg);
+      color: var(--emerald-text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+      transition: all 0.22s ease;
+    }
+
+    .sensor-btn:hover {
+      border-color: rgba(245, 215, 110, 0.55);
+    }
+
+    .sensor-btn.active {
+      border-color: var(--gold-3);
+      color: var(--gold-3);
+      box-shadow: 0 0 18px rgba(245, 215, 110, 0.25), 0 8px 24px rgba(0, 0, 0, 0.38);
+    }
+
+    .sensor-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #64748b;
+      transition: all 0.25s ease;
+    }
+
+    .sensor-btn.active .sensor-dot {
+      background: #22c55e;
+      box-shadow: 0 0 10px #22c55e;
+    }
+
+    /* Toast Notifikasi */
+    .toast {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 60;
+      padding: 9px 16px;
+      border-radius: 999px;
+      background: rgba(4, 24, 19, 0.92);
+      border: 1px solid rgba(245, 215, 110, 0.38);
+      color: #fef3c7;
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+      white-space: nowrap;
+      max-width: 92vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Kontainer Utama */
+    .app-container {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      max-width: 600px;
+      padding: 84px 16px 96px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+    }
+
+    /* Ambient Glow di belakang saat sejajar */
+    .ambient-glow {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: min(85vw, 460px);
+      height: min(85vw, 460px);
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.08) 0%, transparent 68%);
+      pointer-events: none;
+      transition: background 0.35s ease;
+      z-index: 0;
+    }
+
+    body.aligned .ambient-glow {
+      background: radial-gradient(circle, rgba(245, 215, 110, 0.22) 0%, rgba(212, 175, 55, 0.06) 45%, transparent 72%);
+    }
+
+    /* Panel Readout Derajat & Panduan Arah */
+    .readout {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .heading-badge {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 10px;
+      padding: 8px 22px;
+      border-radius: 999px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+      transition: all 0.3s ease;
+    }
+
+    body.aligned .heading-badge {
+      border-color: var(--gold-3);
+      box-shadow: 0 0 26px rgba(245, 215, 110, 0.38), 0 12px 30px rgba(0, 0, 0, 0.4);
+    }
+
+    .heading-value {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      color: #f8fafc;
+      line-height: 1;
+    }
+
+    body.aligned .heading-value {
+      color: var(--gold-3);
+      text-shadow: 0 0 14px var(--gold-glow);
+    }
+
+    .heading-dir {
+      font-size: 13px;
+      font-weight: 600;
+      color: rgba(167, 243, 208, 0.85);
+    }
+
+    .guidance-text {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: rgba(209, 250, 229, 0.9);
+      letter-spacing: 0.01em;
+      min-height: 20px;
+      transition: color 0.3s ease, text-shadow 0.3s ease;
+    }
+
+    body.aligned .guidance-text {
+      color: var(--gold-3);
+      text-shadow: 0 0 14px rgba(245, 215, 110, 0.75);
+    }
+
+    /* =========================================
+       KOMPAS GARIS LURUS (LINEAR TAPE COMPASS)
+       ========================================= */
+    .linear-section {
+      width: min(92vw, 520px);
+    }
+
+    .linear-compass {
+      position: relative;
+      width: 100%;
+      height: 84px;
+      border-radius: 18px;
+      overflow: hidden;
+      background: linear-gradient(180deg, rgba(11, 59, 47, 0.78) 0%, rgba(4, 29, 23, 0.92) 100%);
+      border: 1px solid rgba(245, 215, 110, 0.32);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow:
+        0 18px 40px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        inset 0 -8px 22px rgba(0, 0, 0, 0.48);
+      cursor: grab;
+      touch-action: none;
+      transition: border-color 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .linear-compass:active {
+      cursor: grabbing;
+    }
+
+    body.aligned .linear-compass {
+      border-color: var(--gold-3);
+      box-shadow:
+        0 0 32px rgba(245, 215, 110, 0.35),
+        0 18px 40px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(245, 215, 110, 0.35);
+    }
+
+    /* Fade-out kiri dan kanan menggunakan CSS mask-image */
+    .linear-mask {
+      position: absolute;
+      inset: 0;
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+      mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+    }
+
+    .linear-track {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 100%;
+      will-change: transform;
+    }
+
+    .linear-tick {
+      position: absolute;
+      bottom: 0;
+      transform: translateX(-50%);
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding-bottom: 10px;
+      pointer-events: none;
+    }
+
+    .linear-tick-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(209, 250, 229, 0.68);
+      margin-bottom: 7px;
+      line-height: 1;
+      white-space: nowrap;
+    }
+
+    .linear-tick.cardinal .linear-tick-label {
+      font-size: 14px;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+
+    .linear-tick.north .linear-tick-label {
+      color: var(--red-north);
+    }
+
+    .linear-tick-line {
+      width: 1.5px;
+      border-radius: 2px;
+      background: rgba(226, 232, 240, 0.34);
+    }
+
+    .linear-kaaba {
+      position: absolute;
+      top: 9px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      z-index: 12;
+      pointer-events: none;
+      filter: drop-shadow(0 0 8px rgba(245, 215, 110, 0.8));
+    }
+
+    .linear-kaaba-badge {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #041d17;
+      border: 2px solid var(--gold-3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .linear-kaaba-stem {
+      width: 2px;
+      height: 36px;
+      background: linear-gradient(180deg, var(--gold-3), rgba(245, 215, 110, 0.1));
+    }
+
+    /* Reticle Tengah */
+    .linear-reticle {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      transform: translateX(-50%);
+      background: linear-gradient(180deg, var(--cyan), rgba(56, 189, 248, 0.65), var(--cyan));
+      box-shadow: 0 0 12px var(--cyan-glow);
+      z-index: 20;
+      pointer-events: none;
+      transition: all 0.25s ease;
+    }
+
+    .linear-reticle::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      border-left: 6px solid transparent;
+      border-right: 6px solid transparent;
+      border-top: 8px solid var(--cyan);
+      transition: border-top-color 0.25s ease;
+    }
+
+    body.aligned .linear-reticle {
+      background: linear-gradient(180deg, #fef08a, var(--gold-2), #fef08a);
+      box-shadow: 0 0 16px rgba(245, 215, 110, 1), 0 0 28px rgba(245, 215, 110, 0.65);
+    }
+
+    body.aligned .linear-reticle::before {
+      border-top-color: var(--gold-3);
+    }
+
+    /* =========================================
+       KOMPAS BULAT MODERN
+       ========================================= */
+    .round-section {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding-top: 22px;
+    }
+
+    /* Segitiga Indikator Atas */
+    .top-pointer {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 26px;
+      height: 22px;
+      z-index: 30;
+      filter: drop-shadow(0 0 8px var(--cyan-glow));
+      transition: filter 0.3s ease;
+    }
+
+    .top-pointer polygon {
+      fill: var(--cyan);
+      transition: fill 0.3s ease;
+    }
+
+    body.aligned .top-pointer {
+      filter: drop-shadow(0 0 14px rgba(245, 215, 110, 0.95));
+    }
+
+    body.aligned .top-pointer polygon {
+      fill: var(--gold-3);
+    }
+
+    .compass-stage {
+      position: relative;
+      width: min(76vw, 310px);
+      height: min(76vw, 310px);
+      border-radius: 50%;
+      cursor: grab;
+      touch-action: none;
+      box-shadow:
+        0 26px 60px rgba(0, 0, 0, 0.65),
+        0 0 0 1px rgba(245, 215, 110, 0.2);
+      transition: box-shadow 0.35s ease;
+    }
+
+    .compass-stage:active {
+      cursor: grabbing;
+    }
+
+    body.aligned .compass-stage {
+      box-shadow:
+        0 0 42px rgba(245, 215, 110, 0.38),
+        0 26px 60px rgba(0, 0, 0, 0.65),
+        0 0 0 1px rgba(245, 215, 110, 0.65);
+    }
+
+    .compass-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #dialGroup {
+      transform-origin: 200px 200px;
+      will-change: transform;
+    }
+
+    /* Mode Visibility */
+    body[data-mode="round"] .linear-section {
+      display: none;
+    }
+
+    body[data-mode="linear"] .round-section {
+      display: none;
+    }
+
+    body[data-mode="round"] .compass-stage {
+      width: min(84vw, 360px);
+      height: min(84vw, 360px);
+    }
+
+    /* Slider Kontrol Bawah */
+    .slider-bar {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(90vw, 420px);
+      z-index: 40;
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .slider-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(209, 250, 229, 0.72);
+      white-space: nowrap;
+    }
+
+    .range-input {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      outline: none;
+      cursor: pointer;
+    }
+
+    .range-input::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--gold-3), var(--gold-2));
+      border: 2px solid var(--bg-deep);
+      box-shadow: 0 0 10px rgba(245, 215, 110, 0.65);
+      cursor: pointer;
+    }
+
+    .range-input::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--gold-3), var(--gold-2));
+      border: 2px solid var(--bg-deep);
+      box-shadow: 0 0 10px rgba(245, 215, 110, 0.65);
+      cursor: pointer;
+    }
+
+    @media (max-width: 440px) {
+      .mode-btn {
+        font-size: 11px;
+        padding: 6px 10px;
+      }
+      .sensor-btn {
+        font-size: 11px;
+        padding: 7px 11px;
+      }
+      .heading-value {
+        font-size: 28px;
+      }
+    }
+  </style>
+</head>
+<body data-mode="both">
+  <div class="bg-pattern" aria-hidden="true"></div>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <!-- Bar Kontrol Atas -->
+  <header class="top-bar">
+    <nav class="mode-toggle" aria-label="Pilih mode tampilan kompas">
+      <button type="button" class="mode-btn active" data-mode="both">Keduanya</button>
+      <button type="button" class="mode-btn" data-mode="round">Bulat</button>
+      <button type="button" class="mode-btn" data-mode="linear">Garis Lurus</button>
+    </nav>
+
+    <button type="button" id="sensorBtn" class="sensor-btn" aria-label="Aktifkan sensor kompas">
+      <span class="sensor-dot"></span>
+      <span id="sensorText">Sensor</span>
+    </button>
+  </header>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Konten Utama -->
+  <main class="app-container">
+    <!-- Indikator Derajat & Panduan Real-time -->
+    <section class="readout" aria-live="polite">
+      <div class="heading-badge">
+        <span id="headingValue" class="heading-value">0.0°</span>
+        <span id="headingDir" class="heading-dir">Utara</span>
+      </div>
+      <p id="guidanceText" class="guidance-text">Putar ke kiri 67.5° ke Kiblat</p>
+    </section>
+
+    <!-- 1. Kompas Garis Lurus (Linear Tape Compass) -->
+    <section class="linear-section" aria-label="Kompas garis lurus">
+      <div id="linearCompass" class="linear-compass" title="Geser kiri atau kanan untuk memutar">
+        <div class="linear-mask">
+          <div id="linearTrack" class="linear-track"></div>
+        </div>
+        <div class="linear-reticle" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- 2. Kompas Bulat Modern (SVG Murni) -->
+    <section class="round-section" aria-label="Kompas bulat">
+      <svg class="top-pointer" viewBox="0 0 26 22" aria-hidden="true">
+        <polygon points="13,20 2,2 24,2" />
+      </svg>
+
+      <div id="compassStage" class="compass-stage" title="Seret untuk memutar kompas">
+        <svg class="compass-svg" viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <!-- Gradien Bezel Emas Metalik -->
+            <linearGradient id="goldBezel" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#f5d76e" />
+              <stop offset="28%" stop-color="#a8842a" />
+              <stop offset="55%" stop-color="#d4af37" />
+              <stop offset="80%" stop-color="#8b6b1e" />
+              <stop offset="100%" stop-color="#f5d76e" />
+            </linearGradient>
+
+            <linearGradient id="goldInner" x1="100%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#7c5f18" />
+              <stop offset="50%" stop-color="#f5d76e" />
+              <stop offset="100%" stop-color="#9a7b2c" />
+            </linearGradient>
+
+            <radialGradient id="dialBg" cx="50%" cy="42%" r="60%">
+              <stop offset="0%" stop-color="#0d4638" />
+              <stop offset="65%" stop-color="#06261e" />
+              <stop offset="100%" stop-color="#031611" />
+            </radialGradient>
+
+            <!-- Gradien Jarum 3D Merah-Putih -->
+            <linearGradient id="needleRedL" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#f87171" />
+              <stop offset="100%" stop-color="#dc2626" />
+            </linearGradient>
+            <linearGradient id="needleRedR" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#b91c1c" />
+              <stop offset="100%" stop-color="#7f1d1d" />
+            </linearGradient>
+            <linearGradient id="needleWhiteL" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="100%" stop-color="#cbd5e1" />
+            </linearGradient>
+            <linearGradient id="needleWhiteR" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#94a3b8" />
+              <stop offset="100%" stop-color="#475569" />
+            </linearGradient>
+
+            <filter id="kaabaGlow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="3" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          <!-- Bezel Luar Emas Berlapis -->
+          <circle cx="200" cy="200" r="196" fill="url(#goldBezel)" />
+          <circle cx="200" cy="200" r="189" fill="#041d17" />
+          <circle cx="200" cy="200" r="185" fill="url(#goldInner)" />
+          <circle cx="200" cy="200" r="181" fill="url(#dialBg)" />
+
+          <!-- Grup Berputar (Dial + Skala + Label + Ka'bah + Jarum) -->
+          <g id="dialGroup">
+            <!-- Ornamen Rub el Hizb (Bintang 8 Sudut tipis) -->
+            <g opacity="0.2" stroke="#f5d76e" stroke-width="1.2" fill="none">
+              <rect x="138" y="138" width="124" height="124" rx="4" />
+              <rect x="138" y="138" width="124" height="124" rx="4" transform="rotate(45 200 200)" />
+              <circle cx="200" cy="200" r="64" stroke-dasharray="3 5" />
+            </g>
+
+            <!-- Skala 360° & Mata Angin (diisi otomatis oleh JS) -->
+            <g id="ticksLayer"></g>
+            <g id="labelsLayer"></g>
+
+            <!-- Penanda Ka'bah di 292.48° -->
+            <g id="kaabaMarker" transform="rotate(292.48 200 200)" filter="url(#kaabaGlow)">
+              <circle cx="200" cy="24" r="16" fill="#041d17" stroke="#f5d76e" stroke-width="2.2" />
+              <rect x="192" y="16" width="16" height="16" rx="2" fill="#111827" stroke="#d4af37" stroke-width="1.2" />
+              <line x1="192" y1="21.5" x2="208" y2="21.5" stroke="#f5d76e" stroke-width="2.2" />
+            </g>
+
+            <!-- Jarum 3D Dual-Tone (Utara Merah, Selatan Putih) -->
+            <g>
+              <!-- Utara -->
+              <polygon points="200,82 187,200 200,200" fill="url(#needleRedL)" />
+              <polygon points="200,82 213,200 200,200" fill="url(#needleRedR)" />
+              <!-- Selatan -->
+              <polygon points="200,318 187,200 200,200" fill="url(#needleWhiteL)" />
+              <polygon points="200,318 213,200 200,200" fill="url(#needleWhiteR)" />
+            </g>
+          </g>
+
+          <!-- Poros Tengah Emas Statis -->
+          <circle cx="200" cy="200" r="11" fill="url(#goldBezel)" stroke="#041d17" stroke-width="2" />
+          <circle cx="200" cy="200" r="4" fill="#041d17" />
+        </svg>
+      </div>
+    </section>
+  </main>
+
+  <!-- Slider Uji Putar Manual -->
+  <footer class="slider-bar">
+    <span class="slider-label">Putar</span>
+    <input type="range" id="headingSlider" class="range-input" min="0" max="360" step="0.1" value="0" aria-label="Slider uji putar kompas 0 sampai 360 derajat">
+    <span class="slider-label">360°</span>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      document.addEventListener('DOMContentLoaded', function () {
+        const QIBLA_ANGLE = 292.48; // Singkawang
+        const ALIGN_TOLERANCE = 2.0; // ±2°
+        const PX_PER_DEG = 5.4;
+
+        // Referensi DOM
+        const body = document.body;
+        const modeBtns = document.querySelectorAll('.mode-btn');
+        const sensorBtn = document.getElementById('sensorBtn');
+        const sensorText = document.getElementById('sensorText');
+        const toastEl = document.getElementById('toast');
+        const headingValueEl = document.getElementById('headingValue');
+        const headingDirEl = document.getElementById('headingDir');
+        const guidanceTextEl = document.getElementById('guidanceText');
+        const dialGroup = document.getElementById('dialGroup');
+        const ticksLayer = document.getElementById('ticksLayer');
+        const labelsLayer = document.getElementById('labelsLayer');
+        const compassStage = document.getElementById('compassStage');
+        const linearCompass = document.getElementById('linearCompass');
+        const linearTrack = document.getElementById('linearTrack');
+        const headingSlider = document.getElementById('headingSlider');
+
+        // State
+        let currentHeading = 0;
+        let targetHeading = 0;
+        let sensorActive = false;
+        let gotSensorData = false;
+        let isRoundDragging = false;
+        let isLinearDragging = false;
+        let dragStartAngle = 0;
+        let linearStartX = 0;
+        let headingAtStart = 0;
+        let wasAligned = false;
+        let toastTimer = null;
+
+        function normalizeAngle(deg) {
+          return ((deg % 360) + 360) % 360;
+        }
+
+        function shortestDiff(from, to) {
+          let diff = (to - from + 540) % 360 - 180;
+          return diff;
+        }
+
+        function getCardinalName(deg) {
+          const names = [
+            'Utara', 'Timur Laut', 'Timur', 'Tenggara',
+            'Selatan', 'Barat Daya', 'Barat', 'Barat Laut'
+          ];
+          return names[Math.round(normalizeAngle(deg) / 45) % 8];
+        }
+
+        function showToast(msg) {
+          if (!toastEl) return;
+          toastEl.textContent = msg;
+          toastEl.classList.add('show');
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () {
+            toastEl.classList.remove('show');
+          }, 2600);
+        }
+
+        // 1. Generate Skala 360° & Mata Angin pada Kompas Bulat
+        function buildRoundDial() {
+          const SVG_NS = 'http://www.w3.org/2000/svg';
+
+          for (let deg = 0; deg < 360; deg += 5) {
+            const isMajor = deg % 30 === 0;
+            const isMedium = deg % 15 === 0;
+            const line = document.createElementNS(SVG_NS, 'line');
+            line.setAttribute('x1', '200');
+            line.setAttribute('y1', '26');
+            line.setAttribute('x2', '200');
+            line.setAttribute('y2', isMajor ? '42' : (isMedium ? '37' : '32'));
+            line.setAttribute('stroke', deg === 0 ? '#ef4444' : (isMajor ? '#f5d76e' : 'rgba(209,250,229,0.4)'));
+            line.setAttribute('stroke-width', deg === 0 ? '3' : (isMajor ? '2' : '1'));
+            line.setAttribute('transform', 'rotate(' + deg + ' 200 200)');
+            ticksLayer.appendChild(line);
+          }
+
+          const cardinals = [
+            { label: 'U', deg: 0, color: '#ef4444', size: 22 },
+            { label: 'TL', deg: 45, color: 'rgba(209,250,229,0.8)', size: 13 },
+            { label: 'T', deg: 90, color: '#f8fafc', size: 18 },
+            { label: 'TG', deg: 135, color: 'rgba(209,250,229,0.8)', size: 13 },
+            { label: 'S', deg: 180, color: '#f8fafc', size: 18 },
+            { label: 'BD', deg: 225, color: 'rgba(209,250,229,0.8)', size: 13 },
+            { label: 'B', deg: 270, color: '#f8fafc', size: 18 },
+            { label: 'BL', deg: 315, color: 'rgba(209,250,229,0.8)', size: 13 }
+          ];
+
+          cardinals.forEach(function (item) {
+            const rad = (item.deg - 90) * (Math.PI / 180);
+            const r = 136;
+            const x = 200 + r * Math.cos(rad);
+            const y = 200 + r * Math.sin(rad);
+
+            const txt = document.createElementNS(SVG_NS, 'text');
+            txt.setAttribute('x', x.toFixed(1));
+            txt.setAttribute('y', y.toFixed(1));
+            txt.setAttribute('fill', item.color);
+            txt.setAttribute('font-size', String(item.size));
+            txt.setAttribute('font-weight', item.size >= 18 ? '800' : '600');
+            txt.setAttribute('text-anchor', 'middle');
+            txt.setAttribute('dominant-baseline', 'central');
+            txt.textContent = item.label;
+            labelsLayer.appendChild(txt);
+          });
+        }
+
+        // 2. Generate Pita Kompas Garis Lurus (-360° hingga 720° agar berulang mulus)
+        function buildLinearTape() {
+          const map = {
+            0: 'U', 45: 'TL', 90: 'T', 135: 'TG',
+            180: 'S', 225: 'BD', 270: 'B', 315: 'BL'
+          };
+          const minDeg = -360;
+          const maxDeg = 720;
+          linearTrack.innerHTML = '';
+
+          for (let deg = minDeg; deg <= maxDeg; deg += 5) {
+            const norm = normalizeAngle(deg);
+            const x = (deg - minDeg) * PX_PER_DEG;
+            const isCardinal = Object.prototype.hasOwnProperty.call(map, norm);
+            const isNorth = norm === 0;
+            const isMajor = deg % 15 === 0;
+
+            const tick = document.createElement('div');
+            tick.className = 'linear-tick' + (isCardinal ? ' cardinal' : '') + (isNorth ? ' north' : '');
+            tick.style.left = x + 'px';
+
+            if (isCardinal) {
+              const lbl = document.createElement('span');
+              lbl.className = 'linear-tick-label';
+              lbl.textContent = map[norm];
+              tick.appendChild(lbl);
+            } else if (deg % 30 === 0) {
+              const lbl = document.createElement('span');
+              lbl.className = 'linear-tick-label';
+              lbl.textContent = norm + '°';
+              tick.appendChild(lbl);
+            }
+
+            const line = document.createElement('div');
+            line.className = 'linear-tick-line';
+            line.style.height = isCardinal ? '20px' : (isMajor ? '14px' : '8px');
+            if (isNorth) {
+              line.style.background = '#ef4444';
+              line.style.width = '2.4px';
+            } else if (isCardinal) {
+              line.style.background = '#f5d76e';
+              line.style.width = '2px';
+            } else if (isMajor) {
+              line.style.background = 'rgba(245, 215, 110, 0.52)';
+            }
+
+            tick.appendChild(line);
+            linearTrack.appendChild(tick);
+          }
+
+          // Duplikasi penanda Ka'bah di ketiga siklus (-360, 0, +360)
+          [-360 + QIBLA_ANGLE, QIBLA_ANGLE, 360 + QIBLA_ANGLE].forEach(function (qDeg) {
+            const x = (qDeg - minDeg) * PX_PER_DEG;
+            const marker = document.createElement('div');
+            marker.className = 'linear-kaaba';
+            marker.style.left = x + 'px';
+            marker.innerHTML =
+              '<div class="linear-kaaba-badge">' +
+                '<svg width="13" height="13" viewBox="0 0 16 16" fill="none">' +
+                  '<rect x="2" y="2" width="12" height="12" rx="1.5" fill="#111827" stroke="#f5d76e" stroke-width="1.5"/>' +
+                  '<line x1="2" y1="6.2" x2="14" y2="6.2" stroke="#f5d76e" stroke-width="2"/>' +
+                '</svg>' +
+              '</div>' +
+              '<div class="linear-kaaba-stem"></div>';
+            linearTrack.appendChild(marker);
+          });
+        }
+
+        // 3. Render Posisi Kompas Bulat & Garis Lurus
+        function renderCompass(heading) {
+          const norm = normalizeAngle(heading);
+
+          // Putar Dial Bulat
+          dialGroup.style.transform = 'rotate(' + (-norm) + 'deg)';
+
+          // Geser Pita Garis Lurus
+          const width = linearCompass.clientWidth || 320;
+          const offsetX = (width / 2) - ((norm + 360) * PX_PER_DEG);
+          linearTrack.style.transform = 'translate3d(' + offsetX.toFixed(2) + 'px, 0, 0)';
+
+          // Update Readout
+          headingValueEl.textContent = norm.toFixed(1) + '°';
+          headingDirEl.textContent = getCardinalName(norm);
+
+          const diff = shortestDiff(norm, QIBLA_ANGLE);
+          const absDiff = Math.abs(diff);
+          const aligned = absDiff <= ALIGN_TOLERANCE;
+
+          if (aligned) {
+            guidanceTextEl.textContent = 'Menghadap Kiblat';
+          } else if (diff < 0) {
+            guidanceTextEl.textContent = 'Putar ke kiri ' + absDiff.toFixed(1) + '° ke Kiblat';
+          } else {
+            guidanceTextEl.textContent = 'Putar ke kanan ' + absDiff.toFixed(1) + '° ke Kiblat';
+          }
+
+          body.classList.toggle('aligned', aligned);
+
+          if (aligned && !wasAligned && navigator.vibrate) {
+            try { navigator.vibrate(25); } catch (e) {}
+          }
+          wasAligned = aligned;
+        }
+
+        // Animasi interpolasi sudut halus
+        function animate() {
+          const delta = shortestDiff(currentHeading, targetHeading);
+          if (Math.abs(delta) > 0.02) {
+            currentHeading = normalizeAngle(currentHeading + delta * 0.2);
+            renderCompass(currentHeading);
+          }
+          requestAnimationFrame(animate);
+        }
+
+        // 4. Mode Toggle (Keduanya / Bulat / Garis Lurus)
+        modeBtns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const mode = btn.getAttribute('data-mode');
+            body.setAttribute('data-mode', mode);
+            modeBtns.forEach(function (b) {
+              b.classList.toggle('active', b === btn);
+            });
+            requestAnimationFrame(function () {
+              renderCompass(currentHeading);
+            });
+          });
+        });
+
+        // 5. Drag Kompas Bulat
+        function getPointerAngle(el, clientX, clientY) {
+          const rect = el.getBoundingClientRect();
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          return Math.atan2(clientY - cy, clientX - cx) * (180 / Math.PI);
+        }
+
+        function startRoundDrag(clientX, clientY) {
+          isRoundDragging = true;
+          dragStartAngle = getPointerAngle(compassStage, clientX, clientY);
+          headingAtStart = targetHeading;
+        }
+
+        function moveRoundDrag(clientX, clientY) {
+          if (!isRoundDragging) return;
+          const angle = getPointerAngle(compassStage, clientX, clientY);
+          targetHeading = normalizeAngle(headingAtStart - (angle - dragStartAngle));
+          headingSlider.value = targetHeading.toFixed(1);
+        }
+
+        compassStage.addEventListener('mousedown', function (e) {
+          startRoundDrag(e.clientX, e.clientY);
+        });
+        compassStage.addEventListener('touchstart', function (e) {
+          if (e.touches.length === 1) {
+            startRoundDrag(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        }, { passive: true });
+
+        // 6. Drag Kompas Garis Lurus
+        function startLinearDrag(clientX) {
+          isLinearDragging = true;
+          linearStartX = clientX;
+          headingAtStart = targetHeading;
+        }
+
+        function moveLinearDrag(clientX) {
+          if (!isLinearDragging) return;
+          const dx = clientX - linearStartX;
+          targetHeading = normalizeAngle(headingAtStart - (dx / PX_PER_DEG));
+          headingSlider.value = targetHeading.toFixed(1);
+        }
+
+        linearCompass.addEventListener('mousedown', function (e) {
+          startLinearDrag(e.clientX);
+        });
+        linearCompass.addEventListener('touchstart', function (e) {
+          if (e.touches.length === 1) {
+            startLinearDrag(e.touches[0].clientX);
+          }
+        }, { passive: true });
+
+        window.addEventListener('mousemove', function (e) {
+          moveRoundDrag(e.clientX, e.clientY);
+          moveLinearDrag(e.clientX);
+        });
+        window.addEventListener('touchmove', function (e) {
+          if (e.touches.length === 1) {
+            moveRoundDrag(e.touches[0].clientX, e.touches[0].clientY);
+            moveLinearDrag(e.touches[0].clientX);
+          }
+        }, { passive: true });
+
+        window.addEventListener('mouseup', function () {
+          isRoundDragging = false;
+          isLinearDragging = false;
+        });
+        window.addEventListener('touchend', function () {
+          isRoundDragging = false;
+          isLinearDragging = false;
+        });
+
+        // 7. Slider Manual
+        headingSlider.addEventListener('input', function () {
+          targetHeading = parseFloat(headingSlider.value) || 0;
+        });
+
+        // 8. Sensor Kompas Aman (iOS & Android/Quetta/Chrome)
+        function handleOrientation(event) {
+          let heading = null;
+
+          if (typeof event.webkitCompassHeading === 'number') {
+            heading = event.webkitCompassHeading;
+          } else if (typeof event.alpha === 'number') {
+            heading = normalizeAngle(360 - event.alpha);
+          }
+
+          if (heading !== null && !Number.isNaN(heading)) {
+            gotSensorData = true;
+            if (!isRoundDragging && !isLinearDragging) {
+              targetHeading = heading;
+              headingSlider.value = heading.toFixed(1);
+            }
+          }
+        }
+
+        function startSensorListeners() {
+          try {
+            if ('ondeviceorientationabsolute' in window) {
+              window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+            } else {
+              window.addEventListener('deviceorientation', handleOrientation, true);
+            }
+            sensorActive = true;
+            sensorBtn.classList.add('active');
+            sensorText.textContent = 'Aktif';
+            showToast('Sensor kompas diaktifkan');
+
+            setTimeout(function () {
+              if (sensorActive && !gotSensorData) {
+                showToast('Sensor tidak mengirim data — gunakan slider/geser');
+              }
+            }, 2200);
+          } catch (err) {
+            showToast('Sensor tidak tersedia — gunakan slider/geser');
+          }
+        }
+
+        function stopSensorListeners() {
+          try {
+            window.removeEventListener('deviceorientationabsolute', handleOrientation, true);
+            window.removeEventListener('deviceorientation', handleOrientation, true);
+          } catch (e) {}
+          sensorActive = false;
+          gotSensorData = false;
+          sensorBtn.classList.remove('active');
+          sensorText.textContent = 'Sensor';
+          showToast('Sensor kompas dimatikan');
+        }
+
+        sensorBtn.addEventListener('click', function () {
+          if (sensorActive) {
+            stopSensorListeners();
+            return;
+          }
+
+          try {
+            if (typeof DeviceOrientationEvent === 'undefined') {
+              showToast('Perangkat tidak mendukung sensor kompas');
+              return;
+            }
+
+            // Hanya panggil requestPermission() pada iOS yang menyediakannya
+            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+              DeviceOrientationEvent.requestPermission()
+                .then(function (state) {
+                  if (state === 'granted') {
+                    startSensorListeners();
+                  } else {
+                    showToast('Izin sensor ditolak — gunakan slider/geser');
+                  }
+                })
+                .catch(function () {
+                  showToast('Izin sensor gagal — gunakan slider/geser');
+                });
+            } else {
+              startSensorListeners();
+            }
+          } catch (err) {
+            showToast('Sensor diblokir browser — gunakan slider/geser');
+          }
+        });
+
+        window.addEventListener('resize', function () {
+          renderCompass(currentHeading);
+        });
+
+        // Inisialisasi Awal
+        buildRoundDial();
+        buildLinearTape();
+        renderCompass(currentHeading);
+        requestAnimationFrame(animate);
+      });
+    })();
+  </script>
+</body>
+</html>

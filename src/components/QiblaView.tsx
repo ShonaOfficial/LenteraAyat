@@ -1,27 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  CheckCircle2,
-  Compass,
-  CornerUpLeft,
-  CornerUpRight,
-  Crosshair,
-  Map as MapIcon,
-  MapPin,
-  RotateCw,
-  SlidersHorizontal,
-} from 'lucide-react';
+import { ArrowLeft, Compass, Crosshair, Map as MapIcon, MapPin } from 'lucide-react';
 import { INDONESIAN_CITIES } from '../data/learningContent';
 import {
   calculateExactDistanceToKaabaKm,
   calculateExactQiblaBearing,
   formatCardinalDirection,
-  formatDms,
   KAABA_LAT,
   KAABA_LNG,
   normalizeDeg,
   signedAngleDelta,
 } from '../utils/qibla';
+import { ModernQiblaCompass } from './ModernQiblaCompass';
 import { QiblaMapTab } from './QiblaMapTab';
 
 type QiblaTab = 'compass' | 'map';
@@ -60,12 +49,11 @@ export function QiblaView({
 
   const [sensorActive, setSensorActive] = useState(false);
   const [sensorMode, setSensorMode] = useState<SensorMode>('idle');
-  const [deviceHeading, setDeviceHeading] = useState<number | null>(null);
-  const [manualHeading, setManualHeading] = useState<number | null>(null);
+  const [heading, setHeading] = useState<number>(0);
+  const [hasLiveSensorHeading, setHasLiveSensorHeading] = useState(false);
 
   const smoothHeadingRef = useRef<number | null>(null);
   const receivedReadingRef = useRef(false);
-  const alignedHapticRef = useRef(false);
 
   const city = useMemo(
     () => INDONESIAN_CITIES.find((c) => c.id === selectedCityId) || INDONESIAN_CITIES[0],
@@ -76,7 +64,7 @@ export function QiblaView({
   const activeLng = customCoords?.lng ?? city.lng;
   const activeLocationLabel = customCoords?.label ?? `${city.name}, ${city.province}`;
 
-  // Single source of truth shared identically with QiblaMapTab (Leaflet JS)
+  // Single source of truth shared identically with ModernQiblaCompass and QiblaMapTab (Leaflet JS)
   const bearingExact = useMemo(
     () => calculateExactQiblaBearing(activeLat, activeLng),
     [activeLat, activeLng]
@@ -131,10 +119,7 @@ export function QiblaView({
     });
   }, []);
 
-  // Cross-platform sensor listener:
-  // 1. Android Chrome: `deviceorientationabsolute` (true/magnetic North)
-  // 2. iOS Safari: `webkitCompassHeading`
-  // 3. Screen orientation compensation + circular exponential smoothing
+  // Cross-platform sensor listener: Android deviceorientationabsolute + iOS webkitCompassHeading
   useEffect(() => {
     if (!sensorActive) return;
 
@@ -149,10 +134,11 @@ export function QiblaView({
         smoothHeadingRef.current = target;
       } else {
         const delta = signedAngleDelta(smoothHeadingRef.current, target);
-        const factor = Math.abs(delta) > 35 ? 0.35 : 0.16;
+        const factor = Math.abs(delta) > 35 ? 0.35 : 0.2;
         smoothHeadingRef.current = normalizeDeg(smoothHeadingRef.current + delta * factor);
       }
-      setDeviceHeading(Number(smoothHeadingRef.current.toFixed(1)));
+      setHasLiveSensorHeading(true);
+      setHeading(Number(smoothHeadingRef.current.toFixed(1)));
     };
 
     const onAbsolute = (e: DeviceOrientationEvent) => {
@@ -193,8 +179,9 @@ export function QiblaView({
     const watchdog = window.setTimeout(() => {
       if (!receivedReadingRef.current) {
         setSensorMode('unavailable');
+        onToast('Sensor kompas tidak mengirim data di perangkat ini');
       }
-    }, 1800);
+    }, 2000);
 
     return () => {
       window.clearTimeout(watchdog);
@@ -207,20 +194,26 @@ export function QiblaView({
       }
       window.removeEventListener('deviceorientation', onStandard, true);
     };
-  }, [sensorActive]);
+  }, [sensorActive, onToast]);
 
   const handleToggleSensor = async () => {
     if (sensorActive) {
       setSensorActive(false);
       setSensorMode('idle');
-      setDeviceHeading(null);
+      setHasLiveSensorHeading(false);
+      setHeading(0);
       smoothHeadingRef.current = null;
+      onToast('Sensor kompas dimatikan');
       return;
     }
-    setManualHeading(null);
     const devOri = DeviceOrientationEvent as unknown as {
       requestPermission?: () => Promise<'granted' | 'denied'>;
     };
+    if (typeof devOri === 'undefined') {
+      setSensorMode('unavailable');
+      onToast('Perangkat tidak mendukung sensor kompas');
+      return;
+    }
     if (typeof devOri?.requestPermission === 'function') {
       try {
         const res = await devOri.requestPermission();
@@ -235,83 +228,12 @@ export function QiblaView({
       }
     }
     setSensorActive(true);
+    onToast('Sensor kompas diaktifkan');
   };
-
-  // Fixed-dial compass kinematics (matches Leaflet JS North-up orientation 1:1):
-  // - The compass housing, degree ticks, U/T/S/B labels, and outer Ka'bah badge
-  //   stay FIXED upright (North = 0° at top, Ka'bah = bearingExact).
-  // - ONLY the compass needle rotates smoothly to effectiveHeading so users
-  //   clearly watch the needle swing right onto the Ka'bah marker!
-  const effectiveHeading =
-    sensorActive && deviceHeading !== null ? deviceHeading : manualHeading;
-  const rawNeedleDeg = effectiveHeading ?? 0;
-  const needleUnwrappedRef = useRef<number>(rawNeedleDeg);
-  const prevRawNeedleRef = useRef<number>(rawNeedleDeg);
-  const needleStep = signedAngleDelta(prevRawNeedleRef.current, rawNeedleDeg);
-  prevRawNeedleRef.current = rawNeedleDeg;
-  needleUnwrappedRef.current += needleStep;
-  const needleRotation = needleUnwrappedRef.current;
-
-  const qiblaRingRotation = bearingExact;
-  const turnDelta =
-    effectiveHeading !== null ? signedAngleDelta(effectiveHeading, bearingExact) : null;
-  const isAligned = turnDelta !== null && Math.abs(turnDelta) <= 3;
-
-  // Single subtle haptic pulse when newly aligned to Ka'bah
-  useEffect(() => {
-    if (sensorActive && isAligned && !alignedHapticRef.current) {
-      alignedHapticRef.current = true;
-      try {
-        navigator.vibrate?.(40);
-      } catch {
-        // Ignore unsupported vibration API
-      }
-    } else if (!isAligned) {
-      alignedHapticRef.current = false;
-    }
-  }, [isAligned, sensorActive]);
-
-  const ticks = useMemo(
-    () =>
-      Array.from({ length: 72 }, (_, i) => {
-        const deg = i * 5;
-        const isMajor = deg % 30 === 0;
-        const isMedium = deg % 15 === 0 && !isMajor;
-        return { deg, isMajor, isMedium };
-      }),
-    []
-  );
-
-  const cardinals = [
-    { deg: 0, label: 'U', color: '#f87171', size: 15, weight: 800 },
-    { deg: 45, label: 'TL', color: '#99cbbd', size: 9, weight: 700 },
-    { deg: 90, label: 'T', color: '#e2f1ec', size: 12.5, weight: 700 },
-    { deg: 135, label: 'TG', color: '#99cbbd', size: 9, weight: 700 },
-    { deg: 180, label: 'S', color: '#e2f1ec', size: 12.5, weight: 700 },
-    { deg: 225, label: 'BD', color: '#99cbbd', size: 9, weight: 700 },
-    { deg: 270, label: 'B', color: '#e2f1ec', size: 12.5, weight: 700 },
-    { deg: 315, label: 'BL', color: '#99cbbd', size: 9, weight: 700 },
-  ];
-
-  const sensorBadge = (() => {
-    switch (sensorMode) {
-      case 'absolute':
-      case 'ios':
-        return { label: 'Kompas Live Aktif (Utara Sejati)', tone: 'emerald' };
-      case 'relative':
-        return { label: 'Sensor Relatif — Kalibrasi Angka 8', tone: 'amber' };
-      case 'listening':
-        return { label: 'Membaca sensor perangkat...', tone: 'teal' };
-      case 'unavailable':
-        return { label: 'Sensor tidak terdeteksi — pakai Peta/Manual', tone: 'rose' };
-      default:
-        return null;
-    }
-  })();
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-[880px] mx-auto p-4 sm:p-6 lg:p-7 space-y-5 pb-10">
+      <div className="max-w-[900px] mx-auto p-4 sm:p-6 lg:p-7 space-y-5 pb-10">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -401,314 +323,33 @@ export function QiblaView({
 
         {activeTab === 'compass' ? (
           <>
-            <section
-              className={`hero-pattern rounded-3xl p-5 sm:p-7 text-white border transition-colors flex flex-col items-center text-center space-y-5 ${
-                isAligned
-                  ? 'border-emerald-300 shadow-[0_0_40px_rgba(52,211,153,0.28)]'
-                  : 'border-[#1d5e4c]'
-              }`}
-              style={{ boxShadow: 'var(--shadow-soft)' }}
-            >
-              {/* Status Guidance Pill */}
-              <div className="min-h-[30px] flex items-center justify-center">
-                {turnDelta !== null ? (
-                  isAligned ? (
-                    <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/20 border border-emerald-300/70 px-4 py-1.5 text-xs font-extrabold text-emerald-200 animate-pulse">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                      Tepat Menghadap Kiblat! ({effectiveHeading?.toFixed(1)}&deg;)
-                    </div>
-                  ) : turnDelta > 0 ? (
-                    <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 border border-amber-300/45 px-4 py-1.5 text-xs font-bold text-amber-200 tabular-nums">
-                      <CornerUpRight className="w-4 h-4" />
-                      Putar ke kanan {Math.abs(turnDelta).toFixed(1)}&deg; ke penanda Ka&apos;bah
-                    </div>
-                  ) : (
-                    <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 border border-amber-300/45 px-4 py-1.5 text-xs font-bold text-amber-200 tabular-nums">
-                      <CornerUpLeft className="w-4 h-4" />
-                      Putar ke kiri {Math.abs(turnDelta).toFixed(1)}&deg; ke penanda Ka&apos;bah
-                    </div>
-                  )
-                ) : (
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3.5 py-1 text-[11.5px] font-semibold text-emerald-100">
-                    Putar HP hingga <strong className="text-goldLight">jarum menunjuk penanda Ka&apos;bah</strong> di ring
-                  </div>
-                )}
-              </div>
-
-              {/* Fixed-Dial Compass (Only the Needle Moves!) */}
-              <div className="relative w-[280px] h-[280px] sm:w-[316px] sm:h-[316px] flex items-center justify-center">
-                <svg viewBox="0 0 300 300" className="w-full h-full select-none">
-                  {/* Outer static compass housing */}
-                  <circle
-                    cx="150"
-                    cy="150"
-                    r="134"
-                    fill="rgba(6,33,31,0.9)"
-                    stroke={isAligned ? '#6ee7b7' : 'rgba(243,202,107,0.45)'}
-                    strokeWidth={isAligned ? '3.5' : '2.5'}
-                  />
-
-                  {/* Layer 1: FIXED Compass Rose (North UP — matches Leaflet JS) */}
-                  <g>
-                    {/* Fine degree ticks every 5° */}
-                    {ticks.map((t) => {
-                      const rOuter = 128;
-                      const rInner = t.isMajor ? 116 : t.isMedium ? 121 : 124;
-                      return (
-                        <line
-                          key={t.deg}
-                          x1="150"
-                          y1={150 - rOuter}
-                          x2="150"
-                          y2={150 - rInner}
-                          stroke={
-                            t.deg === 0
-                              ? '#f87171'
-                              : t.isMajor
-                                ? 'rgba(255,255,255,0.72)'
-                                : 'rgba(255,255,255,0.2)'
-                          }
-                          strokeWidth={t.deg === 0 ? 3 : t.isMajor ? 1.8 : 1}
-                          transform={`rotate(${t.deg} 150 150)`}
-                        />
-                      );
-                    })}
-
-                    {/* Inner dial face */}
-                    <circle
-                      cx="150"
-                      cy="150"
-                      r="86"
-                      fill="rgba(11,50,40,0.5)"
-                      stroke="rgba(255,255,255,0.12)"
-                      strokeWidth="1"
-                      strokeDasharray="3 5"
-                    />
-
-                    {/* Cardinal & Intercardinal labels */}
-                    {cardinals.map((c) => {
-                      const rad = ((c.deg - 90) * Math.PI) / 180;
-                      const tx = 150 + Math.cos(rad) * 102;
-                      const ty = 150 + Math.sin(rad) * 102;
-                      return (
-                        <text
-                          key={c.deg}
-                          x={tx}
-                          y={ty + 4}
-                          textAnchor="middle"
-                          fill={c.color}
-                          fontSize={c.size}
-                          fontWeight={c.weight}
-                        >
-                          {c.label}
-                        </text>
-                      );
-                    })}
-                  </g>
-
-                  {/* Layer 2: FIXED Qibla Bearing Marker on OUTER BEZEL RING (synced identically to Leaflet JS) */}
-                  <g transform={`rotate(${qiblaRingRotation} 150 150)`}>
-                    {/* Inward notch triangle on the outer bezel */}
-                    <polygon
-                      points="150,31 144,21 156,21"
-                      fill={isAligned ? '#6ee7b7' : '#f3ca6b'}
-                    />
-                    {/* Standalone Ka'bah badge seated on the outer ring */}
-                    <circle
-                      cx="150"
-                      cy="16"
-                      r="13"
-                      fill="#0b3228"
-                      stroke={isAligned ? '#6ee7b7' : '#f3ca6b'}
-                      strokeWidth="2.4"
-                    />
-                    <rect
-                      x="143.5"
-                      y="9.5"
-                      width="13"
-                      height="13"
-                      rx="2"
-                      fill="#111827"
-                      stroke="#f3ca6b"
-                      strokeWidth="1.1"
-                    />
-                    <line
-                      x1="144"
-                      y1="14"
-                      x2="156"
-                      y2="14"
-                      stroke="#f3ca6b"
-                      strokeWidth="1.7"
-                    />
-                  </g>
-
-                  {/* Layer 3: MOVING Compass Needle (ONLY element that rotates with phone heading) */}
-                  <g
-                    transform={`rotate(${needleRotation} 150 150)`}
-                    style={{
-                      transition: sensorActive
-                        ? 'transform 60ms linear'
-                        : 'transform 200ms ease-out',
-                    }}
-                  >
-                    <polygon
-                      points="150,58 141,150 159,150"
-                      fill={isAligned ? '#34d399' : '#ef4444'}
-                    />
-                    <polygon
-                      points="150,58 150,150 159,150"
-                      fill={isAligned ? '#10b981' : '#dc2626'}
-                    />
-                    <polygon points="150,226 142,150 158,150" fill="#e2e8f0" />
-                    <polygon points="150,226 150,150 158,150" fill="#cbd5e1" />
-                  </g>
-
-                  {/* Center brass pivot pin */}
-                  <circle cx="150" cy="150" r="8.5" fill="#f3d082" stroke="#0b3228" strokeWidth="2" />
-                  <circle cx="150" cy="150" r="2.8" fill="#0b3228" />
-                </svg>
-              </div>
-
-              {/* Clear Visual Legend */}
-              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] font-semibold text-emerald-100/90">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isAligned ? 'bg-emerald-400' : 'bg-red-500'}`} />
-                  Jarum Bergerak = Arah Hadap HP
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-[#111827] border border-goldLight shrink-0" />
-                  Penanda Ka&apos;bah = Kiblat Tetap ({bearingExact.toFixed(2)}&deg;)
-                </span>
-              </div>
-
-              {/* High-Precision Numeric Readouts */}
-              <div className="grid grid-cols-3 gap-2.5 w-full max-w-md">
-                <div className="rounded-2xl bg-black/20 border border-white/10 px-2.5 py-2">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/75">
-                    Sudut Kiblat
-                  </div>
-                  <div className="text-lg sm:text-xl font-extrabold text-goldLight tabular-nums mt-0.5">
-                    {bearingExact.toFixed(2)}&deg;
-                  </div>
-                  <div className="text-[9.5px] text-emerald-200/75 truncate">
-                    {cardinalLabel}
-                  </div>
-                </div>
-                <div className="rounded-2xl bg-black/20 border border-white/10 px-2.5 py-2">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/75">
-                    Arah HP Anda
-                  </div>
-                  <div className="text-lg sm:text-xl font-extrabold text-white tabular-nums mt-0.5">
-                    {effectiveHeading !== null ? `${effectiveHeading.toFixed(1)}°` : '—'}
-                  </div>
-                  <div className="text-[9.5px] text-emerald-200/75 tabular-nums truncate">
-                    {formatDms(bearingExact)}
-                  </div>
-                </div>
-                <div className="rounded-2xl bg-black/20 border border-white/10 px-2.5 py-2">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/75">
-                    Jarak Ka&apos;bah
-                  </div>
-                  <div className="text-base sm:text-lg font-extrabold text-teal-200 tabular-nums mt-1">
-                    {distanceExactKm.toLocaleString('id-ID', {
-                      minimumFractionDigits: 1,
-                      maximumFractionDigits: 1,
-                    })}{' '}
-                    <span className="text-[10px] font-semibold">km</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Primary Sensor Control */}
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleToggleSensor}
-                  className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-extrabold border transition cursor-pointer ${
-                    sensorActive
-                      ? 'bg-goldAccent text-emeraldDark border-goldAccent'
-                      : 'bg-white/10 hover:bg-white/20 text-white border-white/25'
-                  }`}
-                >
-                  <Compass className="w-4 h-4" />
-                  {sensorActive ? 'Matikan Sensor Kompas' : 'Aktifkan Sensor HP'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('map')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/35 text-teal-100 border border-teal-300/35 px-4 py-2.5 text-xs font-bold cursor-pointer transition"
-                >
-                  <MapIcon className="w-4 h-4" />
-                  Verifikasi di Peta Leaflet
-                </button>
-              </div>
-
-              {sensorBadge && (
-                <div
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold border ${
-                    sensorBadge.tone === 'emerald'
-                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                      : sensorBadge.tone === 'amber'
-                        ? 'bg-amber-400/15 border-amber-300/45 text-amber-200'
-                        : sensorBadge.tone === 'rose'
-                          ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
-                          : 'bg-white/10 border-white/20 text-emerald-100'
-                  }`}
-                >
-                  <RotateCw
-                    className={`w-3 h-3 ${sensorMode === 'listening' ? 'animate-spin' : ''}`}
-                  />
-                  {sensorBadge.label}
-                </div>
-              )}
-
-              {/* Manual Heading Simulator / Desktop Fallback */}
-              {(!sensorActive || sensorMode === 'unavailable') && (
-                <div className="w-full max-w-md pt-3 border-t border-white/10 space-y-2">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-100/85">
-                    <span className="inline-flex items-center gap-1.5">
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-goldLight" />
-                      Uji Putar Manual (Desktop / Tanpa Sensor)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setManualHeading(null)}
-                      className="text-goldLight hover:underline cursor-pointer"
-                    >
-                      Reset
-                    </button>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={359.9}
-                    step={0.1}
-                    value={manualHeading ?? 0}
-                    onChange={(e) => setManualHeading(Number(e.target.value))}
-                    aria-label="Putar arah perangkat secara manual"
-                    className="w-full accent-amber-300 cursor-pointer"
-                  />
-                </div>
-              )}
-            </section>
+            <ModernQiblaCompass
+              bearingExact={bearingExact}
+              distanceKm={distanceExactKm}
+              heading={heading}
+              sensorActive={sensorActive}
+              sensorMode={sensorMode}
+              onToggleSensor={handleToggleSensor}
+              onOpenMap={() => setActiveTab('map')}
+            />
 
             <section
               className="bg-[var(--surface-strong)] border border-[var(--border-subtle)] rounded-3xl p-5 text-xs sm:text-sm text-[var(--arti-ink)] leading-relaxed space-y-2"
               style={{ boxShadow: 'var(--shadow-card)' }}
             >
               <p className="font-bold text-[var(--primary-ink)]">
-                Cara membaca kompas (piringan diam, hanya jarum yang bergerak):
+                Tips penggunaan kompas modern:
               </p>
               <ul className="list-disc pl-5 space-y-1 text-[12px] sm:text-[13px]">
                 <li>
-                  <strong>Piringan kompas</strong> tetap diam dengan <strong>Utara (U)</strong> di atas agar selalu sama dengan orientasi tab <strong>Peta Kiblat</strong>.
+                  Pilih tampilan <strong>Keduanya</strong>, <strong>Bulat</strong>, atau <strong>Garis Lurus</strong> sesuai kenyamanan Anda. Anda juga dapat memilih mode <strong>Putar Piringan</strong> atau <strong>Hanya Jarum</strong> di bawah kompas bulat.
                 </li>
                 <li>
-                  <strong>Penanda Ka&apos;bah emas</strong> terpasang tetap di ring luar pada sudut tepat{' '}
-                  <strong className="tabular-nums">{bearingExact.toFixed(2)}&deg;</strong> ({cardinalLabel}), identik dengan garis emas di Leaflet JS.
+                  Penanda <strong>Ka&apos;bah emas</strong> selalu terhitung presisi di sudut{' '}
+                  <strong className="tabular-nums">{bearingExact.toFixed(2)}&deg;</strong> ({cardinalLabel}) — sama persis dengan garis geodesik di tab <strong>Peta Kiblat</strong>.
                 </li>
                 <li>
-                  <strong>Hanya jarum yang bergerak</strong> mengikuti arah hadap HP Anda. Putar HP mendatar hingga ujung jarum mengarah tepat ke <strong>penanda Ka&apos;bah emas</strong> (jarum otomatis berubah hijau). Jika terasa meleset, kalibrasi sensor dengan gerakan angka 8 dan jauhkan dari casing magnet.
+                  Kompas digerakkan sepenuhnya oleh sensor perangkat. Aktifkan tombol <strong>Sensor HP</strong> di ponsel, letakkan datar, lalu putar badan Anda hingga penanda emas tepat di garis tengah atas.
                 </li>
               </ul>
             </section>
@@ -720,7 +361,7 @@ export function QiblaView({
             locationLabel={activeLocationLabel}
             bearingExact={bearingExact}
             distanceKm={distanceExactKm}
-            liveHeading={effectiveHeading}
+            liveHeading={hasLiveSensorHeading ? heading : null}
             gpsLoading={gpsLoading}
             onRequestGps={handleRequestGps}
             onPickLocation={handleMapPick}
