@@ -20,8 +20,15 @@ interface ModernQiblaCompassProps {
   rollDeg: number;
   isUpright: boolean;
   sensorActive: boolean;
-  sensorMode: 'idle' | 'listening' | 'absolute' | 'ios' | 'relative' | 'unavailable';
-  onToggleSensor: () => void;
+  sensorMode:
+    | 'idle'
+    | 'permission'
+    | 'listening'
+    | 'absolute'
+    | 'ios'
+    | 'relative'
+    | 'unavailable';
+  onEnsureSensor?: () => void;
   onOpenMap: () => void;
 }
 
@@ -61,7 +68,7 @@ export function ModernQiblaCompass({
   isUpright,
   sensorActive,
   sensorMode,
-  onToggleSensor,
+  onEnsureSensor,
   onOpenMap,
 }: ModernQiblaCompassProps) {
   const [displayMode, setDisplayMode] = useState<CompassDisplayMode>('both');
@@ -230,6 +237,8 @@ export function ModernQiblaCompass({
         return { label: 'Sensor Relatif — Gerakkan Angka 8', cls: 'text-amber-200 border-amber-300/45 bg-amber-400/15' };
       case 'listening':
         return { label: 'Membaca sensor...', cls: 'text-emerald-100 border-white/20 bg-white/10' };
+      case 'permission':
+        return { label: 'Ketuk layar untuk izinkan sensor', cls: 'text-amber-200 border-amber-300/45 bg-amber-400/15' };
       case 'unavailable':
         return { label: 'Sensor kompas tidak terdeteksi di perangkat ini', cls: 'text-rose-200 border-rose-400/40 bg-rose-500/15' };
       default:
@@ -261,8 +270,8 @@ export function ModernQiblaCompass({
       />
 
       <div className="relative z-10 flex flex-col items-center gap-5">
-        {/* Top Controls: Display Mode Toggle (Keduanya | Bulat | Garis Lurus) + Sensor */}
-        <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
+        {/* Top Controls: Display Mode Toggle (centered; sensor auto-activates) */}
+        <div className="w-full flex items-center justify-center">
           <nav
             aria-label="Pilih mode tampilan kompas"
             className="inline-flex p-1 rounded-full bg-[#072c23]/75 border border-[#f5d76e]/25 backdrop-blur-md"
@@ -283,8 +292,11 @@ export function ModernQiblaCompass({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setDisplayMode(opt.id)}
-                  className={`rounded-full px-3 py-1.5 text-[11.5px] font-semibold transition cursor-pointer ${
+                  onClick={() => {
+                    onEnsureSensor?.();
+                    setDisplayMode(opt.id);
+                  }}
+                  className={`rounded-full px-3.5 py-1.5 text-[11.5px] font-semibold transition cursor-pointer ${
                     active
                       ? 'text-[#f5d76e] bg-gradient-to-br from-[#d4af37]/30 to-emerald-500/20 shadow-[inset_0_0_0_1px_rgba(245,215,110,0.5)]'
                       : 'text-emerald-100/70 hover:text-white'
@@ -295,23 +307,6 @@ export function ModernQiblaCompass({
               );
             })}
           </nav>
-
-          <button
-            type="button"
-            onClick={onToggleSensor}
-            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-[11.5px] font-bold border backdrop-blur-md transition cursor-pointer ${
-              sensorActive
-                ? 'border-[#f5d76e] text-[#f5d76e] bg-[#072c23]/80 shadow-[0_0_18px_rgba(245,215,110,0.28)]'
-                : 'border-[#f5d76e]/30 text-emerald-50 bg-[#072c23]/70 hover:border-[#f5d76e]/60'
-            }`}
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                sensorActive ? 'bg-emerald-400 shadow-[0_0_8px_#4ade80]' : 'bg-slate-500'
-              }`}
-            />
-            {sensorActive ? 'Sensor Aktif' : 'Sensor HP'}
-          </button>
         </div>
 
         {/* Live Heading Badge & Guidance */}
@@ -342,9 +337,11 @@ export function ModernQiblaCompass({
               <span className="text-[12.5px] font-semibold text-emerald-100/80">
                 {sensorMode === 'listening'
                   ? 'Membaca sensor perangkat...'
-                  : sensorMode === 'unavailable'
-                    ? 'Sensor tidak tersedia di perangkat ini'
-                    : 'Aktifkan tombol Sensor HP untuk memulai'}
+                  : sensorMode === 'permission'
+                    ? 'Ketuk layar untuk mengizinkan sensor kompas'
+                    : sensorMode === 'unavailable'
+                      ? 'Sensor tidak tersedia di perangkat ini'
+                      : 'Mengaktifkan sensor kompas otomatis...'}
               </span>
             ) : isAligned ? (
               <span className="inline-flex items-center gap-1.5 text-[13.5px] font-extrabold text-[#f5d76e] [text-shadow:0_0_14px_rgba(245,215,110,0.75)]">
