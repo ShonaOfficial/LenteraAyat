@@ -237,15 +237,22 @@ export function QiblaView({
     setSensorActive(true);
   };
 
-  // Physical compass kinematics:
-  // - Compass rose (U/T/S/B) & North-South magnetic needle rotate by -effectiveHeading
-  //   so the RED needle tip ALWAYS points to real geographic North (U = 0°)!
-  // - The Qibla Ka'bah marker sits SEPARATELY on the outer bezel ring at exact bearingExact
-  //   (matching Leaflet JS's geodesic initial azimuth down to 0.01°).
+  // Fixed-dial compass kinematics (matches Leaflet JS North-up orientation 1:1):
+  // - The compass housing, degree ticks, U/T/S/B labels, and outer Ka'bah badge
+  //   stay FIXED upright (North = 0° at top, Ka'bah = bearingExact).
+  // - ONLY the compass needle rotates smoothly to effectiveHeading so users
+  //   clearly watch the needle swing right onto the Ka'bah marker!
   const effectiveHeading =
     sensorActive && deviceHeading !== null ? deviceHeading : manualHeading;
-  const dialRotation = effectiveHeading !== null ? -effectiveHeading : 0;
-  const qiblaRingRotation = bearingExact + dialRotation;
+  const rawNeedleDeg = effectiveHeading ?? 0;
+  const needleUnwrappedRef = useRef<number>(rawNeedleDeg);
+  const prevRawNeedleRef = useRef<number>(rawNeedleDeg);
+  const needleStep = signedAngleDelta(prevRawNeedleRef.current, rawNeedleDeg);
+  prevRawNeedleRef.current = rawNeedleDeg;
+  needleUnwrappedRef.current += needleStep;
+  const needleRotation = needleUnwrappedRef.current;
+
+  const qiblaRingRotation = bearingExact;
   const turnDelta =
     effectiveHeading !== null ? signedAngleDelta(effectiveHeading, bearingExact) : null;
   const isAligned = turnDelta !== null && Math.abs(turnDelta) <= 3;
@@ -423,27 +430,13 @@ export function QiblaView({
                   )
                 ) : (
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3.5 py-1 text-[11.5px] font-semibold text-emerald-100">
-                    Sejajarkan <strong className="text-goldLight">penanda Ka&apos;bah di ring</strong> ke segitiga atas HP
+                    Putar HP hingga <strong className="text-goldLight">jarum menunjuk penanda Ka&apos;bah</strong> di ring
                   </div>
                 )}
               </div>
 
-              {/* Authentic Physical Compass Dial */}
+              {/* Fixed-Dial Compass (Only the Needle Moves!) */}
               <div className="relative w-[280px] h-[280px] sm:w-[316px] sm:h-[316px] flex items-center justify-center">
-                {/* Fixed top lubber line pointer = top edge of the phone */}
-                <div
-                  className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center"
-                  title="Arah atas perangkat Anda"
-                >
-                  <div
-                    className={`w-0 h-0 border-l-[8px] border-r-[8px] border-t-[13px] border-l-transparent border-r-transparent transition-colors ${
-                      isAligned
-                        ? 'border-t-emerald-300 drop-shadow-[0_0_8px_rgba(110,231,183,0.95)]'
-                        : 'border-t-sky-300 drop-shadow-[0_0_6px_rgba(125,211,252,0.7)]'
-                    }`}
-                  />
-                </div>
-
                 <svg viewBox="0 0 300 300" className="w-full h-full select-none">
                   {/* Outer static compass housing */}
                   <circle
@@ -455,15 +448,8 @@ export function QiblaView({
                     strokeWidth={isAligned ? '3.5' : '2.5'}
                   />
 
-                  {/* Layer 1: Rotating Compass Rose + Classic North-South Magnetic Needle */}
-                  <g
-                    transform={`rotate(${dialRotation} 150 150)`}
-                    style={{
-                      transition: sensorActive
-                        ? 'transform 60ms linear'
-                        : 'transform 220ms ease-out',
-                    }}
-                  >
+                  {/* Layer 1: FIXED Compass Rose (North UP — matches Leaflet JS) */}
+                  <g>
                     {/* Fine degree ticks every 5° */}
                     {ticks.map((t) => {
                       const rOuter = 128;
@@ -518,29 +504,16 @@ export function QiblaView({
                         </text>
                       );
                     })}
-
-                    {/* Classic Magnetic Compass Needle (STRICTLY North-South: Red=Utara, Silver=Selatan) */}
-                    <polygon points="150,74 142,150 158,150" fill="#ef4444" />
-                    <polygon points="150,74 150,150 158,150" fill="#dc2626" />
-                    <polygon points="150,226 142,150 158,150" fill="#e2e8f0" />
-                    <polygon points="150,226 150,150 158,150" fill="#cbd5e1" />
                   </g>
 
-                  {/* Layer 2: SEPARATE Qibla Bearing Marker mounted on the OUTER BEZEL RING (synced exactly to Leaflet JS) */}
-                  <g
-                    transform={`rotate(${qiblaRingRotation} 150 150)`}
-                    style={{
-                      transition: sensorActive
-                        ? 'transform 60ms linear'
-                        : 'transform 220ms ease-out',
-                    }}
-                  >
+                  {/* Layer 2: FIXED Qibla Bearing Marker on OUTER BEZEL RING (synced identically to Leaflet JS) */}
+                  <g transform={`rotate(${qiblaRingRotation} 150 150)`}>
                     {/* Inward notch triangle on the outer bezel */}
                     <polygon
                       points="150,31 144,21 156,21"
                       fill={isAligned ? '#6ee7b7' : '#f3ca6b'}
                     />
-                    {/* Standalone Ka'bah badge on the OUTER RING (NOT attached to the North needle!) */}
+                    {/* Standalone Ka'bah badge seated on the outer ring */}
                     <circle
                       cx="150"
                       cy="16"
@@ -569,25 +542,42 @@ export function QiblaView({
                     />
                   </g>
 
+                  {/* Layer 3: MOVING Compass Needle (ONLY element that rotates with phone heading) */}
+                  <g
+                    transform={`rotate(${needleRotation} 150 150)`}
+                    style={{
+                      transition: sensorActive
+                        ? 'transform 60ms linear'
+                        : 'transform 200ms ease-out',
+                    }}
+                  >
+                    <polygon
+                      points="150,58 141,150 159,150"
+                      fill={isAligned ? '#34d399' : '#ef4444'}
+                    />
+                    <polygon
+                      points="150,58 150,150 159,150"
+                      fill={isAligned ? '#10b981' : '#dc2626'}
+                    />
+                    <polygon points="150,226 142,150 158,150" fill="#e2e8f0" />
+                    <polygon points="150,226 150,150 158,150" fill="#cbd5e1" />
+                  </g>
+
                   {/* Center brass pivot pin */}
                   <circle cx="150" cy="150" r="8.5" fill="#f3d082" stroke="#0b3228" strokeWidth="2" />
                   <circle cx="150" cy="150" r="2.8" fill="#0b3228" />
                 </svg>
               </div>
 
-              {/* Clear Visual Legend separating Needle vs Qibla Ring Marker */}
+              {/* Clear Visual Legend */}
               <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] font-semibold text-emerald-100/90">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" />
-                  Jarum Merah = Utara (U)
+                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isAligned ? 'bg-emerald-400' : 'bg-red-500'}`} />
+                  Jarum Bergerak = Arah Hadap HP
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-sm bg-[#111827] border border-goldLight shrink-0" />
-                  Penanda Emas di Ring = Kiblat ({bearingExact.toFixed(2)}&deg;)
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-0 h-0 border-l-[4px] border-r-[4px] border-t-[7px] border-l-transparent border-r-transparent border-t-sky-300 shrink-0" />
-                  Arah Atas HP
+                  Penanda Ka&apos;bah = Kiblat Tetap ({bearingExact.toFixed(2)}&deg;)
                 </span>
               </div>
 
@@ -707,18 +697,18 @@ export function QiblaView({
               style={{ boxShadow: 'var(--shadow-card)' }}
             >
               <p className="font-bold text-[var(--primary-ink)]">
-                Cara kerja kompas ini (sesuai kompas asli):
+                Cara membaca kompas (piringan diam, hanya jarum yang bergerak):
               </p>
               <ul className="list-disc pl-5 space-y-1 text-[12px] sm:text-[13px]">
                 <li>
-                  <strong>Jarum merah/perak</strong> adalah jarum magnetik asli — ujung merah selalu menunjuk ke <strong>Utara (U)</strong>.
+                  <strong>Piringan kompas</strong> tetap diam dengan <strong>Utara (U)</strong> di atas agar selalu sama dengan orientasi tab <strong>Peta Kiblat</strong>.
                 </li>
                 <li>
-                  <strong>Penanda Ka&apos;bah emas</strong> terpasang terpisah pada <strong>ring luar</strong> di sudut tepat{' '}
-                  <strong className="tabular-nums">{bearingExact.toFixed(2)}&deg;</strong> ({cardinalLabel}) — dihitung dengan rumus geodesik yang sama persis dengan garis di tab <strong>Peta Kiblat</strong>.
+                  <strong>Penanda Ka&apos;bah emas</strong> terpasang tetap di ring luar pada sudut tepat{' '}
+                  <strong className="tabular-nums">{bearingExact.toFixed(2)}&deg;</strong> ({cardinalLabel}), identik dengan garis emas di Leaflet JS.
                 </li>
                 <li>
-                  Putar HP mendatar hingga <strong>penanda Ka&apos;bah emas di ring</strong> sejajar lurus dengan <strong>segitiga biru di atas HP</strong>. Jika meleset, kalibrasi sensor dengan gerakan angka 8 dan jauhkan dari casing magnet.
+                  <strong>Hanya jarum yang bergerak</strong> mengikuti arah hadap HP Anda. Putar HP mendatar hingga ujung jarum mengarah tepat ke <strong>penanda Ka&apos;bah emas</strong> (jarum otomatis berubah hijau). Jika terasa meleset, kalibrasi sensor dengan gerakan angka 8 dan jauhkan dari casing magnet.
                 </li>
               </ul>
             </section>
