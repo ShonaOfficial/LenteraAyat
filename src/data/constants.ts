@@ -701,3 +701,12 @@ export const RUQYAH_CATEGORY_ORDER: RuqyahCategoryKey[] = [
 
 export const RQ_SILENT_WAV =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+export const DEFAULT_COMMUNITY_CONFIG = {
+  commentsEnabled: true,
+  dmEnabled: true,
+  allowUsernameChange: true,
+  usernameChangeLimit: 2,
+  usernameChangePeriod: 'month' as 'day' | 'month' | 'year',
+};
+

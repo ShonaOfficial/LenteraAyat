@@ -351,11 +351,83 @@ interface StoredCommentReport {
   createdAt: number;
   resolvedAt: number;
 }
+interface StoredDirectMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  recipientId: string;
+  content: string;
+  createdAt: number;
+  readAt: number;
+}
+interface StoredNotification {
+  id: string;
+  userId: string;
+  type: 'comment_reply' | 'comment_like' | 'dm' | 'moderation';
+  actorId: string;
+  actorName: string;
+  actorPicture: string;
+  title: string;
+  body: string;
+  targetKind?: 'doa' | 'dzikir' | 'dm' | 'settings';
+  targetItemId?: string;
+  targetPeerId?: string;
+  isRead: boolean;
+  createdAt: number;
+}
+interface StoredUserModeration {
+  commentBanUntil: number;
+  dmBanUntil: number;
+  banReason: string;
+  updatedAt: number;
+}
+interface StoredNameChangeEntry {
+  oldName: string;
+  newName: string;
+  changedBy: 'user' | 'admin';
+  createdAt: number;
+}
+interface StoredProfileReport {
+  id: string;
+  reportedUserId: string;
+  reportedUserName: string;
+  reportedUserEmail: string;
+  reportedUserPicture: string;
+  reporterId: string;
+  reporterName: string;
+  reason: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  createdAt: number;
+  resolvedAt: number;
+}
+interface AppCommunityConfig {
+  commentsEnabled: boolean;
+  dmEnabled: boolean;
+  allowUsernameChange: boolean;
+  usernameChangeLimit: number;
+  usernameChangePeriod: 'day' | 'month' | 'year';
+}
+const DEFAULT_COMMUNITY: AppCommunityConfig = {
+  commentsEnabled: true,
+  dmEnabled: true,
+  allowUsernameChange: true,
+  usernameChangeLimit: 2,
+  usernameChangePeriod: 'month',
+};
+const PERMANENT_BAN_TS = 4102444800000; // 2100-01-01 UTC
 const socialLikesByItem = new Map<string, Set<string>>();
 const socialSharesByItem = new Map<string, number>();
 const socialCommentsById = new Map<string, StoredSocialComment>();
+const commentLikesById = new Map<string, Set<string>>();
 const commentReportsById = new Map<string, StoredCommentReport>();
+const profileReportsById = new Map<string, StoredProfileReport>();
+const directMessagesByConv = new Map<string, StoredDirectMessage[]>();
+const notificationsByUser = new Map<string, StoredNotification[]>();
+const userModerationById = new Map<string, StoredUserModeration>();
+const userNameChangesById = new Map<string, StoredNameChangeEntry[]>();
 const socialSseClients = new Map<string, Set<Response>>();
+const userSseClients = new Map<string, Set<Response>>();
+const userSseTickets = new Map<string, { userId: string; expiresAt: number }>();
 const globalStatsState = {
   totalDzikir: 0,
   totalMurotalSeconds: 0,
@@ -889,6 +961,24 @@ function recordAutoChangelogEntries(entries: Array<{ title: string; desc: string
   });
 }
 
+function sanitizeCommunityConfig(raw: unknown): AppCommunityConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const periodRaw = String(obj.usernameChangePeriod || DEFAULT_COMMUNITY.usernameChangePeriod);
+  const usernameChangePeriod: AppCommunityConfig['usernameChangePeriod'] =
+    periodRaw === 'day' || periodRaw === 'year' ? periodRaw : 'month';
+  const rawLimit = Number(obj.usernameChangeLimit);
+  const usernameChangeLimit = Number.isFinite(rawLimit)
+    ? Math.max(0, Math.min(100, Math.floor(rawLimit)))
+    : DEFAULT_COMMUNITY.usernameChangeLimit;
+  return {
+    commentsEnabled: obj.commentsEnabled !== false,
+    dmEnabled: obj.dmEnabled !== false,
+    allowUsernameChange: obj.allowUsernameChange !== false,
+    usernameChangeLimit,
+    usernameChangePeriod,
+  };
+}
+
 function getAppConfig(): {
   announcement: AppAnnouncement;
   changelog: AppChangelog;
@@ -897,6 +987,7 @@ function getAppConfig(): {
   memorial: AppMemorialConfig;
   menuOrder: AppMenuItemConfig[];
   seo: AppSeoConfig;
+  community: AppCommunityConfig;
 } {
   const rawAnn = appSettings.get('announcement') as Partial<AppAnnouncement> | undefined;
   const announcement: AppAnnouncement =
@@ -918,6 +1009,7 @@ function getAppConfig(): {
     memorial: sanitizeMemorialConfig(appSettings.get('memorial')),
     menuOrder: sanitizeMenuOrder(appSettings.get('menuOrder')),
     seo: sanitizeSeoConfig(appSettings.get('seo')),
+    community: sanitizeCommunityConfig(appSettings.get('community')),
   };
 }
 
@@ -1129,6 +1221,14 @@ async function startServer() {
     res.json({
       ok: true,
       isAdmin: isAdminEmail(auth.user.email),
+      user: {
+        id: auth.user.id,
+        email: auth.user.email,
+        name: auth.user.name,
+        picture: auth.user.picture,
+        isAdmin: isAdminEmail(auth.user.email),
+        moderation: getUserModerationSnapshot(auth.user.id),
+      },
       progress: {
         bookmarks: progress?.bookmarks ?? [],
         lastRead: progress?.lastRead ?? null,
@@ -1522,6 +1622,116 @@ async function startServer() {
 
   const SOCIAL_ITEM_ID_RE = /^[A-Za-z0-9_.\-:]{1,120}$/;
 
+  function isSafeAvatarUrl(raw: string): string {
+    const val = raw.trim();
+    if (!val) return '';
+    if (/^https:\/\//i.test(val) && val.length <= 500) return val;
+    if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 240000) {
+      return val;
+    }
+    return '';
+  }
+
+  function sanitizeDisplayName(raw: unknown): string {
+    return String(raw || '')
+      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 40);
+  }
+
+  function getPeriodWindowMs(period: AppCommunityConfig['usernameChangePeriod']): number {
+    if (period === 'day') return 24 * 60 * 60 * 1000;
+    if (period === 'year') return 365 * 24 * 60 * 60 * 1000;
+    return 30 * 24 * 60 * 60 * 1000;
+  }
+
+  function getUserModerationSnapshot(userId: string) {
+    const mod = userModerationById.get(userId);
+    const community = getAppConfig().community;
+    const windowMs = getPeriodWindowMs(community.usernameChangePeriod);
+    const cutoff = Date.now() - windowMs;
+    const used = (userNameChangesById.get(userId) || []).filter(
+      (entry) => entry.changedBy === 'user' && entry.createdAt >= cutoff
+    ).length;
+    const limit = community.usernameChangeLimit;
+    return {
+      commentBanUntil: mod?.commentBanUntil || 0,
+      dmBanUntil: mod?.dmBanUntil || 0,
+      banReason: mod?.banReason || '',
+      nameChangesUsed: used,
+      nameChangeLimit: limit,
+      nameChangePeriod: community.usernameChangePeriod,
+      nameChangeRemaining: Math.max(0, limit - used),
+    };
+  }
+
+  function getConversationId(userA: string, userB: string): string {
+    return [userA, userB].sort().join('__');
+  }
+
+  function broadcastUserEvent(userId: string, eventName: string, data: unknown) {
+    const set = userSseClients.get(userId);
+    if (!set) return;
+    for (const client of Array.from(set)) {
+      writeSseEvent(client, eventName, data);
+    }
+  }
+
+  function countUnreadForUser(userId: string) {
+    let unreadDm = 0;
+    for (const list of directMessagesByConv.values()) {
+      for (const m of list) {
+        if (m.recipientId === userId && !m.readAt) unreadDm += 1;
+      }
+    }
+    const notifList = notificationsByUser.get(userId) || [];
+    const unreadNotif = notifList.reduce((acc, n) => acc + (n.isRead ? 0 : 1), 0);
+    return { unreadDm, unreadNotif };
+  }
+
+  function pushNotification(
+    userId: string,
+    payload: Omit<StoredNotification, 'id' | 'userId' | 'isRead' | 'createdAt'>
+  ) {
+    if (!userId) return null;
+    const notif: StoredNotification = {
+      id: `ntf_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      userId,
+      ...payload,
+      isRead: false,
+      createdAt: Date.now(),
+    };
+    const existing = notificationsByUser.get(userId) || [];
+    existing.unshift(notif);
+    if (existing.length > 100) existing.length = 100;
+    notificationsByUser.set(userId, existing);
+    const counts = countUnreadForUser(userId);
+    broadcastUserEvent(userId, 'notification:new', { notification: notif, ...counts });
+    return notif;
+  }
+
+  function propagateUserIdentity(userId: string, newName: string, newPicture: string) {
+    for (const c of socialCommentsById.values()) {
+      if (c.authorId === userId) {
+        c.authorName = newName;
+        c.authorPicture = newPicture;
+      }
+      if (c.replyToUserId === userId) {
+        c.replyToName = newName;
+      }
+    }
+    for (const r of commentReportsById.values()) {
+      if (r.commentAuthorId === userId) r.commentAuthorName = newName;
+    }
+    for (const r of profileReportsById.values()) {
+      if (r.reportedUserId === userId) {
+        r.reportedUserName = newName;
+        r.reportedUserPicture = newPicture;
+      }
+    }
+  }
+
   function getSocialStatsForItem(itemId: string, viewerUserId?: string) {
     const likes = socialLikesByItem.get(itemId);
     let commentCount = 0;
@@ -1536,15 +1746,32 @@ async function startServer() {
     };
   }
 
-  function listSortedCommentsForItem(itemId: string): StoredSocialComment[] {
+  function decorateComment(c: StoredSocialComment, viewerUserId?: string) {
+    const likes = commentLikesById.get(c.id);
+    return {
+      ...c,
+      likeCount: likes ? likes.size : 0,
+      likedByMe: Boolean(viewerUserId && likes?.has(viewerUserId)),
+    };
+  }
+
+  function listSortedCommentsForItem(itemId: string, viewerUserId?: string) {
     return Array.from(socialCommentsById.values())
       .filter((c) => c.itemId === itemId)
-      .sort((a, b) => a.createdAt - b.createdAt);
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((c) => decorateComment(c, viewerUserId));
   }
 
   function listSortedCommentReports(): StoredCommentReport[] {
     const rank = (s: StoredCommentReport['status']) => (s === 'open' ? 0 : s === 'resolved' ? 1 : 2);
     return Array.from(commentReportsById.values()).sort(
+      (a, b) => rank(a.status) - rank(b.status) || b.createdAt - a.createdAt
+    );
+  }
+
+  function listSortedProfileReports(): StoredProfileReport[] {
+    const rank = (s: StoredProfileReport['status']) => (s === 'open' ? 0 : s === 'resolved' ? 1 : 2);
+    return Array.from(profileReportsById.values()).sort(
       (a, b) => rank(a.status) - rank(b.status) || b.createdAt - a.createdAt
     );
   }
@@ -1565,6 +1792,7 @@ async function startServer() {
     }
     for (const id of toDelete) {
       socialCommentsById.delete(id);
+      commentLikesById.delete(id);
     }
     return { itemId: root.itemId, deletedIds: Array.from(toDelete) };
   }
@@ -1648,10 +1876,12 @@ async function startServer() {
       return;
     }
     const auth = requireSession(req);
+    const viewerId = auth?.user.id;
     res.json({
       ok: true,
-      stats: getSocialStatsForItem(itemId, auth?.user.id),
-      comments: listSortedCommentsForItem(itemId),
+      stats: getSocialStatsForItem(itemId, viewerId),
+      comments: listSortedCommentsForItem(itemId, viewerId),
+      commentsEnabled: getAppConfig().community.commentsEnabled,
     });
   });
 
@@ -1713,6 +1943,26 @@ async function startServer() {
       res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
       return;
     }
+    const admin = isAdminEmail(auth.user.email);
+    const community = getAppConfig().community;
+    if (!community.commentsEnabled && !admin) {
+      res.status(403).json({
+        ok: false,
+        error: 'COMMENTS_LOCKED',
+        detail: 'Fitur komentar sedang dikunci sementara oleh Admin.',
+      });
+      return;
+    }
+    const mod = userModerationById.get(auth.user.id);
+    if (!admin && mod && mod.commentBanUntil > Date.now()) {
+      res.status(403).json({
+        ok: false,
+        error: 'COMMENT_BANNED',
+        banUntil: mod.commentBanUntil,
+        detail: mod.banReason || 'Akun Anda sedang dibatasi untuk berkomentar.',
+      });
+      return;
+    }
     const body = (req.body || {}) as Record<string, unknown>;
     const itemId = String(body.itemId || '').trim();
     const itemKind: 'doa' | 'dzikir' = body.itemKind === 'dzikir' ? 'dzikir' : 'doa';
@@ -1744,6 +1994,8 @@ async function startServer() {
       replyToName = parent.authorName;
     }
 
+    const authorName = auth.user.name || auth.user.email.split('@')[0] || 'Pengguna';
+    const authorPicture = auth.user.picture || '';
     const comment: StoredSocialComment = {
       id: `cmt_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
       itemId,
@@ -1753,22 +2005,89 @@ async function startServer() {
       replyToUserId,
       replyToName,
       authorId: auth.user.id,
-      authorName: auth.user.name || auth.user.email.split('@')[0] || 'Pengguna',
-      authorPicture: auth.user.picture || '',
+      authorName,
+      authorPicture,
       content,
       createdAt: Date.now(),
     };
     socialCommentsById.set(comment.id, comment);
 
+    if (replyToUserId && replyToUserId !== auth.user.id) {
+      pushNotification(replyToUserId, {
+        type: 'comment_reply',
+        actorId: auth.user.id,
+        actorName: authorName,
+        actorPicture: authorPicture,
+        title: `${authorName} membalas komentar Anda`,
+        body: content.slice(0, 140),
+        targetKind: itemKind,
+        targetItemId: itemId,
+      });
+    }
+
+    const decorated = decorateComment(comment, auth.user.id);
+    const publicComment = decorateComment(comment);
     const publicStats = getSocialStatsForItem(itemId);
-    broadcastSocialEvent(itemId, 'comment:created', { itemId, comment, stats: publicStats });
+    broadcastSocialEvent(itemId, 'comment:created', {
+      itemId,
+      comment: publicComment,
+      stats: publicStats,
+    });
     broadcastSocialEvent('*', 'stats:updated', { itemId, stats: publicStats });
 
     res.json({
       ok: true,
-      comment,
+      comment: decorated,
       stats: getSocialStatsForItem(itemId, auth.user.id),
     });
+  });
+
+  app.post('/api/social/comments/like', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const commentId = String(body.commentId || '').trim();
+    const comment = socialCommentsById.get(commentId);
+    if (!comment) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    let set = commentLikesById.get(commentId);
+    if (!set) {
+      set = new Set();
+      commentLikesById.set(commentId, set);
+    }
+    let liked = false;
+    if (set.has(auth.user.id)) {
+      set.delete(auth.user.id);
+      liked = false;
+    } else {
+      set.add(auth.user.id);
+      liked = true;
+      if (comment.authorId && comment.authorId !== auth.user.id) {
+        const actorName = auth.user.name || auth.user.email.split('@')[0] || 'Pengguna';
+        pushNotification(comment.authorId, {
+          type: 'comment_like',
+          actorId: auth.user.id,
+          actorName,
+          actorPicture: auth.user.picture || '',
+          title: `${actorName} menyukai ${comment.parentId ? 'balasan' : 'komentar'} Anda`,
+          body: comment.content.slice(0, 140),
+          targetKind: comment.itemKind,
+          targetItemId: comment.itemId,
+        });
+      }
+    }
+    const likeCount = set.size;
+    broadcastSocialEvent(comment.itemId, 'comment:liked', {
+      itemId: comment.itemId,
+      commentId,
+      likeCount,
+    });
+    res.json({ ok: true, commentId, liked, likeCount });
   });
 
   app.post('/api/social/comments/delete', (req: Request, res: Response) => {
@@ -1935,6 +2254,650 @@ async function startServer() {
     res.json({ ok: true, reports: listSortedCommentReports() });
   });
 
+  // Private real-time user stream using short-lived opaque ticket (never session token in URL)
+  app.post('/api/user/stream-ticket', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const now = Date.now();
+    for (const [k, v] of userSseTickets.entries()) {
+      if (v.expiresAt < now) userSseTickets.delete(k);
+    }
+    const ticket = crypto.randomBytes(16).toString('hex');
+    userSseTickets.set(ticket, { userId: auth.user.id, expiresAt: now + 60_000 });
+    res.json({ ok: true, ticket });
+  });
+
+  app.get('/api/user/stream', (req: Request, res: Response) => {
+    const ticket = String(req.query.ticket || '').trim();
+    const record = userSseTickets.get(ticket);
+    if (!record || record.expiresAt < Date.now()) {
+      if (record) userSseTickets.delete(ticket);
+      res.status(401).json({ ok: false, error: 'INVALID_TICKET' });
+      return;
+    }
+    userSseTickets.delete(ticket);
+    const userId = record.userId;
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    let set = userSseClients.get(userId);
+    if (!set) {
+      set = new Set();
+      userSseClients.set(userId, set);
+    }
+    set.add(res);
+
+    writeSseEvent(res, 'ready', { ...countUnreadForUser(userId), ts: Date.now() });
+
+    const pingTimer = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(pingTimer);
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(pingTimer);
+      const current = userSseClients.get(userId);
+      if (current) {
+        current.delete(res);
+        if (current.size === 0) userSseClients.delete(userId);
+      }
+    });
+  });
+
+  // User Profile & Directory
+  app.get('/api/profile/me', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    res.json({
+      ok: true,
+      user: {
+        id: auth.user.id,
+        email: auth.user.email,
+        name: auth.user.name,
+        picture: auth.user.picture,
+        isAdmin: isAdminEmail(auth.user.email),
+        moderation: getUserModerationSnapshot(auth.user.id),
+      },
+      unread: countUnreadForUser(auth.user.id),
+    });
+  });
+
+  app.post('/api/profile/update', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const admin = isAdminEmail(auth.user.email);
+    const community = getAppConfig().community;
+    const now = Date.now();
+    let changed = false;
+
+    if (body.name !== undefined) {
+      const nextName = sanitizeDisplayName(body.name);
+      if (nextName.length < 2) {
+        res.status(400).json({ ok: false, error: 'INVALID_NAME', detail: 'Nama minimal 2 karakter.' });
+        return;
+      }
+      if (nextName !== auth.user.name) {
+        if (!admin) {
+          if (!community.allowUsernameChange) {
+            res.status(403).json({
+              ok: false,
+              error: 'NAME_CHANGE_DISABLED',
+              detail: 'Penggantian nama pengguna sedang dinonaktifkan oleh Admin.',
+            });
+            return;
+          }
+          const modSnap = getUserModerationSnapshot(auth.user.id);
+          if (modSnap.nameChangeRemaining <= 0) {
+            const periodLabel =
+              community.usernameChangePeriod === 'day'
+                ? 'hari'
+                : community.usernameChangePeriod === 'year'
+                  ? 'tahun'
+                  : 'bulan';
+            res.status(429).json({
+              ok: false,
+              error: 'NAME_CHANGE_LIMIT',
+              detail: `Batas ganti nama (${community.usernameChangeLimit}x per ${periodLabel}) sudah tercapai.`,
+            });
+            return;
+          }
+        }
+        const logs = userNameChangesById.get(auth.user.id) || [];
+        logs.push({
+          oldName: auth.user.name,
+          newName: nextName,
+          changedBy: admin ? 'admin' : 'user',
+          createdAt: now,
+        });
+        userNameChangesById.set(auth.user.id, logs);
+        auth.user.name = nextName;
+        auth.user.updatedAt = now;
+        changed = true;
+      }
+    }
+
+    if (body.picture !== undefined) {
+      const rawPic = String(body.picture || '').trim();
+      if (rawPic === '') {
+        auth.user.picture = '';
+        auth.user.updatedAt = now;
+        changed = true;
+      } else {
+        const safePic = isSafeAvatarUrl(rawPic);
+        if (!safePic) {
+          res.status(400).json({
+            ok: false,
+            error: 'INVALID_AVATAR',
+            detail: 'Format foto tidak valid. Gunakan gambar JPG/PNG/WebP kecil atau tautan HTTPS.',
+          });
+          return;
+        }
+        auth.user.picture = safePic;
+        auth.user.updatedAt = now;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      usersById.set(auth.user.id, auth.user);
+      propagateUserIdentity(auth.user.id, auth.user.name, auth.user.picture);
+    }
+
+    res.json({
+      ok: true,
+      user: {
+        id: auth.user.id,
+        email: auth.user.email,
+        name: auth.user.name,
+        picture: auth.user.picture,
+        isAdmin: admin,
+        moderation: getUserModerationSnapshot(auth.user.id),
+      },
+    });
+  });
+
+  app.get('/api/users/search', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const list = Array.from(usersById.values())
+      .filter((u) => u.id !== auth.user.id)
+      .filter((u) => !q || u.name.toLowerCase().includes(q))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 30)
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        picture: u.picture,
+        isAdmin: isAdminEmail(u.email),
+      }));
+    res.json({ ok: true, users: list });
+  });
+
+  app.post('/api/users/report', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const reportedUserId = String(body.userId || '').trim();
+    const reason = String(body.reason || '').trim().slice(0, 300);
+    if (!reason) {
+      res.status(400).json({ ok: false, error: 'EMPTY_REASON' });
+      return;
+    }
+    if (reportedUserId === auth.user.id) {
+      res.status(400).json({ ok: false, error: 'CANNOT_REPORT_OWN' });
+      return;
+    }
+    const target = usersById.get(reportedUserId);
+    if (!target) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    const existing = Array.from(profileReportsById.values()).find(
+      (r) => r.reportedUserId === reportedUserId && r.reporterId === auth.user.id
+    );
+    const now = Date.now();
+    if (existing) {
+      existing.reason = reason;
+      existing.status = 'open';
+      existing.createdAt = now;
+      existing.resolvedAt = 0;
+      existing.reportedUserName = target.name;
+      existing.reportedUserPicture = target.picture;
+      res.json({ ok: true, report: existing });
+      return;
+    }
+    const report: StoredProfileReport = {
+      id: `prp_${now}_${crypto.randomBytes(4).toString('hex')}`,
+      reportedUserId: target.id,
+      reportedUserName: target.name,
+      reportedUserEmail: target.email,
+      reportedUserPicture: target.picture,
+      reporterId: auth.user.id,
+      reporterName: auth.user.name || auth.user.email.split('@')[0] || 'Pengguna',
+      reason,
+      status: 'open',
+      createdAt: now,
+      resolvedAt: 0,
+    };
+    profileReportsById.set(report.id, report);
+    res.json({ ok: true, report });
+  });
+
+  // Direct Messages (Inbox)
+  app.get('/api/dm/conversations', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const me = auth.user.id;
+    const convs: Array<{
+      peerId: string;
+      peerName: string;
+      peerPicture: string;
+      peerIsAdmin: boolean;
+      lastMessage: string;
+      lastMessageAt: number;
+      lastSenderId: string;
+      unreadCount: number;
+    }> = [];
+    for (const messages of directMessagesByConv.values()) {
+      if (messages.length === 0) continue;
+      const last = messages[messages.length - 1];
+      if (last.senderId !== me && last.recipientId !== me) continue;
+      const peerId = last.senderId === me ? last.recipientId : last.senderId;
+      const peer = usersById.get(peerId);
+      const unreadCount = messages.reduce(
+        (acc, m) => acc + (m.recipientId === me && !m.readAt ? 1 : 0),
+        0
+      );
+      convs.push({
+        peerId,
+        peerName: peer?.name || 'Pengguna',
+        peerPicture: peer?.picture || '',
+        peerIsAdmin: peer ? isAdminEmail(peer.email) : false,
+        lastMessage: last.content,
+        lastMessageAt: last.createdAt,
+        lastSenderId: last.senderId,
+        unreadCount,
+      });
+    }
+    convs.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+    res.json({
+      ok: true,
+      conversations: convs,
+      dmEnabled: getAppConfig().community.dmEnabled,
+      ...countUnreadForUser(me),
+    });
+  });
+
+  app.get('/api/dm/messages', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const peerId = String(req.query.peerId || '').trim();
+    if (!peerId || peerId === auth.user.id) {
+      res.status(400).json({ ok: false, error: 'INVALID_PEER' });
+      return;
+    }
+    const peer = usersById.get(peerId);
+    const convId = getConversationId(auth.user.id, peerId);
+    const list = directMessagesByConv.get(convId) || [];
+    const now = Date.now();
+    let markedRead = false;
+    for (const m of list) {
+      if (m.recipientId === auth.user.id && !m.readAt) {
+        m.readAt = now;
+        markedRead = true;
+      }
+    }
+    // Also mark matching dm notifications as read
+    const myNotifs = notificationsByUser.get(auth.user.id) || [];
+    for (const n of myNotifs) {
+      if (n.type === 'dm' && n.targetPeerId === peerId && !n.isRead) {
+        n.isRead = true;
+        markedRead = true;
+      }
+    }
+    if (markedRead) {
+      broadcastUserEvent(auth.user.id, 'unread:updated', countUnreadForUser(auth.user.id));
+    }
+    const decorated = list.slice(-150).map((m) => {
+      const sender = usersById.get(m.senderId);
+      return {
+        ...m,
+        senderName: sender?.name || 'Pengguna',
+        senderPicture: sender?.picture || '',
+      };
+    });
+    res.json({
+      ok: true,
+      peer: peer
+        ? {
+            id: peer.id,
+            name: peer.name,
+            picture: peer.picture,
+            isAdmin: isAdminEmail(peer.email),
+          }
+        : null,
+      messages: decorated,
+      dmEnabled: getAppConfig().community.dmEnabled,
+      ...countUnreadForUser(auth.user.id),
+    });
+  });
+
+  app.post('/api/dm/messages', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const admin = isAdminEmail(auth.user.email);
+    const community = getAppConfig().community;
+    if (!community.dmEnabled && !admin) {
+      res.status(403).json({
+        ok: false,
+        error: 'DM_LOCKED',
+        detail: 'Fitur pesan langsung sedang dinonaktifkan sementara oleh Admin.',
+      });
+      return;
+    }
+    const mod = userModerationById.get(auth.user.id);
+    if (!admin && mod && mod.dmBanUntil > Date.now()) {
+      res.status(403).json({
+        ok: false,
+        error: 'DM_BANNED',
+        banUntil: mod.dmBanUntil,
+        detail: mod.banReason || 'Akun Anda sedang dibatasi untuk mengirim pesan langsung.',
+      });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const recipientId = String(body.recipientId || '').trim();
+    const content = String(body.content || '').trim().slice(0, 1500);
+    if (!recipientId || recipientId === auth.user.id) {
+      res.status(400).json({ ok: false, error: 'INVALID_PEER' });
+      return;
+    }
+    if (!content) {
+      res.status(400).json({ ok: false, error: 'EMPTY_MESSAGE' });
+      return;
+    }
+    const recipient = usersById.get(recipientId);
+    if (!recipient) {
+      res.status(404).json({ ok: false, error: 'USER_NOT_FOUND' });
+      return;
+    }
+    const convId = getConversationId(auth.user.id, recipientId);
+    const msg: StoredDirectMessage = {
+      id: `dm_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      conversationId: convId,
+      senderId: auth.user.id,
+      recipientId,
+      content,
+      createdAt: Date.now(),
+      readAt: 0,
+    };
+    const list = directMessagesByConv.get(convId) || [];
+    list.push(msg);
+    if (list.length > 500) list.splice(0, list.length - 500);
+    directMessagesByConv.set(convId, list);
+
+    const senderName = auth.user.name || auth.user.email.split('@')[0] || 'Pengguna';
+    const senderPicture = auth.user.picture || '';
+    const decorated = { ...msg, senderName, senderPicture };
+
+    broadcastUserEvent(recipientId, 'dm:new', {
+      message: decorated,
+      peerId: auth.user.id,
+      ...countUnreadForUser(recipientId),
+    });
+    broadcastUserEvent(auth.user.id, 'dm:new', {
+      message: decorated,
+      peerId: recipientId,
+      ...countUnreadForUser(auth.user.id),
+    });
+
+    pushNotification(recipientId, {
+      type: 'dm',
+      actorId: auth.user.id,
+      actorName: senderName,
+      actorPicture: senderPicture,
+      title: `Pesan baru dari ${senderName}`,
+      body: content.slice(0, 140),
+      targetKind: 'dm',
+      targetPeerId: auth.user.id,
+    });
+
+    res.json({ ok: true, message: decorated });
+  });
+
+  // Notifications
+  app.get('/api/notifications', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const list = (notificationsByUser.get(auth.user.id) || []).slice(0, 60);
+    res.json({
+      ok: true,
+      notifications: list,
+      ...countUnreadForUser(auth.user.id),
+    });
+  });
+
+  app.post('/api/notifications/read', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const id = String(body.id || '').trim();
+    const list = notificationsByUser.get(auth.user.id) || [];
+    for (const n of list) {
+      if (!id || id === 'all' || n.id === id) n.isRead = true;
+    }
+    const counts = countUnreadForUser(auth.user.id);
+    broadcastUserEvent(auth.user.id, 'unread:updated', counts);
+    res.json({ ok: true, ...counts });
+  });
+
+  // Admin: Rename user, moderate/ban user, and resolve profile reports
+  app.post('/api/admin/users/rename', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    if (!isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const userId = String(body.userId || '').trim();
+    const user = usersById.get(userId);
+    if (!user) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    const now = Date.now();
+    if (body.name !== undefined) {
+      const nextName = sanitizeDisplayName(body.name);
+      if (nextName.length < 2) {
+        res.status(400).json({ ok: false, error: 'INVALID_NAME' });
+        return;
+      }
+      const logs = userNameChangesById.get(userId) || [];
+      logs.push({ oldName: user.name, newName: nextName, changedBy: 'admin', createdAt: now });
+      userNameChangesById.set(userId, logs);
+      user.name = nextName;
+      user.updatedAt = now;
+    }
+    if (body.resetPicture === true) {
+      user.picture = '';
+      user.updatedAt = now;
+    }
+    usersById.set(userId, user);
+    propagateUserIdentity(userId, user.name, user.picture);
+    pushNotification(userId, {
+      type: 'moderation',
+      actorId: auth.user.id,
+      actorName: 'Admin',
+      actorPicture: '',
+      title: 'Profil Anda diperbarui oleh Admin',
+      body: `Nama pengguna Anda saat ini adalah "${user.name}".`,
+      targetKind: 'settings',
+    });
+    res.json({ ok: true, user: { id: user.id, name: user.name, picture: user.picture } });
+  });
+
+  app.post('/api/admin/users/moderate', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    if (!isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const userId = String(body.userId || '').trim();
+    const user = usersById.get(userId);
+    if (!user) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    const target = String(body.target || 'both'); // 'comment' | 'dm' | 'both'
+    const durationKey = String(body.duration || 'unblock'); // 'unblock' | '1h' | '1d' | '7d' | '30d' | 'permanent'
+    const reason = String(body.reason || '').trim().slice(0, 240);
+    const now = Date.now();
+    let until = 0;
+    let label = 'dibuka';
+    if (durationKey === '1h') {
+      until = now + 60 * 60 * 1000;
+      label = '1 jam';
+    } else if (durationKey === '1d') {
+      until = now + 24 * 60 * 60 * 1000;
+      label = '1 hari';
+    } else if (durationKey === '7d') {
+      until = now + 7 * 24 * 60 * 60 * 1000;
+      label = '7 hari';
+    } else if (durationKey === '30d') {
+      until = now + 30 * 24 * 60 * 60 * 1000;
+      label = '30 hari';
+    } else if (durationKey === 'permanent') {
+      until = PERMANENT_BAN_TS;
+      label = 'permanen';
+    }
+    const current = userModerationById.get(userId) || {
+      commentBanUntil: 0,
+      dmBanUntil: 0,
+      banReason: '',
+      updatedAt: now,
+    };
+    if (target === 'comment' || target === 'both') current.commentBanUntil = until;
+    if (target === 'dm' || target === 'both') current.dmBanUntil = until;
+    current.banReason = until > 0 ? reason : current.commentBanUntil > 0 || current.dmBanUntil > 0 ? current.banReason : '';
+    current.updatedAt = now;
+    userModerationById.set(userId, current);
+
+    const scopeLabel =
+      target === 'comment' ? 'komentar' : target === 'dm' ? 'pesan langsung (inbox)' : 'komentar & pesan langsung';
+    pushNotification(userId, {
+      type: 'moderation',
+      actorId: auth.user.id,
+      actorName: 'Admin',
+      actorPicture: '',
+      title: until > 0 ? `Pembatasan ${scopeLabel} (${label})` : `Pembatasan ${scopeLabel} dicabut`,
+      body: until > 0 ? (reason || `Akun Anda dibatasi sementara pada ${scopeLabel}.`) : 'Akses Anda telah dipulihkan oleh Admin.',
+      targetKind: 'settings',
+    });
+
+    res.json({
+      ok: true,
+      moderation: {
+        userId,
+        commentBanUntil: current.commentBanUntil,
+        dmBanUntil: current.dmBanUntil,
+        banReason: current.banReason,
+      },
+    });
+  });
+
+  app.get('/api/admin/profile-reports', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    if (!isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    res.json({ ok: true, reports: listSortedProfileReports() });
+  });
+
+  app.post('/api/admin/profile-reports/resolve', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    if (!isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const reportId = String(body.reportId || '').trim();
+    const action = String(body.action || '').trim();
+    const report = profileReportsById.get(reportId);
+    if (!report) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    const now = Date.now();
+    if (action === 'dismiss') {
+      report.status = 'dismissed';
+      report.resolvedAt = now;
+    } else if (action === 'resolve') {
+      report.status = 'resolved';
+      report.resolvedAt = now;
+    } else {
+      res.status(400).json({ ok: false, error: 'INVALID_ACTION' });
+      return;
+    }
+    res.json({ ok: true, reports: listSortedProfileReports() });
+  });
+
   app.get('/api/admin/overview', (req: Request, res: Response) => {
     const auth = requireSession(req);
     if (!auth) {
@@ -1949,6 +2912,7 @@ async function startServer() {
     const users = Array.from(usersById.values())
       .map((u) => {
         const p = progressByUserId.get(u.id);
+        const mod = userModerationById.get(u.id);
         return {
           id: u.id,
           email: u.email,
@@ -1959,6 +2923,9 @@ async function startServer() {
           bookmarkCount: Array.isArray(p?.bookmarks) ? p.bookmarks.length : 0,
           totalDzikir: Number(p?.tasbih?.lifetimeTotal || 0),
           murotalSeconds: Number(p?.murotalSeconds || 0),
+          commentBanUntil: mod?.commentBanUntil || 0,
+          dmBanUntil: mod?.dmBanUntil || 0,
+          banReason: mod?.banReason || '',
         };
       })
       .sort((a, b) => b.lastActiveAt - a.lastActiveAt)
@@ -1971,6 +2938,7 @@ async function startServer() {
       users,
       submissions: listSortedSubmissions(),
       commentReports: listSortedCommentReports(),
+      profileReports: listSortedProfileReports(),
       ...getAppConfig(),
     });
   });
@@ -2066,6 +3034,16 @@ async function startServer() {
       autoNotes.push({
         title: 'Pengaturan SEO & Metadata Diperbarui',
         desc: 'Judul, deskripsi meta, atau konfigurasi situs telah diperbarui.',
+      });
+    }
+
+    if (body.community && typeof body.community === 'object') {
+      const cleanComm = sanitizeCommunityConfig(body.community);
+      appSettings.set('community', cleanComm);
+      updated = true;
+      autoNotes.push({
+        title: 'Pengaturan Komunitas & Moderasi Diperbarui',
+        desc: `Komentar: ${cleanComm.commentsEnabled ? 'Aktif' : 'Dikunci'} · Chat Langsung: ${cleanComm.dmEnabled ? 'Aktif' : 'Dikunci'}.`,
       });
     }
 

@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Bell,
   BookOpen,
   BookText,
   ChevronRight,
@@ -14,6 +15,7 @@ import {
   Lock,
   LogIn,
   Menu,
+  MessageSquare,
   Moon,
   ScrollText,
   Settings,
@@ -25,6 +27,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_MENU_BADGES } from '../data/constants';
 import type { AppMenuItemConfig, CloudAuth, MenuBadge, QuizMode, TabId } from '../types';
+import { isSafeAvatarUrl } from '../utils/avatar';
 import { BrandLogo } from './BrandLogo';
 
 interface SidebarProps {
@@ -46,6 +49,10 @@ interface SidebarProps {
   menuOrder?: AppMenuItemConfig[];
   onOpenAccount: () => void;
   onOpenLogin: () => void;
+  unreadDm?: number;
+  unreadNotif?: number;
+  onOpenInbox?: () => void;
+  onOpenNotifications?: () => void;
 }
 
 interface NavRowProps {
@@ -146,6 +153,10 @@ export function Sidebar({
   menuOrder,
   onOpenAccount,
   onOpenLogin,
+  unreadDm = 0,
+  unreadNotif = 0,
+  onOpenInbox,
+  onOpenNotifications,
 }: SidebarProps) {
   const badgeMap = new Map<string, MenuBadge>();
   if (Array.isArray(menuOrder)) {
@@ -190,14 +201,46 @@ export function Sidebar({
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleMobile}
-            aria-label="Buka Menu Sidebar"
-            className="la-soft-btn p-2 rounded-xl text-[var(--primary-ink)] cursor-pointer"
-          >
-            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
+          <div className="flex items-center gap-1.5">
+            {onOpenInbox && (
+              <button
+                type="button"
+                onClick={onOpenInbox}
+                aria-label="Pesan Langsung"
+                className="la-soft-btn relative p-2 rounded-xl text-[var(--primary-ink)] cursor-pointer"
+              >
+                <MessageSquare className="w-5 h-5" />
+                {unreadDm > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9.5px] font-extrabold flex items-center justify-center shadow">
+                    {unreadDm > 99 ? '99+' : unreadDm}
+                  </span>
+                )}
+              </button>
+            )}
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                aria-label="Notifikasi"
+                className="la-soft-btn relative p-2 rounded-xl text-[var(--primary-ink)] cursor-pointer"
+              >
+                <Bell className="w-5 h-5" />
+                {unreadNotif > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-extrabold flex items-center justify-center shadow">
+                    {unreadNotif > 99 ? '99+' : unreadNotif}
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onToggleMobile}
+              aria-label="Buka Menu Sidebar"
+              className="la-soft-btn p-2 rounded-xl text-[var(--primary-ink)] cursor-pointer"
+            >
+              {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -245,6 +288,46 @@ export function Sidebar({
             </button>
           </div>
 
+          {/* Desktop & Drawer Header Quick Actions: Inbox & Notifications */}
+          {(onOpenInbox || onOpenNotifications) && (
+            <div className="grid grid-cols-2 gap-2 pt-3 pb-1">
+              {onOpenInbox && (
+                <button
+                  type="button"
+                  onClick={() => handlePick(onOpenInbox)}
+                  className={`relative flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    activeTab === 'inbox'
+                      ? 'nav-item-active'
+                      : 'neu-inset text-[var(--ink)] hover:border-teal-300/35'
+                  }`}
+                >
+                  <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                  <span>Pesan</span>
+                  {unreadDm > 0 && (
+                    <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9.5px] font-extrabold flex items-center justify-center">
+                      {unreadDm > 99 ? '99+' : unreadDm}
+                    </span>
+                  )}
+                </button>
+              )}
+              {onOpenNotifications && (
+                <button
+                  type="button"
+                  onClick={() => handlePick(onOpenNotifications)}
+                  className="relative flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-semibold neu-inset text-[var(--ink)] hover:border-amber-300/35 transition cursor-pointer"
+                >
+                  <Bell className="w-3.5 h-3.5 shrink-0" />
+                  <span>Notif</span>
+                  {unreadNotif > 0 && (
+                    <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-extrabold flex items-center justify-center">
+                      {unreadNotif > 99 ? '99+' : unreadNotif}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Scrollable Navigation Links */}
           <nav className="sidebar-scroll flex-1 overflow-y-auto pr-1 mt-4 space-y-5">
             {/* UTAMA */}
@@ -265,6 +348,15 @@ export function Sidebar({
                 subtitle="Grafik & progres khatam"
                 icon={<BarChart3 className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('statistik'))}
+              />
+              <NavRow
+                active={activeTab === 'inbox'}
+                title="Pesan Langsung"
+                subtitle="Obrolan antar pengguna"
+                badge={unreadDm > 0 ? String(unreadDm > 99 ? '99+' : unreadDm) : undefined}
+                badgeTone="new"
+                icon={<MessageSquare className="w-4 h-4" />}
+                onClick={() => handlePick(() => (onOpenInbox ? onOpenInbox() : onSelectTab('inbox')))}
               />
               {isAdmin && (
                 <NavRow
@@ -491,12 +583,21 @@ export function Sidebar({
             {cloudAuth.user ? (
               <>
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className="h-7 w-7 rounded-lg font-bold text-xs flex items-center justify-center shadow-sm shrink-0"
-                    style={{ background: 'var(--cta-grad)', color: 'var(--cta-ink)' }}
-                  >
-                    {cloudAuth.user.name.slice(0, 1).toUpperCase()}
-                  </div>
+                  {isSafeAvatarUrl(cloudAuth.user.picture) ? (
+                    <img
+                      src={cloudAuth.user.picture}
+                      alt={cloudAuth.user.name}
+                      referrerPolicy="no-referrer"
+                      className="h-7 w-7 rounded-lg object-cover border border-[var(--border-subtle)] shrink-0"
+                    />
+                  ) : (
+                    <div
+                      className="h-7 w-7 rounded-lg font-bold text-xs flex items-center justify-center shadow-sm shrink-0"
+                      style={{ background: 'var(--cta-grad)', color: 'var(--cta-ink)' }}
+                    >
+                      {cloudAuth.user.name.slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
                   <span className="text-sm font-semibold truncate">
                     {cloudAuth.user.name.split(' ')[0]}
                   </span>

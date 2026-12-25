@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Ban,
   Bookmark,
   BookOpenText,
   Check,
@@ -20,7 +21,9 @@ import {
   Heart,
   ImageUp,
   LayoutList,
+  Lock,
   Megaphone,
+  MessageSquare,
   Pencil,
   Plus,
   RefreshCw,
@@ -29,8 +32,11 @@ import {
   Search,
   Send,
   Shield,
+  ShieldAlert,
   Sparkles,
   Trash2,
+  Unlock,
+  UserCog,
   Users,
   Wallet,
   X,
@@ -38,6 +44,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_CHANGELOG,
+  DEFAULT_COMMUNITY_CONFIG,
   DEFAULT_MENU_BADGES,
   DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
@@ -51,6 +58,7 @@ import type {
   AdminOverviewData,
   AppAnnouncement,
   AppChangelog,
+  AppCommunityConfig,
   AppConfig,
   AppDoaItem,
   AppMemorialConfig,
@@ -61,11 +69,21 @@ import type {
   CommentReport,
   DzikirSubmission,
   MenuBadge,
+  ProfileReport,
   SubmissionStatus,
+  UsernameChangePeriod,
 } from '../types';
 import {
+  extractApiErrorMessage,
+  formatBanExpiryId,
+  isSafeAvatarUrl,
+} from '../utils/avatar';
+import {
   fetchAdminOverview,
+  moderateAdminUser,
+  renameAdminUser,
   resolveAdminCommentReport,
+  resolveAdminProfileReport,
   reviewAdminSubmission,
   saveAdminSettings,
 } from '../utils/cloudSync';
@@ -95,6 +113,7 @@ interface AdminPanelViewProps {
 
 type AdminSection =
   | 'overview'
+  | 'community'
   | 'menu'
   | 'announcement'
   | 'doa'
@@ -180,8 +199,40 @@ export function AdminPanelView({
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [userQuery, setUserQuery] = useState('');
   const [commentReports, setCommentReports] = useState<CommentReport[]>([]);
+  const [profileReports, setProfileReports] = useState<ProfileReport[]>([]);
+  const [reportSubTab, setReportSubTab] = useState<'comments' | 'profiles'>('comments');
   const [reportFilter, setReportFilter] = useState<'all' | 'open' | 'resolved' | 'dismissed'>('all');
   const [reportBusyId, setReportBusyId] = useState<string | null>(null);
+
+  // Community lock & username quota state
+  const [community, setCommunity] = useState<AppCommunityConfig>({
+    ...DEFAULT_COMMUNITY_CONFIG,
+  });
+
+  // User rename / reset-avatar modal state
+  const [renameTarget, setRenameTarget] = useState<{
+    id: string;
+    name: string;
+    email: string;
+    picture: string;
+  } | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [resetPicDraft, setResetPicDraft] = useState(false);
+  const [renameBusy, setRenameBusy] = useState(false);
+
+  // User block / moderate modal state
+  const [banTarget, setBanTarget] = useState<{
+    id: string;
+    name: string;
+    email: string;
+    commentBanUntil?: number;
+    dmBanUntil?: number;
+    banReason?: string;
+  } | null>(null);
+  const [banScope, setBanScope] = useState<'comment' | 'dm' | 'both'>('both');
+  const [banDuration, setBanDuration] = useState<'1h' | '1d' | '7d' | '30d' | 'permanent' | 'unblock'>('1d');
+  const [banReasonDraft, setBanReasonDraft] = useState('');
+  const [banBusy, setBanBusy] = useState(false);
 
   // Editable Announcement state
   const [announcement, setAnnouncement] = useState<AppAnnouncement>({
@@ -304,9 +355,11 @@ export function AdminPanelView({
       setDoaList(Array.isArray(res.doaList) ? res.doaList : []);
       setSubmissions(Array.isArray(res.submissions) ? res.submissions : []);
       setCommentReports(Array.isArray(res.commentReports) ? res.commentReports : []);
+      setProfileReports(Array.isArray(res.profileReports) ? res.profileReports : []);
       setDoaDirty(false);
       setEditingDoaId(null);
       setEditingSubId(null);
+      if (res.community) setCommunity({ ...DEFAULT_COMMUNITY_CONFIG, ...res.community });
       if (res.support) setSupport({ ...DEFAULT_SUPPORT_CONFIG, ...res.support });
       if (res.memorial) setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...res.memorial });
       if (res.seo) setSeo({ ...DEFAULT_SEO_CONFIG, ...res.seo });
@@ -1213,9 +1266,10 @@ export function AdminPanelView({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {[
             { id: 'overview' as AdminSection, label: 'Ringkasan & Pengguna', Icon: Users },
+            { id: 'community' as AdminSection, label: 'Moderasi & Batas', Icon: ShieldAlert },
             { id: 'menu' as AdminSection, label: 'Menu & Label', Icon: LayoutList },
             { id: 'doa' as AdminSection, label: 'Doa & Dzikir', Icon: BookOpenText },
-            { id: 'reports' as AdminSection, label: 'Laporan Komentar', Icon: Flag },
+            { id: 'reports' as AdminSection, label: 'Laporan', Icon: Flag },
             { id: 'support' as AdminSection, label: 'Support & Donasi', Icon: Wallet },
             { id: 'memorial' as AdminSection, label: 'Dedikasi Ayah', Icon: Heart },
             { id: 'seo' as AdminSection, label: 'SEO & AdSense', Icon: Globe },
@@ -1223,7 +1277,9 @@ export function AdminPanelView({
             { id: 'changelog' as AdminSection, label: 'Apa yang Baru', Icon: Sparkles },
           ].map(({ id, label, Icon }) => {
             const active = section === id;
-            const openReportCount = commentReports.filter((r) => r.status === 'open').length;
+            const openReportCount =
+              commentReports.filter((r) => r.status === 'open').length +
+              profileReports.filter((r) => r.status === 'open').length;
             const badgeCount =
               id === 'doa' ? pendingSubCount : id === 'reports' ? openReportCount : 0;
             return (
@@ -1350,50 +1406,332 @@ export function AdminPanelView({
                       <th className="py-2.5 px-3 font-bold">Dzikir</th>
                       <th className="py-2.5 px-3 font-bold">Murottal</th>
                       <th className="py-2.5 px-3 font-bold">Bookmark</th>
-                      <th className="py-2.5 pl-3 font-bold text-right">Aktif Terakhir</th>
+                      <th className="py-2.5 px-3 font-bold">Aktif Terakhir</th>
+                      <th className="py-2.5 pl-3 font-bold text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {filteredUsers.map((u) => (
-                      <tr key={u.id} className="hover:bg-[var(--surface)]/60 transition">
-                        <td className="py-3 pr-3">
-                          <div className="flex items-center gap-2.5 min-w-[180px]">
-                            {u.picture ? (
-                              <img
-                                src={u.picture}
-                                alt={u.name}
-                                className="w-8 h-8 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
-                              />
-                            ) : (
-                              <span className="w-8 h-8 rounded-full bg-emeraldDeep text-goldLight text-xs font-bold flex items-center justify-center shrink-0">
-                                {(u.name || u.email).slice(0, 1).toUpperCase()}
-                              </span>
-                            )}
-                            <div className="min-w-0">
-                              <p className="font-bold text-[var(--ink)] truncate">{u.name}</p>
-                              <p className="text-[11px] text-[var(--ink-muted)] truncate">{u.email}</p>
+                    {filteredUsers.map((u) => {
+                      const commentBanActive = Number(u.commentBanUntil || 0) > Date.now();
+                      const dmBanActive = Number(u.dmBanUntil || 0) > Date.now();
+                      return (
+                        <tr key={u.id} className="hover:bg-[var(--surface)]/60 transition">
+                          <td className="py-3 pr-3">
+                            <div className="flex items-center gap-2.5 min-w-[200px]">
+                              {isSafeAvatarUrl(u.picture) ? (
+                                <img
+                                  src={u.picture}
+                                  alt={u.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-8 h-8 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
+                                />
+                              ) : (
+                                <span className="w-8 h-8 rounded-full bg-emeraldDeep text-goldLight text-xs font-bold flex items-center justify-center shrink-0">
+                                  {(u.name || u.email).slice(0, 1).toUpperCase()}
+                                </span>
+                              )}
+                              <div className="min-w-0">
+                                <p className="font-bold text-[var(--ink)] truncate">{u.name}</p>
+                                <p className="text-[11px] text-[var(--ink-muted)] truncate">{u.email}</p>
+                                {(commentBanActive || dmBanActive) && (
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {commentBanActive && (
+                                      <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                                        <Ban className="w-2.5 h-2.5" />
+                                        Komentar: {formatBanExpiryId(u.commentBanUntil)}
+                                      </span>
+                                    )}
+                                    {dmBanActive && (
+                                      <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                                        <Lock className="w-2.5 h-2.5" />
+                                        Inbox: {formatBanExpiryId(u.dmBanUntil)}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 font-semibold text-[var(--ink)] tabular-nums">
-                          {u.totalDzikir.toLocaleString('id-ID')}
-                        </td>
-                        <td className="py-3 px-3 font-semibold text-[var(--ink)] tabular-nums whitespace-nowrap">
-                          {formatDurationCompact(u.murotalSeconds)}
-                        </td>
-                        <td className="py-3 px-3 font-semibold text-[var(--ink)] tabular-nums">
-                          {u.bookmarkCount}
-                        </td>
-                        <td className="py-3 pl-3 text-right text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
-                          {formatDateShort(u.lastActiveAt)}
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="py-3 px-3 font-semibold text-[var(--ink)] tabular-nums">
+                            {u.totalDzikir.toLocaleString('id-ID')}
+                          </td>
+                          <td className="py-3 px-3 font-semibold text-[var(--ink)] tabular-nums whitespace-nowrap">
+                            {formatDurationCompact(u.murotalSeconds)}
+                          </td>
+                          <td className="py-3 px-3 font-semibold text-[var(--ink)] tabular-nums">
+                            {u.bookmarkCount}
+                          </td>
+                          <td className="py-3 px-3 text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
+                            {formatDateShort(u.lastActiveAt)}
+                          </td>
+                          <td className="py-3 pl-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRenameTarget({
+                                    id: u.id,
+                                    name: u.name,
+                                    email: u.email,
+                                    picture: u.picture || '',
+                                  });
+                                  setRenameDraft(u.name);
+                                  setResetPicDraft(false);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-emeraldDeep px-2.5 py-1.5 text-[10.5px] font-bold text-[var(--ink)] cursor-pointer transition"
+                                title="Ubah nama atau reset foto profil"
+                              >
+                                <UserCog className="w-3 h-3 text-[var(--primary-ink)]" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBanTarget({
+                                    id: u.id,
+                                    name: u.name,
+                                    email: u.email,
+                                    commentBanUntil: u.commentBanUntil,
+                                    dmBanUntil: u.dmBanUntil,
+                                    banReason: u.banReason,
+                                  });
+                                  setBanScope('both');
+                                  setBanDuration(commentBanActive || dmBanActive ? 'unblock' : '1d');
+                                  setBanReasonDraft(u.banReason || '');
+                                }}
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[10.5px] font-bold cursor-pointer transition ${
+                                  commentBanActive || dmBanActive
+                                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                    : 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20'
+                                }`}
+                                title="Atur blokir komentar / inbox"
+                              >
+                                <Ban className="w-3 h-3" />
+                                {commentBanActive || dmBanActive ? 'Kelola Blokir' : 'Blokir'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             )}
           </section>
+        )}
+
+        {/* COMMUNITY LOCK & USERNAME LIMITS */}
+        {section === 'community' && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!cloudAuth.token) return;
+              setSaving(true);
+              try {
+                const updated = await saveAdminSettings(cloudAuth.token, { community });
+                onConfigUpdated(updated);
+                if (updated.community) setCommunity(updated.community);
+                onToast('Pengaturan moderasi & komunitas disimpan');
+              } catch (err) {
+                onToast(extractApiErrorMessage(err, 'Gagal menyimpan pengaturan komunitas'));
+              } finally {
+                setSaving(false);
+              }
+            }}
+            className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-5"
+            style={{ boxShadow: 'var(--shadow-card)' }}
+          >
+            <div>
+              <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
+                Moderasi Komunitas &amp; Batas Ganti Nama
+              </h2>
+              <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                Kunci atau aktifkan komentar &amp; pesan langsung secara global, serta atur berapa kali pengguna boleh mengganti nama. Admin tetap dapat mengakses semua fitur saat dikunci.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {/* Toggle Comments */}
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 flex items-center justify-between gap-4">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]">
+                    {community.commentsEnabled ? (
+                      <Unlock className="w-4 h-4 text-emerald-500" />
+                    ) : (
+                      <Lock className="w-4 h-4 text-rose-500" />
+                    )}
+                    Komentar Doa &amp; Dzikir
+                  </div>
+                  <p className="text-[11.5px] text-[var(--ink-muted)]">
+                    {community.commentsEnabled
+                      ? 'Aktif — pengguna dapat menulis komentar & balasan.'
+                      : 'Dikunci — hanya Admin yang dapat menulis komentar.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCommunity((p) => ({ ...p, commentsEnabled: !p.commentsEnabled }))
+                  }
+                  className={`relative w-12 h-7 rounded-full transition-colors cursor-pointer shrink-0 ${
+                    community.commentsEnabled ? 'bg-emeraldDeep' : 'bg-slate-400 dark:bg-slate-700'
+                  }`}
+                  role="switch"
+                  aria-checked={community.commentsEnabled}
+                  aria-label="Aktifkan komentar"
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      community.commentsEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Toggle DM */}
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 flex items-center justify-between gap-4">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]">
+                    <MessageSquare
+                      className={`w-4 h-4 ${
+                        community.dmEnabled ? 'text-emerald-500' : 'text-rose-500'
+                      }`}
+                    />
+                    Pesan Langsung (Inbox)
+                  </div>
+                  <p className="text-[11.5px] text-[var(--ink-muted)]">
+                    {community.dmEnabled
+                      ? 'Aktif — pengguna dapat berkirim pesan pribadi.'
+                      : 'Dikunci — pengguna tidak dapat mengirim pesan baru.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCommunity((p) => ({ ...p, dmEnabled: !p.dmEnabled }))}
+                  className={`relative w-12 h-7 rounded-full transition-colors cursor-pointer shrink-0 ${
+                    community.dmEnabled ? 'bg-emeraldDeep' : 'bg-slate-400 dark:bg-slate-700'
+                  }`}
+                  role="switch"
+                  aria-checked={community.dmEnabled}
+                  aria-label="Aktifkan pesan langsung"
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      community.dmEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {/* Username Change Quota */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-bold text-[var(--ink)]">
+                    Izinkan Pengguna Mengganti Nama
+                  </p>
+                  <p className="text-[11.5px] text-[var(--ink-muted)]">
+                    Jika dimatikan, hanya Admin yang dapat mengubah nama pengguna.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCommunity((p) => ({
+                      ...p,
+                      allowUsernameChange: !p.allowUsernameChange,
+                    }))
+                  }
+                  className={`relative w-12 h-7 rounded-full transition-colors cursor-pointer shrink-0 ${
+                    community.allowUsernameChange
+                      ? 'bg-emeraldDeep'
+                      : 'bg-slate-400 dark:bg-slate-700'
+                  }`}
+                  role="switch"
+                  aria-checked={community.allowUsernameChange}
+                  aria-label="Izinkan ganti nama"
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      community.allowUsernameChange ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[var(--border-subtle)]">
+                <label className="space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">
+                    Batas Maksimal Ganti Nama
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={community.usernameChangeLimit}
+                    onChange={(e) =>
+                      setCommunity((p) => ({
+                        ...p,
+                        usernameChangeLimit: Math.max(
+                          0,
+                          Math.min(100, Number(e.target.value || 0))
+                        ),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-semibold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">Periode Hitung</span>
+                  <select
+                    value={community.usernameChangePeriod}
+                    onChange={(e) =>
+                      setCommunity((p) => ({
+                        ...p,
+                        usernameChangePeriod: e.target.value as UsernameChangePeriod,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-semibold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  >
+                    <option value="day">Per Hari</option>
+                    <option value="month">Per Bulan</option>
+                    <option value="year">Per Tahun</option>
+                  </select>
+                </label>
+              </div>
+              <p className="text-[11px] text-[var(--ink-muted)]">
+                Contoh: nilai <strong>{community.usernameChangeLimit}</strong> dengan periode{' '}
+                <strong>
+                  {community.usernameChangePeriod === 'day'
+                    ? 'Per Hari'
+                    : community.usernameChangePeriod === 'year'
+                      ? 'Per Tahun'
+                      : 'Per Bulan'}
+                </strong>{' '}
+                berarti setiap pengguna dapat mengganti nama hingga {community.usernameChangeLimit}× dalam 1{' '}
+                {community.usernameChangePeriod === 'day'
+                  ? 'hari'
+                  : community.usernameChangePeriod === 'year'
+                    ? 'tahun'
+                    : 'bulan'}
+                .
+              </p>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan Pengaturan Moderasi'}
+              </button>
+            </div>
+          </form>
         )}
 
         {/* MENU ORDER MANAGER */}
@@ -2353,15 +2691,23 @@ export function AdminPanelView({
           </div>
         )}
 
-        {/* COMMENT REPORTS MODERATION */}
+        {/* REPORTS MODERATION (COMMENTS & PROFILES) */}
         {section === 'reports' && (() => {
-          const openCount = commentReports.filter((r) => r.status === 'open').length;
-          const resolvedCount = commentReports.filter((r) => r.status === 'resolved').length;
-          const dismissedCount = commentReports.filter((r) => r.status === 'dismissed').length;
-          const visibleReports =
+          const openCommentCount = commentReports.filter((r) => r.status === 'open').length;
+          const resolvedCommentCount = commentReports.filter((r) => r.status === 'resolved').length;
+          const dismissedCommentCount = commentReports.filter((r) => r.status === 'dismissed').length;
+          const visibleCommentReports =
             reportFilter === 'all'
               ? commentReports
               : commentReports.filter((r) => r.status === reportFilter);
+
+          const openProfileCount = profileReports.filter((r) => r.status === 'open').length;
+          const resolvedProfileCount = profileReports.filter((r) => r.status === 'resolved').length;
+          const dismissedProfileCount = profileReports.filter((r) => r.status === 'dismissed').length;
+          const visibleProfileReports =
+            reportFilter === 'all'
+              ? profileReports
+              : profileReports.filter((r) => r.status === reportFilter);
 
           const handleResolveReport = async (
             reportId: string,
@@ -2385,151 +2731,362 @@ export function AdminPanelView({
             }
           };
 
+          const handleResolveProfileReport = async (
+            reportId: string,
+            action: 'resolve' | 'dismiss'
+          ) => {
+            if (!cloudAuth.token) return;
+            setReportBusyId(reportId);
+            try {
+              const nextReports = await resolveAdminProfileReport(cloudAuth.token, reportId, action);
+              setProfileReports(nextReports);
+              onToast(action === 'resolve' ? 'Laporan profil diselesaikan' : 'Laporan profil diabaikan');
+            } catch {
+              onToast('Gagal memproses laporan profil');
+            } finally {
+              setReportBusyId(null);
+            }
+          };
+
           return (
             <section
               className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-4"
               style={{ boxShadow: 'var(--shadow-card)' }}
             >
-              <div>
-                <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
-                  Laporan Komentar Pengguna
-                </h2>
-                <p className="text-xs text-[var(--ink-muted)]">
-                  Tinjau komentar yang dilaporkan oleh pengguna pada halaman Doa &amp; Dzikir. Menghapus komentar di sini otomatis menghapusnya secara real-time di semua pengguna.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: `Semua (${commentReports.length})` },
-                    { id: 'open', label: `Terbuka (${openCount})` },
-                    { id: 'resolved', label: `Selesai (${resolvedCount})` },
-                    { id: 'dismissed', label: `Diabaikan (${dismissedCount})` },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setReportFilter(f.id)}
-                    className={`rounded-lg px-3 py-1.5 text-[11px] font-bold border cursor-pointer transition ${
-                      reportFilter === f.id
-                        ? 'bg-emeraldDeep text-white border-emeraldDeep'
-                        : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-
-              {visibleReports.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] py-10 px-4 text-center space-y-1">
-                  <Flag className="w-6 h-6 text-[var(--ink-muted)] mx-auto opacity-60" />
-                  <p className="text-xs font-bold text-[var(--ink)]">
-                    Belum ada laporan komentar pada kategori ini.
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
+                    Pusat Laporan Pengguna
+                  </h2>
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    Tinjau laporan komentar maupun profil pengguna yang melanggar aturan komunitas.
                   </p>
                 </div>
-              ) : (
-                <ul className="space-y-3">
-                  {visibleReports.map((rpt) => {
-                    const isBusy = reportBusyId === rpt.id;
-                    const statusStyle =
-                      rpt.status === 'open'
-                        ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/30'
-                        : rpt.status === 'resolved'
-                          ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
-                          : 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30';
-                    const statusText =
-                      rpt.status === 'open'
-                        ? 'Perlu Ditinjau'
-                        : rpt.status === 'resolved'
-                          ? 'Selesai'
-                          : 'Diabaikan';
-                    return (
-                      <li
-                        key={rpt.id}
-                        className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5"
+                <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-1 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReportSubTab('comments');
+                      setReportFilter('all');
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition ${
+                      reportSubTab === 'comments'
+                        ? 'bg-emeraldDeep text-white'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    Laporan Komentar ({openCommentCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReportSubTab('profiles');
+                      setReportFilter('all');
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition ${
+                      reportSubTab === 'profiles'
+                        ? 'bg-emeraldDeep text-white'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    Laporan Profil ({openProfileCount})
+                  </button>
+                </div>
+              </div>
+
+              {reportSubTab === 'comments' ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'all', label: `Semua (${commentReports.length})` },
+                        { id: 'open', label: `Terbuka (${openCommentCount})` },
+                        { id: 'resolved', label: `Selesai (${resolvedCommentCount})` },
+                        { id: 'dismissed', label: `Diabaikan (${dismissedCommentCount})` },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setReportFilter(f.id)}
+                        className={`rounded-lg px-3 py-1.5 text-[11px] font-bold border cursor-pointer transition ${
+                          reportFilter === f.id
+                            ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                            : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                        }`}
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${statusStyle}`}>
-                                {statusText}
-                              </span>
-                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--surface-strong)] border border-[var(--border-subtle)] text-[var(--ink-muted)]">
-                                {rpt.itemKind === 'dzikir' ? 'Dzikir' : 'Doa'} · {rpt.itemId}
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {visibleCommentReports.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] py-10 px-4 text-center space-y-1">
+                      <Flag className="w-6 h-6 text-[var(--ink-muted)] mx-auto opacity-60" />
+                      <p className="text-xs font-bold text-[var(--ink)]">
+                        Belum ada laporan komentar pada kategori ini.
+                      </p>
+                    </div>
+                  ) : (
+                    <ul className="space-y-3">
+                      {visibleCommentReports.map((rpt) => {
+                        const isBusy = reportBusyId === rpt.id;
+                        const statusStyle =
+                          rpt.status === 'open'
+                            ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/30'
+                            : rpt.status === 'resolved'
+                              ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                              : 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30';
+                        const statusText =
+                          rpt.status === 'open'
+                            ? 'Perlu Ditinjau'
+                            : rpt.status === 'resolved'
+                              ? 'Selesai'
+                              : 'Diabaikan';
+                        return (
+                          <li
+                            key={rpt.id}
+                            className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${statusStyle}`}>
+                                    {statusText}
+                                  </span>
+                                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--surface-strong)] border border-[var(--border-subtle)] text-[var(--ink-muted)]">
+                                    {rpt.itemKind === 'dzikir' ? 'Dzikir' : 'Doa'} · {rpt.itemId}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-[var(--ink-muted)]">
+                                  Dilaporkan oleh <strong className="text-[var(--ink)]">{rpt.reporterName || 'Pengguna'}</strong> ·{' '}
+                                  {new Date(rpt.createdAt).toLocaleString('id-ID', {
+                                    dateStyle: 'medium',
+                                    timeStyle: 'short',
+                                  })}
+                                </p>
+                              </div>
+
+                              {onOpenSocialItem && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenSocialItem(rpt.itemKind, rpt.itemId)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-emeraldDeep px-2.5 py-1.5 text-[11px] font-bold text-[var(--primary-ink)] cursor-pointer transition shrink-0"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  Buka Halaman
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                              <strong>Alasan laporan:</strong> {rpt.reason}
+                            </div>
+
+                            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2.5 space-y-1">
+                              <p className="text-[11px] font-bold text-[var(--ink-muted)]">
+                                Komentar oleh <span className="text-[var(--ink)]">{rpt.commentAuthorName || 'Pengguna'}</span>:
+                              </p>
+                              <p className="text-xs text-[var(--ink)] whitespace-pre-wrap break-words leading-relaxed">
+                                &ldquo;{rpt.commentContent}&rdquo;
+                              </p>
+                            </div>
+
+                            {rpt.status === 'open' && (
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleResolveReport(rpt.id, 'delete_comment')}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  {isBusy ? 'Memproses...' : 'Hapus Komentar & Selesaikan'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleResolveReport(rpt.id, 'resolve')}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-emeraldDeep/40 bg-emeraldDeep/10 hover:bg-emeraldDeep/20 text-[var(--primary-ink)] px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  Tandai Selesai
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleResolveReport(rpt.id, 'dismiss')}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink-muted)] hover:text-[var(--ink)] px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  Abaikan
+                                </button>
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'all', label: `Semua (${profileReports.length})` },
+                        { id: 'open', label: `Terbuka (${openProfileCount})` },
+                        { id: 'resolved', label: `Selesai (${resolvedProfileCount})` },
+                        { id: 'dismissed', label: `Diabaikan (${dismissedProfileCount})` },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setReportFilter(f.id)}
+                        className={`rounded-lg px-3 py-1.5 text-[11px] font-bold border cursor-pointer transition ${
+                          reportFilter === f.id
+                            ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                            : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {visibleProfileReports.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] py-10 px-4 text-center space-y-1">
+                      <Users className="w-6 h-6 text-[var(--ink-muted)] mx-auto opacity-60" />
+                      <p className="text-xs font-bold text-[var(--ink)]">
+                        Belum ada laporan profil pada kategori ini.
+                      </p>
+                    </div>
+                  ) : (
+                    <ul className="space-y-3">
+                      {visibleProfileReports.map((rpt) => {
+                        const isBusy = reportBusyId === rpt.id;
+                        const statusStyle =
+                          rpt.status === 'open'
+                            ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/30'
+                            : rpt.status === 'resolved'
+                              ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                              : 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30';
+                        const statusText =
+                          rpt.status === 'open'
+                            ? 'Perlu Ditinjau'
+                            : rpt.status === 'resolved'
+                              ? 'Selesai'
+                              : 'Diabaikan';
+                        return (
+                          <li
+                            key={rpt.id}
+                            className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="flex items-center gap-3 min-w-0">
+                                {isSafeAvatarUrl(rpt.reportedUserPicture) ? (
+                                  <img
+                                    src={rpt.reportedUserPicture}
+                                    alt={rpt.reportedUserName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-10 h-10 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
+                                  />
+                                ) : (
+                                  <span className="w-10 h-10 rounded-full bg-emeraldDeep text-goldLight text-sm font-bold flex items-center justify-center shrink-0">
+                                    {(rpt.reportedUserName || 'P').slice(0, 1).toUpperCase()}
+                                  </span>
+                                )}
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${statusStyle}`}>
+                                      {statusText}
+                                    </span>
+                                    <p className="text-xs font-extrabold text-[var(--ink)] truncate">
+                                      {rpt.reportedUserName}
+                                    </p>
+                                  </div>
+                                  <p className="text-[11px] text-[var(--ink-muted)] truncate">
+                                    {rpt.reportedUserEmail} · Dilaporkan oleh <strong className="text-[var(--ink)]">{rpt.reporterName}</strong>
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="text-[10.5px] text-[var(--ink-muted)] shrink-0">
+                                {new Date(rpt.createdAt).toLocaleString('id-ID', {
+                                  dateStyle: 'medium',
+                                  timeStyle: 'short',
+                                })}
                               </span>
                             </div>
-                            <p className="text-[11px] text-[var(--ink-muted)]">
-                              Dilaporkan oleh <strong className="text-[var(--ink)]">{rpt.reporterName || 'Pengguna'}</strong> ·{' '}
-                              {new Date(rpt.createdAt).toLocaleString('id-ID', {
-                                dateStyle: 'medium',
-                                timeStyle: 'short',
-                              })}
-                            </p>
-                          </div>
 
-                          {onOpenSocialItem && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenSocialItem(rpt.itemKind, rpt.itemId)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-emeraldDeep px-2.5 py-1.5 text-[11px] font-bold text-[var(--primary-ink)] cursor-pointer transition shrink-0"
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                              Buka Halaman
-                            </button>
-                          )}
-                        </div>
+                            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                              <strong>Alasan laporan:</strong> {rpt.reason}
+                            </div>
 
-                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-                          <strong>Alasan laporan:</strong> {rpt.reason}
-                        </div>
-
-                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2.5 space-y-1">
-                          <p className="text-[11px] font-bold text-[var(--ink-muted)]">
-                            Komentar oleh <span className="text-[var(--ink)]">{rpt.commentAuthorName || 'Pengguna'}</span>:
-                          </p>
-                          <p className="text-xs text-[var(--ink)] whitespace-pre-wrap break-words leading-relaxed">
-                            &ldquo;{rpt.commentContent}&rdquo;
-                          </p>
-                        </div>
-
-                        {rpt.status === 'open' && (
-                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleResolveReport(rpt.id, 'delete_comment')}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              {isBusy ? 'Memproses...' : 'Hapus Komentar & Selesaikan'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleResolveReport(rpt.id, 'resolve')}
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-emeraldDeep/40 bg-emeraldDeep/10 hover:bg-emeraldDeep/20 text-[var(--primary-ink)] px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              Tandai Selesai
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleResolveReport(rpt.id, 'dismiss')}
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink-muted)] hover:text-[var(--ink)] px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                              Abaikan
-                            </button>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRenameTarget({
+                                    id: rpt.reportedUserId,
+                                    name: rpt.reportedUserName,
+                                    email: rpt.reportedUserEmail,
+                                    picture: rpt.reportedUserPicture || '',
+                                  });
+                                  setRenameDraft(rpt.reportedUserName);
+                                  setResetPicDraft(false);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-emeraldDeep px-3 py-2 text-xs font-bold text-[var(--ink)] cursor-pointer"
+                              >
+                                <UserCog className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
+                                Edit Nama / Foto
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBanTarget({
+                                    id: rpt.reportedUserId,
+                                    name: rpt.reportedUserName,
+                                    email: rpt.reportedUserEmail,
+                                  });
+                                  setBanScope('both');
+                                  setBanDuration('7d');
+                                  setBanReasonDraft(rpt.reason);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 px-3 py-2 text-xs font-bold cursor-pointer"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                                Blokir Pengguna
+                              </button>
+                              {rpt.status === 'open' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleResolveProfileReport(rpt.id, 'resolve')}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    Tandai Selesai
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleResolveProfileReport(rpt.id, 'dismiss')}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink-muted)] hover:text-[var(--ink)] px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                    Abaikan
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
               )}
             </section>
           );
@@ -4092,6 +4649,268 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
           </form>
         )}
       </div>
+
+      {/* Rename User & Reset Avatar Modal */}
+      {renameTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+          onClick={() => setRenameTarget(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!cloudAuth.token) return;
+              const trimmed = renameDraft.trim();
+              if (trimmed.length < 2) {
+                onToast('Nama minimal 2 karakter');
+                return;
+              }
+              setRenameBusy(true);
+              try {
+                const updated = await renameAdminUser(cloudAuth.token, {
+                  userId: renameTarget.id,
+                  name: trimmed,
+                  resetPicture: resetPicDraft,
+                });
+                setData((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        users: prev.users.map((u) =>
+                          u.id === updated.id
+                            ? { ...u, name: updated.name, picture: updated.picture }
+                            : u
+                        ),
+                      }
+                    : prev
+                );
+                setProfileReports((prev) =>
+                  prev.map((r) =>
+                    r.reportedUserId === updated.id
+                      ? { ...r, reportedUserName: updated.name, reportedUserPicture: updated.picture }
+                      : r
+                  )
+                );
+                onToast('Profil pengguna berhasil diperbarui');
+                setRenameTarget(null);
+              } catch (err) {
+                onToast(extractApiErrorMessage(err, 'Gagal memperbarui pengguna'));
+              } finally {
+                setRenameBusy(false);
+              }
+            }}
+            className="glass-panel rounded-3xl w-full max-w-sm p-5 border border-[var(--border-subtle)] shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-[var(--ink)]">
+                  Edit Nama / Foto Pengguna
+                </h3>
+                <p className="text-[11px] text-[var(--ink-muted)] truncate">
+                  {renameTarget.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRenameTarget(null)}
+                className="p-1.5 rounded-xl text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                aria-label="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-[var(--ink)]">Nama Baru</span>
+              <input
+                type="text"
+                maxLength={40}
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+              />
+            </label>
+
+            <label className="flex items-center gap-2 text-xs text-[var(--ink)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={resetPicDraft}
+                onChange={(e) => setResetPicDraft(e.target.checked)}
+                className="accent-rose-500"
+              />
+              <span>Hapus / reset foto profil pengguna ini</span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRenameTarget(null)}
+                className="rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-bold text-[var(--ink-muted)] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={renameBusy}
+                className="rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                {renameBusy ? 'Menyimpan...' : 'Simpan'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Moderate / Block User Modal */}
+      {banTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+          onClick={() => setBanTarget(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!cloudAuth.token) return;
+              setBanBusy(true);
+              try {
+                const mod = await moderateAdminUser(cloudAuth.token, {
+                  userId: banTarget.id,
+                  target: banScope,
+                  duration: banDuration,
+                  reason: banReasonDraft.trim(),
+                });
+                setData((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        users: prev.users.map((u) =>
+                          u.id === mod.userId
+                            ? {
+                                ...u,
+                                commentBanUntil: mod.commentBanUntil,
+                                dmBanUntil: mod.dmBanUntil,
+                                banReason: mod.banReason,
+                              }
+                            : u
+                        ),
+                      }
+                    : prev
+                );
+                onToast(
+                  banDuration === 'unblock'
+                    ? 'Blokir pengguna dibuka'
+                    : banDuration === 'permanent'
+                      ? 'Pengguna diblokir permanen'
+                      : 'Pengguna berhasil dibatasi'
+                );
+                setBanTarget(null);
+              } catch (err) {
+                onToast(extractApiErrorMessage(err, 'Gagal memperbarui status blokir'));
+              } finally {
+                setBanBusy(false);
+              }
+            }}
+            className="glass-panel rounded-3xl w-full max-w-sm p-5 border border-[var(--border-subtle)] shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-[var(--ink)]">
+                  Blokir / Batasi Pengguna
+                </h3>
+                <p className="text-[11px] text-[var(--ink-muted)] truncate">
+                  {banTarget.name} · {banTarget.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBanTarget(null)}
+                className="p-1.5 rounded-xl text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-white/10 cursor-pointer"
+                aria-label="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-[var(--ink)]">Cakupan Blokir</span>
+              <select
+                value={banScope}
+                onChange={(e) => setBanScope(e.target.value as 'comment' | 'dm' | 'both')}
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-semibold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+              >
+                <option value="both">Komentar &amp; Pesan Langsung (Inbox)</option>
+                <option value="comment">Hanya Komentar</option>
+                <option value="dm">Hanya Pesan Langsung (Inbox)</option>
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-[var(--ink)]">Durasi</span>
+              <select
+                value={banDuration}
+                onChange={(e) =>
+                  setBanDuration(
+                    e.target.value as '1h' | '1d' | '7d' | '30d' | 'permanent' | 'unblock'
+                  )
+                }
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-semibold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+              >
+                <option value="1h">1 Jam</option>
+                <option value="1d">1 Hari</option>
+                <option value="7d">7 Hari</option>
+                <option value="30d">30 Hari</option>
+                <option value="permanent">Permanen</option>
+                <option value="unblock">Buka Blokir</option>
+              </select>
+            </label>
+
+            {banDuration !== 'unblock' && (
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-[var(--ink)]">Alasan (opsional)</span>
+                <textarea
+                  rows={2}
+                  maxLength={240}
+                  value={banReasonDraft}
+                  onChange={(e) => setBanReasonDraft(e.target.value)}
+                  placeholder="Contoh: Spam berulang di komentar atau pesan..."
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                />
+              </label>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setBanTarget(null)}
+                className="rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-bold text-[var(--ink-muted)] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={banBusy}
+                className={`rounded-xl px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60 ${
+                  banDuration === 'unblock'
+                    ? 'bg-emeraldDeep hover:bg-emeraldDark'
+                    : 'bg-rose-600 hover:bg-rose-500'
+                }`}
+              >
+                {banBusy
+                  ? 'Memproses...'
+                  : banDuration === 'unblock'
+                    ? 'Buka Blokir'
+                    : 'Terapkan Blokir'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

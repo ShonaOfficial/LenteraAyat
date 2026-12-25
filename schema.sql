@@ -132,3 +132,80 @@ CREATE TABLE IF NOT EXISTS la_comment_reports (
 
 CREATE INDEX IF NOT EXISTS idx_la_comment_reports_status ON la_comment_reports(status, created_at);
 
+CREATE TABLE IF NOT EXISTS la_social_comment_likes (
+  comment_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (comment_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_comment_likes_comment ON la_social_comment_likes(comment_id);
+
+CREATE TABLE IF NOT EXISTS la_direct_messages (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL,
+  recipient_id TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  read_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_dm_conv ON la_direct_messages(conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_la_dm_recipient ON la_direct_messages(recipient_id, read_at);
+
+CREATE TABLE IF NOT EXISTS la_notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  actor_id TEXT NOT NULL DEFAULT '',
+  actor_name TEXT NOT NULL DEFAULT '',
+  actor_picture TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  target_kind TEXT NOT NULL DEFAULT '',
+  target_item_id TEXT NOT NULL DEFAULT '',
+  target_peer_id TEXT NOT NULL DEFAULT '',
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_notifications_user ON la_notifications(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS la_user_moderation (
+  user_id TEXT PRIMARY KEY,
+  comment_ban_until INTEGER NOT NULL DEFAULT 0,
+  dm_ban_until INTEGER NOT NULL DEFAULT 0,
+  ban_reason TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS la_user_name_changes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  old_name TEXT NOT NULL DEFAULT '',
+  new_name TEXT NOT NULL DEFAULT '',
+  changed_by TEXT NOT NULL DEFAULT 'user',
+  created_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_name_changes_user ON la_user_name_changes(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS la_profile_reports (
+  id TEXT PRIMARY KEY,
+  reported_user_id TEXT NOT NULL,
+  reported_user_name TEXT NOT NULL DEFAULT '',
+  reported_user_email TEXT NOT NULL DEFAULT '',
+  reported_user_picture TEXT NOT NULL DEFAULT '',
+  reporter_id TEXT NOT NULL,
+  reporter_name TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  resolved_at INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (reported_user_id, reporter_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_profile_reports_status ON la_profile_reports(status, created_at);
+
+

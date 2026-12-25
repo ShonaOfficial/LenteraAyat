@@ -748,9 +748,235 @@ async function ensureSchema(db) {
       UNIQUE (comment_id, reporter_id)
     )`,
     `CREATE INDEX IF NOT EXISTS idx_la_comment_reports_status ON la_comment_reports(status, created_at)`,
+    `CREATE TABLE IF NOT EXISTS la_social_comment_likes (
+      comment_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (comment_id, user_id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_comment_likes_comment ON la_social_comment_likes(comment_id)`,
+    `CREATE TABLE IF NOT EXISTS la_direct_messages (
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL,
+      sender_id TEXT NOT NULL,
+      recipient_id TEXT NOT NULL,
+      content TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT 0,
+      read_at INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_dm_conv ON la_direct_messages(conversation_id, created_at)`,
+    `CREATE INDEX IF NOT EXISTS idx_la_dm_recipient ON la_direct_messages(recipient_id, read_at)`,
+    `CREATE TABLE IF NOT EXISTS la_notifications (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      actor_id TEXT NOT NULL DEFAULT '',
+      actor_name TEXT NOT NULL DEFAULT '',
+      actor_picture TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      target_kind TEXT NOT NULL DEFAULT '',
+      target_item_id TEXT NOT NULL DEFAULT '',
+      target_peer_id TEXT NOT NULL DEFAULT '',
+      is_read INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_notifications_user ON la_notifications(user_id, created_at)`,
+    `CREATE TABLE IF NOT EXISTS la_user_moderation (
+      user_id TEXT PRIMARY KEY,
+      comment_ban_until INTEGER NOT NULL DEFAULT 0,
+      dm_ban_until INTEGER NOT NULL DEFAULT 0,
+      ban_reason TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS la_user_name_changes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      old_name TEXT NOT NULL DEFAULT '',
+      new_name TEXT NOT NULL DEFAULT '',
+      changed_by TEXT NOT NULL DEFAULT 'user',
+      created_at INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_name_changes_user ON la_user_name_changes(user_id, created_at)`,
+    `CREATE TABLE IF NOT EXISTS la_profile_reports (
+      id TEXT PRIMARY KEY,
+      reported_user_id TEXT NOT NULL,
+      reported_user_name TEXT NOT NULL DEFAULT '',
+      reported_user_email TEXT NOT NULL DEFAULT '',
+      reported_user_picture TEXT NOT NULL DEFAULT '',
+      reporter_id TEXT NOT NULL,
+      reporter_name TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at INTEGER NOT NULL DEFAULT 0,
+      resolved_at INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (reported_user_id, reporter_id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_profile_reports_status ON la_profile_reports(status, created_at)`,
   ];
   await db.batch(statements.map((sql) => db.prepare(sql)));
   schemaInitialized = true;
+}
+
+const DEFAULT_COMMUNITY = {
+  commentsEnabled: true,
+  dmEnabled: true,
+  allowUsernameChange: true,
+  usernameChangeLimit: 2,
+  usernameChangePeriod: 'month',
+};
+const PERMANENT_BAN_TS = 4102444800000;
+
+function sanitizeCommunityConfig(raw) {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const periodRaw = String(obj.usernameChangePeriod || DEFAULT_COMMUNITY.usernameChangePeriod);
+  const usernameChangePeriod = periodRaw === 'day' || periodRaw === 'year' ? periodRaw : 'month';
+  const rawLimit = Number(obj.usernameChangeLimit);
+  const usernameChangeLimit = Number.isFinite(rawLimit)
+    ? Math.max(0, Math.min(100, Math.floor(rawLimit)))
+    : DEFAULT_COMMUNITY.usernameChangeLimit;
+  return {
+    commentsEnabled: obj.commentsEnabled !== false,
+    dmEnabled: obj.dmEnabled !== false,
+    allowUsernameChange: obj.allowUsernameChange !== false,
+    usernameChangeLimit,
+    usernameChangePeriod,
+  };
+}
+
+function isSafeAvatarUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^https:\/\//i.test(val) && val.length <= 500) return val;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 240000) {
+    return val;
+  }
+  return '';
+}
+
+function sanitizeDisplayName(raw) {
+  return String(raw || '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+}
+
+function getPeriodWindowMs(period) {
+  if (period === 'day') return 24 * 60 * 60 * 1000;
+  if (period === 'year') return 365 * 24 * 60 * 60 * 1000;
+  return 30 * 24 * 60 * 60 * 1000;
+}
+
+function getConversationId(userA, userB) {
+  return [String(userA), String(userB)].sort().join('__');
+}
+
+async function readCommunityConfig(db) {
+  const row = await db.prepare('SELECT value_json FROM la_app_settings WHERE key = ?').bind('community').first();
+  return sanitizeCommunityConfig(safeJsonParse(row?.value_json, null));
+}
+
+async function getUserModerationSnapshotDb(db, userId) {
+  const [modRow, community] = await Promise.all([
+    db.prepare('SELECT comment_ban_until, dm_ban_until, ban_reason FROM la_user_moderation WHERE user_id = ? LIMIT 1')
+      .bind(userId)
+      .first(),
+    readCommunityConfig(db),
+  ]);
+  const cutoff = Date.now() - getPeriodWindowMs(community.usernameChangePeriod);
+  const cntRow = await db
+    .prepare(`SELECT COUNT(*) AS cnt FROM la_user_name_changes WHERE user_id = ? AND changed_by = 'user' AND created_at >= ?`)
+    .bind(userId, cutoff)
+    .first();
+  const used = Number(cntRow?.cnt || 0);
+  return {
+    commentBanUntil: Number(modRow?.comment_ban_until || 0),
+    dmBanUntil: Number(modRow?.dm_ban_until || 0),
+    banReason: String(modRow?.ban_reason || ''),
+    nameChangesUsed: used,
+    nameChangeLimit: community.usernameChangeLimit,
+    nameChangePeriod: community.usernameChangePeriod,
+    nameChangeRemaining: Math.max(0, community.usernameChangeLimit - used),
+  };
+}
+
+async function countUnreadForUserDb(db, userId) {
+  const [dmRow, ntfRow] = await Promise.all([
+    db.prepare('SELECT COUNT(*) AS cnt FROM la_direct_messages WHERE recipient_id = ? AND read_at = 0').bind(userId).first(),
+    db.prepare('SELECT COUNT(*) AS cnt FROM la_notifications WHERE user_id = ? AND is_read = 0').bind(userId).first(),
+  ]);
+  return {
+    unreadDm: Number(dmRow?.cnt || 0),
+    unreadNotif: Number(ntfRow?.cnt || 0),
+  };
+}
+
+async function pushNotificationDb(db, userId, payload) {
+  if (!userId) return;
+  const now = Date.now();
+  const id = `ntf_${now}_${crypto.randomUUID().slice(0, 8)}`;
+  await db
+    .prepare(
+      `INSERT INTO la_notifications
+        (id, user_id, type, actor_id, actor_name, actor_picture, title, body, target_kind, target_item_id, target_peer_id, is_read, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+    )
+    .bind(
+      id,
+      String(userId),
+      String(payload.type || 'moderation'),
+      String(payload.actorId || ''),
+      String(payload.actorName || '').slice(0, 100),
+      String(payload.actorPicture || '').slice(0, 500),
+      String(payload.title || '').slice(0, 140),
+      String(payload.body || '').slice(0, 240),
+      String(payload.targetKind || ''),
+      String(payload.targetItemId || ''),
+      String(payload.targetPeerId || ''),
+      now
+    )
+    .run();
+}
+
+async function propagateUserIdentityDb(db, userId, newName, newPicture) {
+  await db.batch([
+    db.prepare('UPDATE la_social_comments SET author_name = ?, author_picture = ? WHERE author_id = ?')
+      .bind(newName, newPicture, userId),
+    db.prepare('UPDATE la_social_comments SET reply_to_name = ? WHERE reply_to_user_id = ?')
+      .bind(newName, userId),
+    db.prepare('UPDATE la_comment_reports SET comment_author_name = ? WHERE comment_author_id = ?')
+      .bind(newName, userId),
+    db.prepare('UPDATE la_profile_reports SET reported_user_name = ?, reported_user_picture = ? WHERE reported_user_id = ?')
+      .bind(newName, newPicture, userId),
+  ]);
+}
+
+function mapProfileReportRow(r) {
+  return {
+    id: String(r.id),
+    reportedUserId: String(r.reported_user_id),
+    reportedUserName: String(r.reported_user_name || ''),
+    reportedUserEmail: String(r.reported_user_email || ''),
+    reportedUserPicture: String(r.reported_user_picture || ''),
+    reporterId: String(r.reporter_id || ''),
+    reporterName: String(r.reporter_name || ''),
+    reason: String(r.reason || ''),
+    status: r.status === 'resolved' || r.status === 'dismissed' ? r.status : 'open',
+    createdAt: Number(r.created_at || 0),
+    resolvedAt: Number(r.resolved_at || 0),
+  };
+}
+
+async function listProfileReportsDb(db) {
+  const res = await db
+    .prepare(
+      `SELECT * FROM la_profile_reports
+       ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'resolved' THEN 1 ELSE 2 END, created_at DESC
+       LIMIT 300`
+    )
+    .all();
+  return (res.results || []).map(mapProfileReportRow);
 }
 
 const SOCIAL_ITEM_ID_RE = /^[A-Za-z0-9_.\-:]{1,120}$/;
@@ -828,12 +1054,48 @@ async function readSocialSummary(db, viewerUserId) {
   return map;
 }
 
-async function listCommentsForItemDb(db, itemId) {
+async function listCommentsForItemDb(db, itemId, viewerUserId = null) {
   const res = await db
     .prepare('SELECT * FROM la_social_comments WHERE item_id = ? ORDER BY created_at ASC')
     .bind(itemId)
     .all();
-  return (res.results || []).map(mapSocialCommentRow);
+  const rows = res.results || [];
+  if (rows.length === 0) return [];
+  const likesRes = await db
+    .prepare(
+      `SELECT cl.comment_id, COUNT(*) AS cnt
+       FROM la_social_comment_likes cl
+       INNER JOIN la_social_comments c ON c.id = cl.comment_id
+       WHERE c.item_id = ?
+       GROUP BY cl.comment_id`
+    )
+    .bind(itemId)
+    .all();
+  const likeCountMap = new Map();
+  for (const r of likesRes.results || []) {
+    likeCountMap.set(String(r.comment_id), Number(r.cnt || 0));
+  }
+  const myLikedSet = new Set();
+  if (viewerUserId) {
+    const myRes = await db
+      .prepare(
+        `SELECT cl.comment_id
+         FROM la_social_comment_likes cl
+         INNER JOIN la_social_comments c ON c.id = cl.comment_id
+         WHERE c.item_id = ? AND cl.user_id = ?`
+      )
+      .bind(itemId, viewerUserId)
+      .all();
+    for (const r of myRes.results || []) myLikedSet.add(String(r.comment_id));
+  }
+  return rows.map((r) => {
+    const c = mapSocialCommentRow(r);
+    return {
+      ...c,
+      likeCount: likeCountMap.get(c.id) || 0,
+      likedByMe: myLikedSet.has(c.id),
+    };
+  });
 }
 
 async function listCommentReportsDb(db) {
@@ -968,8 +1230,8 @@ async function readGlobalStats(db) {
 
 async function readAppConfig(db) {
   const rows = await db
-    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?, ?, ?, ?, ?, ?)')
-    .bind('announcement', 'changelog', 'doaList', 'support', 'memorial', 'menuOrder', 'seo')
+    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind('announcement', 'changelog', 'doaList', 'support', 'memorial', 'menuOrder', 'seo', 'community')
     .all();
 
   const map = new Map();
@@ -997,6 +1259,7 @@ async function readAppConfig(db) {
     memorial: sanitizeMemorialConfig(map.get('memorial')),
     menuOrder: sanitizeMenuOrder(map.get('menuOrder')),
     seo: sanitizeSeoConfig(map.get('seo')),
+    community: sanitizeCommunityConfig(map.get('community')),
   };
 }
 
@@ -1135,10 +1398,21 @@ async function handleApi(request, env, path) {
       .bind(session.user_id)
       .all();
 
-    const globalStats = await readGlobalStats(env.DB);
+    const [globalStats, moderation] = await Promise.all([
+      readGlobalStats(env.DB),
+      getUserModerationSnapshotDb(env.DB, session.user_id),
+    ]);
     return jsonResponse(request, {
       ok: true,
       isAdmin: isAdminEmail(session.email, env),
+      user: {
+        id: session.user_id,
+        email: session.email,
+        name: session.name,
+        picture: session.picture || '',
+        isAdmin: isAdminEmail(session.email, env),
+        moderation,
+      },
       progress: {
         bookmarks: safeJsonParse(row?.bookmarks_json, []),
         lastRead: safeJsonParse(row?.last_read_json, null),
@@ -1427,9 +1701,9 @@ async function handleApi(request, env, path) {
             } else {
               const [stats, comments] = await Promise.all([
                 readSocialStatsForItem(env.DB, channelKey, null),
-                listCommentsForItemDb(env.DB, channelKey),
+                listCommentsForItemDb(env.DB, channelKey, null),
               ]);
-              const sig = `${stats.likeCount}:${stats.commentCount}:${stats.shareCount}:${comments.map((c) => c.id).join(',')}`;
+              const sig = `${stats.likeCount}:${stats.commentCount}:${stats.shareCount}:${comments.map((c) => `${c.id}:${c.likeCount || 0}`).join(',')}`;
               if (lastSig && sig !== lastSig) {
                 sendEvent('sync:item', { itemId: channelKey, stats, comments });
               }
@@ -1475,11 +1749,12 @@ async function handleApi(request, env, path) {
       return jsonResponse(request, { ok: false, error: 'INVALID_ITEM_ID' }, 400);
     }
     const session = await requireSession(request, env.DB);
-    const [stats, comments] = await Promise.all([
+    const [stats, comments, community] = await Promise.all([
       readSocialStatsForItem(env.DB, itemId, session?.user_id || null),
-      listCommentsForItemDb(env.DB, itemId),
+      listCommentsForItemDb(env.DB, itemId, session?.user_id || null),
+      readCommunityConfig(env.DB),
     ]);
-    return jsonResponse(request, { ok: true, stats, comments });
+    return jsonResponse(request, { ok: true, stats, comments, commentsEnabled: community.commentsEnabled });
   }
 
   if (path === '/api/social/share' && request.method === 'POST') {
@@ -1535,6 +1810,29 @@ async function handleApi(request, env, path) {
   if (path === '/api/social/comments' && request.method === 'POST') {
     const session = await requireSession(request, env.DB);
     if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const isAdmin = isAdminEmail(session.email, env);
+    const [community, modRow] = await Promise.all([
+      readCommunityConfig(env.DB),
+      env.DB.prepare('SELECT comment_ban_until, ban_reason FROM la_user_moderation WHERE user_id = ? LIMIT 1')
+        .bind(session.user_id)
+        .first(),
+    ]);
+    if (!community.commentsEnabled && !isAdmin) {
+      return jsonResponse(request, {
+        ok: false,
+        error: 'COMMENTS_LOCKED',
+        detail: 'Fitur komentar sedang dikunci sementara oleh Admin.',
+      }, 403);
+    }
+    if (!isAdmin && Number(modRow?.comment_ban_until || 0) > Date.now()) {
+      return jsonResponse(request, {
+        ok: false,
+        error: 'COMMENT_BANNED',
+        banUntil: Number(modRow.comment_ban_until),
+        detail: String(modRow.ban_reason || 'Akun Anda sedang dibatasi untuk berkomentar.'),
+      }, 403);
+    }
+
     const body = await request.json().catch(() => ({}));
     const itemId = String(body.itemId || '').trim();
     const itemKind = body.itemKind === 'dzikir' ? 'dzikir' : 'doa';
@@ -1577,6 +1875,19 @@ async function handleApi(request, env, path) {
       .bind(id, itemId, itemKind, parentId, rootId, replyToUserId, replyToName, session.user_id, authorName, authorPicture, content, now)
       .run();
 
+    if (replyToUserId && replyToUserId !== session.user_id) {
+      await pushNotificationDb(env.DB, replyToUserId, {
+        type: 'comment_reply',
+        actorId: session.user_id,
+        actorName: authorName,
+        actorPicture: authorPicture,
+        title: `${authorName} membalas komentar Anda`,
+        body: content.slice(0, 140),
+        targetKind: itemKind,
+        targetItemId: itemId,
+      });
+    }
+
     const comment = {
       id,
       itemId,
@@ -1589,10 +1900,60 @@ async function handleApi(request, env, path) {
       authorName,
       authorPicture,
       content,
+      likeCount: 0,
+      likedByMe: false,
       createdAt: now,
     };
     const stats = await readSocialStatsForItem(env.DB, itemId, session.user_id);
     return jsonResponse(request, { ok: true, comment, stats });
+  }
+
+  if (path === '/api/social/comments/like' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const commentId = String(body.commentId || '').trim();
+    const comment = await env.DB.prepare('SELECT * FROM la_social_comments WHERE id = ? LIMIT 1')
+      .bind(commentId)
+      .first();
+    if (!comment) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    const existing = await env.DB.prepare(
+      'SELECT 1 AS ok FROM la_social_comment_likes WHERE comment_id = ? AND user_id = ? LIMIT 1'
+    )
+      .bind(commentId, session.user_id)
+      .first();
+    let liked = false;
+    if (existing?.ok) {
+      await env.DB.prepare('DELETE FROM la_social_comment_likes WHERE comment_id = ? AND user_id = ?')
+        .bind(commentId, session.user_id)
+        .run();
+      liked = false;
+    } else {
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO la_social_comment_likes (comment_id, user_id, created_at) VALUES (?, ?, ?)'
+      )
+        .bind(commentId, session.user_id, Date.now())
+        .run();
+      liked = true;
+      const authorId = String(comment.author_id || '');
+      if (authorId && authorId !== session.user_id) {
+        const actorName = String(session.name || String(session.email || '').split('@')[0] || 'Pengguna').slice(0, 100);
+        await pushNotificationDb(env.DB, authorId, {
+          type: 'comment_like',
+          actorId: session.user_id,
+          actorName,
+          actorPicture: String(session.picture || ''),
+          title: `${actorName} menyukai ${comment.parent_id ? 'balasan' : 'komentar'} Anda`,
+          body: String(comment.content || '').slice(0, 140),
+          targetKind: comment.item_kind === 'dzikir' ? 'dzikir' : 'doa',
+          targetItemId: String(comment.item_id || ''),
+        });
+      }
+    }
+    const cntRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_social_comment_likes WHERE comment_id = ?')
+      .bind(commentId)
+      .first();
+    return jsonResponse(request, { ok: true, commentId, liked, likeCount: Number(cntRow?.cnt || 0) });
   }
 
   if (path === '/api/social/comments/delete' && request.method === 'POST') {
@@ -1665,6 +2026,391 @@ async function handleApi(request, env, path) {
       )
       .run();
     return jsonResponse(request, { ok: true });
+  }
+
+  // Profile, Directory, Direct Messages, Notifications
+  if (path === '/api/profile/me' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const [moderation, unread] = await Promise.all([
+      getUserModerationSnapshotDb(env.DB, session.user_id),
+      countUnreadForUserDb(env.DB, session.user_id),
+    ]);
+    return jsonResponse(request, {
+      ok: true,
+      user: {
+        id: session.user_id,
+        email: session.email,
+        name: session.name,
+        picture: session.picture || '',
+        isAdmin: isAdminEmail(session.email, env),
+        moderation,
+      },
+      unread,
+    });
+  }
+
+  if (path === '/api/profile/update' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const isAdmin = isAdminEmail(session.email, env);
+    const community = await readCommunityConfig(env.DB);
+    const now = Date.now();
+    let nextName = String(session.name || '');
+    let nextPicture = String(session.picture || '');
+    let changed = false;
+
+    if (body.name !== undefined) {
+      const cleaned = sanitizeDisplayName(body.name);
+      if (cleaned.length < 2) {
+        return jsonResponse(request, { ok: false, error: 'INVALID_NAME', detail: 'Nama minimal 2 karakter.' }, 400);
+      }
+      if (cleaned !== nextName) {
+        if (!isAdmin) {
+          if (!community.allowUsernameChange) {
+            return jsonResponse(request, {
+              ok: false,
+              error: 'NAME_CHANGE_DISABLED',
+              detail: 'Penggantian nama pengguna sedang dinonaktifkan oleh Admin.',
+            }, 403);
+          }
+          const modSnap = await getUserModerationSnapshotDb(env.DB, session.user_id);
+          if (modSnap.nameChangeRemaining <= 0) {
+            const pLabel = community.usernameChangePeriod === 'day' ? 'hari' : community.usernameChangePeriod === 'year' ? 'tahun' : 'bulan';
+            return jsonResponse(request, {
+              ok: false,
+              error: 'NAME_CHANGE_LIMIT',
+              detail: `Batas ganti nama (${community.usernameChangeLimit}x per ${pLabel}) sudah tercapai.`,
+            }, 429);
+          }
+        }
+        await env.DB.prepare(
+          `INSERT INTO la_user_name_changes (id, user_id, old_name, new_name, changed_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`
+        )
+          .bind(`nch_${now}_${crypto.randomUUID().slice(0, 8)}`, session.user_id, nextName, cleaned, isAdmin ? 'admin' : 'user', now)
+          .run();
+        nextName = cleaned;
+        changed = true;
+      }
+    }
+
+    if (body.picture !== undefined) {
+      const rawPic = String(body.picture || '').trim();
+      if (rawPic === '') {
+        nextPicture = '';
+        changed = true;
+      } else {
+        const safePic = isSafeAvatarUrl(rawPic);
+        if (!safePic) {
+          return jsonResponse(request, {
+            ok: false,
+            error: 'INVALID_AVATAR',
+            detail: 'Format foto tidak valid. Gunakan gambar JPG/PNG/WebP kecil atau tautan HTTPS.',
+          }, 400);
+        }
+        nextPicture = safePic;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      await env.DB.prepare('UPDATE la_users SET name = ?, picture = ?, updated_at = ? WHERE id = ?')
+        .bind(nextName, nextPicture, now, session.user_id)
+        .run();
+      await propagateUserIdentityDb(env.DB, session.user_id, nextName, nextPicture);
+    }
+
+    const moderation = await getUserModerationSnapshotDb(env.DB, session.user_id);
+    return jsonResponse(request, {
+      ok: true,
+      user: {
+        id: session.user_id,
+        email: session.email,
+        name: nextName,
+        picture: nextPicture,
+        isAdmin,
+        moderation,
+      },
+    });
+  }
+
+  if (path === '/api/users/search' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const urlObj = new URL(request.url);
+    const q = String(urlObj.searchParams.get('q') || '').trim().toLowerCase();
+    const res = q
+      ? await env.DB.prepare(
+          `SELECT id, name, picture, email FROM la_users WHERE id != ? AND LOWER(name) LIKE ? ORDER BY updated_at DESC LIMIT 30`
+        ).bind(session.user_id, `%${q}%`).all()
+      : await env.DB.prepare(
+          `SELECT id, name, picture, email FROM la_users WHERE id != ? ORDER BY updated_at DESC LIMIT 30`
+        ).bind(session.user_id).all();
+    const users = (res.results || []).map((u) => ({
+      id: String(u.id),
+      name: String(u.name || ''),
+      picture: String(u.picture || ''),
+      isAdmin: isAdminEmail(String(u.email || ''), env),
+    }));
+    return jsonResponse(request, { ok: true, users });
+  }
+
+  if (path === '/api/users/report' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const reportedUserId = String(body.userId || '').trim();
+    const reason = String(body.reason || '').trim().slice(0, 300);
+    if (!reason) return jsonResponse(request, { ok: false, error: 'EMPTY_REASON' }, 400);
+    if (reportedUserId === session.user_id) return jsonResponse(request, { ok: false, error: 'CANNOT_REPORT_OWN' }, 400);
+    const target = await env.DB.prepare('SELECT id, name, email, picture FROM la_users WHERE id = ? LIMIT 1')
+      .bind(reportedUserId)
+      .first();
+    if (!target) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    const now = Date.now();
+    const reporterName = String(session.name || String(session.email || '').split('@')[0] || 'Pengguna').slice(0, 100);
+    await env.DB.prepare(
+      `INSERT INTO la_profile_reports
+        (id, reported_user_id, reported_user_name, reported_user_email, reported_user_picture, reporter_id, reporter_name, reason, status, created_at, resolved_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 0)
+       ON CONFLICT(reported_user_id, reporter_id) DO UPDATE SET
+         reported_user_name = excluded.reported_user_name,
+         reported_user_picture = excluded.reported_user_picture,
+         reason = excluded.reason,
+         status = 'open',
+         created_at = excluded.created_at,
+         resolved_at = 0`
+    )
+      .bind(
+        `prp_${now}_${crypto.randomUUID().slice(0, 8)}`,
+        String(target.id),
+        String(target.name || ''),
+        String(target.email || ''),
+        String(target.picture || ''),
+        session.user_id,
+        reporterName,
+        reason,
+        now
+      )
+      .run();
+    return jsonResponse(request, { ok: true });
+  }
+
+  if (path === '/api/dm/conversations' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const me = session.user_id;
+    const [msgRes, community, unread] = await Promise.all([
+      env.DB.prepare(
+        `SELECT * FROM la_direct_messages
+         WHERE sender_id = ? OR recipient_id = ?
+         ORDER BY created_at DESC
+         LIMIT 400`
+      ).bind(me, me).all(),
+      readCommunityConfig(env.DB),
+      countUnreadForUserDb(env.DB, me),
+    ]);
+    const convMap = new Map();
+    const peerIds = new Set();
+    for (const m of msgRes.results || []) {
+      const peerId = String(m.sender_id) === me ? String(m.recipient_id) : String(m.sender_id);
+      peerIds.add(peerId);
+      if (!convMap.has(peerId)) {
+        convMap.set(peerId, {
+          peerId,
+          lastMessage: String(m.content || ''),
+          lastMessageAt: Number(m.created_at || 0),
+          lastSenderId: String(m.sender_id || ''),
+          unreadCount: 0,
+        });
+      }
+      if (String(m.recipient_id) === me && Number(m.read_at || 0) === 0) {
+        convMap.get(peerId).unreadCount += 1;
+      }
+    }
+    const peerLookup = new Map();
+    for (const pid of peerIds) {
+      const u = await env.DB.prepare('SELECT id, name, picture, email FROM la_users WHERE id = ? LIMIT 1').bind(pid).first();
+      if (u) peerLookup.set(pid, u);
+    }
+    const conversations = Array.from(convMap.values()).map((c) => {
+      const u = peerLookup.get(c.peerId);
+      return {
+        ...c,
+        peerName: String(u?.name || 'Pengguna'),
+        peerPicture: String(u?.picture || ''),
+        peerIsAdmin: u ? isAdminEmail(String(u.email || ''), env) : false,
+      };
+    });
+    return jsonResponse(request, { ok: true, conversations, dmEnabled: community.dmEnabled, ...unread });
+  }
+
+  if (path === '/api/dm/messages' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const urlObj = new URL(request.url);
+    const peerId = String(urlObj.searchParams.get('peerId') || '').trim();
+    if (!peerId || peerId === session.user_id) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_PEER' }, 400);
+    }
+    const convId = getConversationId(session.user_id, peerId);
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE la_direct_messages SET read_at = ? WHERE conversation_id = ? AND recipient_id = ? AND read_at = 0')
+        .bind(now, convId, session.user_id),
+      env.DB.prepare(`UPDATE la_notifications SET is_read = 1 WHERE user_id = ? AND type = 'dm' AND target_peer_id = ? AND is_read = 0`)
+        .bind(session.user_id, peerId),
+    ]);
+    const [peerRow, msgRes, community, unread] = await Promise.all([
+      env.DB.prepare('SELECT id, name, picture, email FROM la_users WHERE id = ? LIMIT 1').bind(peerId).first(),
+      env.DB.prepare(
+        `SELECT m.*, u.name AS sender_name, u.picture AS sender_picture
+         FROM la_direct_messages m
+         LEFT JOIN la_users u ON u.id = m.sender_id
+         WHERE m.conversation_id = ?
+         ORDER BY m.created_at ASC
+         LIMIT 150`
+      ).bind(convId).all(),
+      readCommunityConfig(env.DB),
+      countUnreadForUserDb(env.DB, session.user_id),
+    ]);
+    const messages = (msgRes.results || []).map((m) => ({
+      id: String(m.id),
+      conversationId: String(m.conversation_id),
+      senderId: String(m.sender_id),
+      senderName: String(m.sender_name || 'Pengguna'),
+      senderPicture: String(m.sender_picture || ''),
+      recipientId: String(m.recipient_id),
+      content: String(m.content || ''),
+      createdAt: Number(m.created_at || 0),
+      readAt: Number(m.read_at || 0),
+    }));
+    return jsonResponse(request, {
+      ok: true,
+      peer: peerRow
+        ? {
+            id: String(peerRow.id),
+            name: String(peerRow.name || ''),
+            picture: String(peerRow.picture || ''),
+            isAdmin: isAdminEmail(String(peerRow.email || ''), env),
+          }
+        : null,
+      messages,
+      dmEnabled: community.dmEnabled,
+      ...unread,
+    });
+  }
+
+  if (path === '/api/dm/messages' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const isAdmin = isAdminEmail(session.email, env);
+    const [community, modRow] = await Promise.all([
+      readCommunityConfig(env.DB),
+      env.DB.prepare('SELECT dm_ban_until, ban_reason FROM la_user_moderation WHERE user_id = ? LIMIT 1')
+        .bind(session.user_id)
+        .first(),
+    ]);
+    if (!community.dmEnabled && !isAdmin) {
+      return jsonResponse(request, {
+        ok: false,
+        error: 'DM_LOCKED',
+        detail: 'Fitur pesan langsung sedang dinonaktifkan sementara oleh Admin.',
+      }, 403);
+    }
+    if (!isAdmin && Number(modRow?.dm_ban_until || 0) > Date.now()) {
+      return jsonResponse(request, {
+        ok: false,
+        error: 'DM_BANNED',
+        banUntil: Number(modRow.dm_ban_until),
+        detail: String(modRow.ban_reason || 'Akun Anda sedang dibatasi untuk mengirim pesan langsung.'),
+      }, 403);
+    }
+    const body = await request.json().catch(() => ({}));
+    const recipientId = String(body.recipientId || '').trim();
+    const content = String(body.content || '').trim().slice(0, 1500);
+    if (!recipientId || recipientId === session.user_id) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_PEER' }, 400);
+    }
+    if (!content) return jsonResponse(request, { ok: false, error: 'EMPTY_MESSAGE' }, 400);
+    const recipient = await env.DB.prepare('SELECT id FROM la_users WHERE id = ? LIMIT 1').bind(recipientId).first();
+    if (!recipient) return jsonResponse(request, { ok: false, error: 'USER_NOT_FOUND' }, 404);
+    const convId = getConversationId(session.user_id, recipientId);
+    const now = Date.now();
+    const id = `dm_${now}_${crypto.randomUUID().slice(0, 8)}`;
+    await env.DB.prepare(
+      `INSERT INTO la_direct_messages (id, conversation_id, sender_id, recipient_id, content, created_at, read_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0)`
+    ).bind(id, convId, session.user_id, recipientId, content, now).run();
+    const senderName = String(session.name || String(session.email || '').split('@')[0] || 'Pengguna').slice(0, 100);
+    const senderPicture = String(session.picture || '');
+    await pushNotificationDb(env.DB, recipientId, {
+      type: 'dm',
+      actorId: session.user_id,
+      actorName: senderName,
+      actorPicture: senderPicture,
+      title: `Pesan baru dari ${senderName}`,
+      body: content.slice(0, 140),
+      targetKind: 'dm',
+      targetPeerId: session.user_id,
+    });
+    return jsonResponse(request, {
+      ok: true,
+      message: {
+        id,
+        conversationId: convId,
+        senderId: session.user_id,
+        senderName,
+        senderPicture,
+        recipientId,
+        content,
+        createdAt: now,
+        readAt: 0,
+      },
+    });
+  }
+
+  if (path === '/api/notifications' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const [res, unread] = await Promise.all([
+      env.DB.prepare('SELECT * FROM la_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 60')
+        .bind(session.user_id)
+        .all(),
+      countUnreadForUserDb(env.DB, session.user_id),
+    ]);
+    const notifications = (res.results || []).map((n) => ({
+      id: String(n.id),
+      type: String(n.type),
+      actorId: String(n.actor_id || ''),
+      actorName: String(n.actor_name || ''),
+      actorPicture: String(n.actor_picture || ''),
+      title: String(n.title || ''),
+      body: String(n.body || ''),
+      targetKind: n.target_kind ? String(n.target_kind) : undefined,
+      targetItemId: n.target_item_id ? String(n.target_item_id) : undefined,
+      targetPeerId: n.target_peer_id ? String(n.target_peer_id) : undefined,
+      isRead: Number(n.is_read || 0) === 1,
+      createdAt: Number(n.created_at || 0),
+    }));
+    return jsonResponse(request, { ok: true, notifications, ...unread });
+  }
+
+  if (path === '/api/notifications/read' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const id = String(body.id || '').trim();
+    if (!id || id === 'all') {
+      await env.DB.prepare('UPDATE la_notifications SET is_read = 1 WHERE user_id = ?').bind(session.user_id).run();
+    } else {
+      await env.DB.prepare('UPDATE la_notifications SET is_read = 1 WHERE user_id = ? AND id = ?')
+        .bind(session.user_id, id)
+        .run();
+    }
+    const unread = await countUnreadForUserDb(env.DB, session.user_id);
+    return jsonResponse(request, { ok: true, ...unread });
   }
 
   // Protected Admin Endpoints
@@ -1818,6 +2564,116 @@ async function handleApi(request, env, path) {
       return jsonResponse(request, { ok: true, reports });
     }
 
+    if (path === '/api/admin/users/rename' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const userId = String(body.userId || '').trim();
+      const target = await env.DB.prepare('SELECT id, name, picture FROM la_users WHERE id = ? LIMIT 1')
+        .bind(userId)
+        .first();
+      if (!target) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+      const now = Date.now();
+      let nextName = String(target.name || '');
+      let nextPicture = String(target.picture || '');
+      if (body.name !== undefined) {
+        const cleaned = sanitizeDisplayName(body.name);
+        if (cleaned.length < 2) return jsonResponse(request, { ok: false, error: 'INVALID_NAME' }, 400);
+        await env.DB.prepare(
+          `INSERT INTO la_user_name_changes (id, user_id, old_name, new_name, changed_by, created_at) VALUES (?, ?, ?, ?, 'admin', ?)`
+        ).bind(`nch_${now}_${crypto.randomUUID().slice(0, 8)}`, userId, nextName, cleaned, now).run();
+        nextName = cleaned;
+      }
+      if (body.resetPicture === true) nextPicture = '';
+      await env.DB.prepare('UPDATE la_users SET name = ?, picture = ?, updated_at = ? WHERE id = ?')
+        .bind(nextName, nextPicture, now, userId)
+        .run();
+      await propagateUserIdentityDb(env.DB, userId, nextName, nextPicture);
+      await pushNotificationDb(env.DB, userId, {
+        type: 'moderation',
+        actorId: session.user_id,
+        actorName: 'Admin',
+        actorPicture: '',
+        title: 'Profil Anda diperbarui oleh Admin',
+        body: `Nama pengguna Anda saat ini adalah "${nextName}".`,
+        targetKind: 'settings',
+      });
+      return jsonResponse(request, { ok: true, user: { id: userId, name: nextName, picture: nextPicture } });
+    }
+
+    if (path === '/api/admin/users/moderate' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const userId = String(body.userId || '').trim();
+      const target = await env.DB.prepare('SELECT id FROM la_users WHERE id = ? LIMIT 1').bind(userId).first();
+      if (!target) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+      const scope = String(body.target || 'both');
+      const durationKey = String(body.duration || 'unblock');
+      const reason = String(body.reason || '').trim().slice(0, 240);
+      const now = Date.now();
+      let until = 0;
+      let label = 'dibuka';
+      if (durationKey === '1h') { until = now + 3600_000; label = '1 jam'; }
+      else if (durationKey === '1d') { until = now + 86400_000; label = '1 hari'; }
+      else if (durationKey === '7d') { until = now + 7 * 86400_000; label = '7 hari'; }
+      else if (durationKey === '30d') { until = now + 30 * 86400_000; label = '30 hari'; }
+      else if (durationKey === 'permanent') { until = PERMANENT_BAN_TS; label = 'permanen'; }
+
+      const existing = await env.DB.prepare(
+        'SELECT comment_ban_until, dm_ban_until, ban_reason FROM la_user_moderation WHERE user_id = ? LIMIT 1'
+      ).bind(userId).first();
+      const nextCommentBan = scope === 'comment' || scope === 'both' ? until : Number(existing?.comment_ban_until || 0);
+      const nextDmBan = scope === 'dm' || scope === 'both' ? until : Number(existing?.dm_ban_until || 0);
+      const nextReason = until > 0 ? reason : nextCommentBan > 0 || nextDmBan > 0 ? String(existing?.ban_reason || '') : '';
+
+      await env.DB.prepare(
+        `INSERT INTO la_user_moderation (user_id, comment_ban_until, dm_ban_until, ban_reason, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           comment_ban_until = excluded.comment_ban_until,
+           dm_ban_until = excluded.dm_ban_until,
+           ban_reason = excluded.ban_reason,
+           updated_at = excluded.updated_at`
+      ).bind(userId, nextCommentBan, nextDmBan, nextReason, now).run();
+
+      const scopeLabel = scope === 'comment' ? 'komentar' : scope === 'dm' ? 'pesan langsung (inbox)' : 'komentar & pesan langsung';
+      await pushNotificationDb(env.DB, userId, {
+        type: 'moderation',
+        actorId: session.user_id,
+        actorName: 'Admin',
+        actorPicture: '',
+        title: until > 0 ? `Pembatasan ${scopeLabel} (${label})` : `Pembatasan ${scopeLabel} dicabut`,
+        body: until > 0 ? (reason || `Akun Anda dibatasi sementara pada ${scopeLabel}.`) : 'Akses Anda telah dipulihkan oleh Admin.',
+        targetKind: 'settings',
+      });
+
+      return jsonResponse(request, {
+        ok: true,
+        moderation: { userId, commentBanUntil: nextCommentBan, dmBanUntil: nextDmBan, banReason: nextReason },
+      });
+    }
+
+    if (path === '/api/admin/profile-reports' && request.method === 'GET') {
+      const reports = await listProfileReportsDb(env.DB);
+      return jsonResponse(request, { ok: true, reports });
+    }
+
+    if (path === '/api/admin/profile-reports/resolve' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const reportId = String(body.reportId || '').trim();
+      const action = String(body.action || '').trim();
+      const row = await env.DB.prepare('SELECT id FROM la_profile_reports WHERE id = ? LIMIT 1').bind(reportId).first();
+      if (!row) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+      const now = Date.now();
+      if (action === 'dismiss' || action === 'resolve') {
+        const status = action === 'dismiss' ? 'dismissed' : 'resolved';
+        await env.DB.prepare('UPDATE la_profile_reports SET status = ?, resolved_at = ? WHERE id = ?')
+          .bind(status, now, reportId)
+          .run();
+      } else {
+        return jsonResponse(request, { ok: false, error: 'INVALID_ACTION' }, 400);
+      }
+      const reports = await listProfileReportsDb(env.DB);
+      return jsonResponse(request, { ok: true, reports });
+    }
+
     if (path === '/api/admin/overview' && request.method === 'GET') {
       const globalStats = await readGlobalStats(env.DB);
       const dzikirRow = await env.DB.prepare(
@@ -1825,9 +2681,11 @@ async function handleApi(request, env, path) {
       ).first();
       const usersRes = await env.DB.prepare(
         `SELECT u.id, u.email, u.name, u.picture, u.created_at, u.updated_at,
-                p.bookmarks_json, p.tasbih_json, p.murotal_seconds, p.updated_at AS progress_updated_at
+                p.bookmarks_json, p.tasbih_json, p.murotal_seconds, p.updated_at AS progress_updated_at,
+                m.comment_ban_until, m.dm_ban_until, m.ban_reason
          FROM la_users u
          LEFT JOIN la_user_progress p ON p.user_id = u.id
+         LEFT JOIN la_user_moderation m ON m.user_id = u.id
          ORDER BY COALESCE(p.updated_at, u.updated_at) DESC
          LIMIT 200`
       ).all();
@@ -1845,13 +2703,17 @@ async function handleApi(request, env, path) {
           bookmarkCount: Array.isArray(bookmarks) ? bookmarks.length : 0,
           totalDzikir: Number(tasbih?.lifetimeTotal || 0),
           murotalSeconds: Number(r.murotal_seconds || 0),
+          commentBanUntil: Number(r.comment_ban_until || 0),
+          dmBanUntil: Number(r.dm_ban_until || 0),
+          banReason: String(r.ban_reason || ''),
         };
       });
 
-      const [config, submissions, commentReports] = await Promise.all([
+      const [config, submissions, commentReports, profileReports] = await Promise.all([
         readAppConfig(env.DB),
         listSubmissionsFromDb(env.DB),
         listCommentReportsDb(env.DB),
+        listProfileReportsDb(env.DB),
       ]);
       return jsonResponse(request, {
         ok: true,
@@ -1860,6 +2722,7 @@ async function handleApi(request, env, path) {
         users,
         submissions,
         commentReports,
+        profileReports,
         ...config,
       });
     }
@@ -1980,6 +2843,21 @@ async function handleApi(request, env, path) {
         autoNotes.push({
           title: 'Pengaturan SEO & Metadata Diperbarui',
           desc: 'Judul, deskripsi meta, atau konfigurasi situs telah diperbarui.',
+        });
+      }
+
+      if (body.community && typeof body.community === 'object') {
+        const cleanComm = sanitizeCommunityConfig(body.community);
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind('community', JSON.stringify(cleanComm), now)
+        );
+        autoNotes.push({
+          title: 'Pengaturan Komunitas & Moderasi Diperbarui',
+          desc: `Komentar: ${cleanComm.commentsEnabled ? 'Aktif' : 'Dikunci'} · Chat Langsung: ${cleanComm.dmEnabled ? 'Aktif' : 'Dikunci'}.`,
         });
       }
 

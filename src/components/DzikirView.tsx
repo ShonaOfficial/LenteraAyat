@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { DoaDetailView } from './DoaDetailView';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
-import type { DzikirItem, DzikirSubmission, SocialItemStats } from '../types';
+import type { DzikirItem, DzikirSubmission, PublicUserProfile, SocialItemStats } from '../types';
 import {
   EMPTY_SOCIAL_STATS,
   buildSocialShareUrl,
@@ -54,6 +54,10 @@ interface DzikirViewProps {
   onOpenInTasbih?: (id: string) => void;
   onOpenTasbihPage?: () => void;
   onSwitchMode: (mode: 'doa' | 'dzikir') => void;
+  commentsEnabled?: boolean;
+  commentBanUntil?: number;
+  commentBanReason?: string;
+  onOpenUserProfile?: (profile: PublicUserProfile) => void;
   onToast: (msg: string) => void;
 }
 
@@ -79,6 +83,10 @@ export function DzikirView({
   onOpenInTasbih,
   onOpenTasbihPage,
   onSwitchMode,
+  commentsEnabled = true,
+  commentBanUntil = 0,
+  commentBanReason = '',
+  onOpenUserProfile,
   onToast,
 }: DzikirViewProps) {
   const isDoa = mode === 'doa';
@@ -373,6 +381,10 @@ export function DzikirView({
         onRequireLogin={() => onRequireLogin?.()}
         onStatsChanged={handleStatsChanged}
         onOpenInTasbih={onOpenInTasbih}
+        onOpenUserProfile={onOpenUserProfile}
+        commentsEnabled={commentsEnabled}
+        commentBanUntil={commentBanUntil}
+        commentBanReason={commentBanReason}
         onToast={onToast}
       />
     );

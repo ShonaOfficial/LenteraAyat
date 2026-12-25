@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Ban,
+  ChevronDown,
   CircleDot,
   Copy,
   CornerDownRight,
@@ -8,16 +10,23 @@ import {
   Heart,
   Image as ImageIcon,
   Link2,
+  Lock,
   MessageCircle,
   Send,
   Share2,
   ShieldCheck,
+  ThumbsUp,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
-import type { DzikirItem, SocialComment, SocialItemStats } from '../types';
+import type { DzikirItem, PublicUserProfile, SocialComment, SocialItemStats } from '../types';
+import {
+  extractApiErrorMessage,
+  formatBanExpiryId,
+  isSafeAvatarUrl,
+} from '../utils/avatar';
 import {
   EMPTY_SOCIAL_STATS,
   buildSocialShareUrl,
@@ -27,8 +36,14 @@ import {
   postSocialComment,
   reportSocialComment,
   subscribeSocialStream,
+  toggleCommentLike,
   toggleSocialLike,
 } from '../utils/cloudSync';
+
+type CommentSortMode = 'relevant' | 'newest' | 'oldest';
+const INITIAL_VISIBLE_COMMENTS = 6;
+const LOAD_MORE_COMMENTS_STEP = 10;
+const INITIAL_VISIBLE_REPLIES = 3;
 
 const REPORT_PRESETS = [
   'Spam / Promosi',
@@ -51,6 +66,10 @@ interface DoaDetailViewProps {
   onRequireLogin: () => void;
   onStatsChanged: (itemId: string, stats: SocialItemStats) => void;
   onOpenInTasbih?: (id: string) => void;
+  onOpenUserProfile?: (profile: PublicUserProfile) => void;
+  commentsEnabled?: boolean;
+  commentBanUntil?: number;
+  commentBanReason?: string;
   onToast: (msg: string) => void;
 }
 
@@ -72,7 +91,7 @@ function formatRelativeTime(ts: number): string {
 
 function AvatarBadge({ name, picture }: { name: string; picture?: string }) {
   const initial = (name || 'P').trim().charAt(0).toUpperCase() || 'P';
-  if (picture && /^https?:\/\//i.test(picture)) {
+  if (isSafeAvatarUrl(picture)) {
     return (
       <img
         src={picture}
@@ -103,13 +122,23 @@ export function DoaDetailView({
   onRequireLogin,
   onStatsChanged,
   onOpenInTasbih,
+  onOpenUserProfile,
+  commentsEnabled = true,
+  commentBanUntil = 0,
+  commentBanReason = '',
   onToast,
 }: DoaDetailViewProps) {
   const isDoa = mode === 'doa';
   const [stats, setStats] = useState<SocialItemStats>(initialStats || { ...EMPTY_SOCIAL_STATS });
   const [comments, setComments] = useState<SocialComment[]>([]);
+  const [serverCommentsEnabled, setServerCommentsEnabled] = useState(commentsEnabled);
   const [loading, setLoading] = useState(true);
   const [liveConnected, setLiveConnected] = useState(false);
+
+  const [sortMode, setSortMode] = useState<CommentSortMode>('relevant');
+  const [visibleTopCount, setVisibleTopCount] = useState(INITIAL_VISIBLE_COMMENTS);
+  const [expandedRepliesMap, setExpandedRepliesMap] = useState<Record<string, boolean>>({});
+  const [commentLikeBusyMap, setCommentLikeBusyMap] = useState<Record<string, boolean>>({});
 
   const [newComment, setNewComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -128,6 +157,13 @@ export function DoaDetailView({
   const [reportBusy, setReportBusy] = useState(false);
 
   const [quoteTarget, setQuoteTarget] = useState<QuoteCardData | null>(null);
+
+  const isCommentBanned = !isAdmin && commentBanUntil > Date.now();
+  const isCommentsLocked = !isAdmin && !serverCommentsEnabled;
+
+  useEffect(() => {
+    setServerCommentsEnabled(commentsEnabled);
+  }, [commentsEnabled]);
 
   const commentsSectionRef = useRef<HTMLElement | null>(null);
   const replyInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -150,6 +186,7 @@ export function DoaDetailView({
       .then((res) => {
         if (!active) return;
         setComments(res.comments);
+        setServerCommentsEnabled(res.commentsEnabled);
         commitStats(res.stats);
       })
       .catch(() => {
@@ -188,6 +225,14 @@ export function DoaDetailView({
           likedByMe: statsRef.current.likedByMe,
         });
       },
+      onCommentLiked: (payload) => {
+        if (payload.itemId !== item.id) return;
+        setComments((prev) =>
+          prev.map((c) =>
+            c.id === payload.commentId ? { ...c, likeCount: payload.likeCount } : c
+          )
+        );
+      },
       onStatsUpdated: (payload) => {
         if (payload.itemId !== item.id) return;
         commitStats({
@@ -222,8 +267,8 @@ export function DoaDetailView({
     }
   }, [replyingTo]);
 
-  // Build recursive reply map for clean nested rendering
-  const { topLevelComments, childrenByParent } = useMemo(() => {
+  // Build recursive reply map, descendant counts, and apply sorting
+  const { sortedTopLevelComments, childrenByParent, descendantCountById } = useMemo(() => {
     const map = new Map<string, SocialComment[]>();
     const roots: SocialComment[] = [];
     const ids = new Set(comments.map((c) => c.id));
@@ -236,8 +281,74 @@ export function DoaDetailView({
         else map.set(c.parentId, [c]);
       }
     }
-    return { topLevelComments: roots, childrenByParent: map };
-  }, [comments]);
+    const descCount = new Map<string, number>();
+    const countSubtree = (id: string): number => {
+      if (descCount.has(id)) return descCount.get(id)!;
+      const kids = map.get(id) || [];
+      let total = kids.length;
+      for (const k of kids) total += countSubtree(k.id);
+      descCount.set(id, total);
+      return total;
+    };
+    for (const c of comments) countSubtree(c.id);
+
+    const sortedRoots = [...roots].sort((a, b) => {
+      if (sortMode === 'oldest') return a.createdAt - b.createdAt;
+      if (sortMode === 'newest') return b.createdAt - a.createdAt;
+      const scoreA = (Number(a.likeCount || 0) * 2) + ((descCount.get(a.id) || 0) * 1.5);
+      const scoreB = (Number(b.likeCount || 0) * 2) + ((descCount.get(b.id) || 0) * 1.5);
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return b.createdAt - a.createdAt;
+    });
+
+    return {
+      sortedTopLevelComments: sortedRoots,
+      childrenByParent: map,
+      descendantCountById: descCount,
+    };
+  }, [comments, sortMode]);
+
+  const visibleTopComments = useMemo(
+    () => sortedTopLevelComments.slice(0, visibleTopCount),
+    [sortedTopLevelComments, visibleTopCount]
+  );
+
+  const handleToggleCommentLike = async (comment: SocialComment) => {
+    if (!token) {
+      onRequireLogin();
+      return;
+    }
+    if (commentLikeBusyMap[comment.id]) return;
+    setCommentLikeBusyMap((m) => ({ ...m, [comment.id]: true }));
+    const prevLiked = Boolean(comment.likedByMe);
+    const prevCount = Number(comment.likeCount || 0);
+    const nextLiked = !prevLiked;
+    const nextCount = Math.max(0, prevCount + (nextLiked ? 1 : -1));
+    setComments((prev) =>
+      prev.map((c) =>
+        c.id === comment.id ? { ...c, likedByMe: nextLiked, likeCount: nextCount } : c
+      )
+    );
+    try {
+      const res = await toggleCommentLike(token, comment.id);
+      setComments((prev) =>
+        prev.map((c) =>
+          c.id === comment.id
+            ? { ...c, likedByMe: res.liked, likeCount: res.likeCount }
+            : c
+        )
+      );
+    } catch (err) {
+      setComments((prev) =>
+        prev.map((c) =>
+          c.id === comment.id ? { ...c, likedByMe: prevLiked, likeCount: prevCount } : c
+        )
+      );
+      onToast(extractApiErrorMessage(err, 'Gagal menyukai komentar.'));
+    } finally {
+      setCommentLikeBusyMap((m) => ({ ...m, [comment.id]: false }));
+    }
+  };
 
   const handleToggleLike = async () => {
     if (!token) {
@@ -334,8 +445,8 @@ export function DoaDetailView({
       );
       commitStats(res.stats);
       setNewComment('');
-    } catch {
-      onToast('Gagal mengirim komentar. Coba lagi.');
+    } catch (err) {
+      onToast(extractApiErrorMessage(err, 'Gagal mengirim komentar. Coba lagi.'));
     } finally {
       setSubmitting(false);
     }
@@ -363,10 +474,11 @@ export function DoaDetailView({
           : [...prev, res.comment].sort((a, b) => a.createdAt - b.createdAt)
       );
       commitStats(res.stats);
+      setExpandedRepliesMap((prev) => ({ ...prev, [target.id]: true }));
       setReplyingTo(null);
       setReplyText('');
-    } catch {
-      onToast('Gagal mengirim balasan. Coba lagi.');
+    } catch (err) {
+      onToast(extractApiErrorMessage(err, 'Gagal mengirim balasan. Coba lagi.'));
     } finally {
       setReplyBusy(false);
     }
@@ -416,7 +528,16 @@ export function DoaDetailView({
   };
 
   const renderCommentNode = (comment: SocialComment, depth: number) => {
-    const replies = childrenByParent.get(comment.id) || [];
+    const allReplies = childrenByParent.get(comment.id) || [];
+    const isExpandedReplies = Boolean(expandedRepliesMap[comment.id]);
+    const visibleReplies =
+      allReplies.length > INITIAL_VISIBLE_REPLIES && !isExpandedReplies
+        ? allReplies.slice(0, INITIAL_VISIBLE_REPLIES)
+        : allReplies;
+    const hiddenRepliesCount = allReplies.length - visibleReplies.length;
+    const totalDescendants = descendantCountById.get(comment.id) || 0;
+    const likeCount = Number(comment.likeCount || 0);
+    const likedByMe = Boolean(comment.likedByMe);
     const canDelete = Boolean(token && (isAdmin || (currentUserId && comment.authorId === currentUserId)));
     const canReport = Boolean(comment.authorId !== currentUserId);
     const isReplyingHere = replyingTo?.id === comment.id;
@@ -425,17 +546,39 @@ export function DoaDetailView({
     // Cap visual indentation at depth 3 so mobile stays comfortable, while preserving @mention clarity
     const indentClass = depth > 0 && depth <= 3 ? 'ml-4 sm:ml-7 pl-3 sm:pl-4 border-l-2 border-[var(--border-subtle)]' : depth > 3 ? 'mt-2' : '';
 
+    const openAuthorProfile = () => {
+      if (!onOpenUserProfile || !comment.authorId) return;
+      onOpenUserProfile({
+        id: comment.authorId,
+        name: comment.authorName || 'Pengguna',
+        picture: comment.authorPicture || '',
+      });
+    };
+
     return (
       <div key={comment.id} className={depth > 0 ? `mt-2.5 ${indentClass}` : ''}>
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-3 space-y-2">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <AvatarBadge name={comment.authorName} picture={comment.authorPicture} />
+              <button
+                type="button"
+                onClick={openAuthorProfile}
+                disabled={!onOpenUserProfile || !comment.authorId}
+                className="shrink-0 cursor-pointer disabled:cursor-default hover:opacity-90 transition"
+                title="Lihat profil pengguna"
+              >
+                <AvatarBadge name={comment.authorName} picture={comment.authorPicture} />
+              </button>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-extrabold text-[var(--ink)] truncate">
+                  <button
+                    type="button"
+                    onClick={openAuthorProfile}
+                    disabled={!onOpenUserProfile || !comment.authorId}
+                    className="text-xs font-extrabold text-[var(--ink)] hover:text-[var(--primary-ink)] hover:underline truncate cursor-pointer disabled:cursor-default disabled:no-underline"
+                  >
                     {comment.authorName || 'Pengguna'}
-                  </span>
+                  </button>
                   {comment.authorId === currentUserId && (
                     <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-700 dark:text-teal-300">
                       Anda
@@ -507,6 +650,22 @@ export function DoaDetailView({
           <div className="flex flex-wrap items-center gap-3 pl-10">
             <button
               type="button"
+              onClick={() => handleToggleCommentLike(comment)}
+              disabled={Boolean(commentLikeBusyMap[comment.id])}
+              className={`inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition disabled:opacity-60 ${
+                likedByMe
+                  ? 'text-rose-500 dark:text-rose-400'
+                  : 'text-[var(--ink-muted)] hover:text-rose-500'
+              }`}
+              aria-label={`Sukai komentar ${comment.authorName}`}
+            >
+              <ThumbsUp className={`w-3.5 h-3.5 ${likedByMe ? 'fill-current' : ''}`} />
+              <span className="tabular-nums">{likeCount}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isCommentsLocked || isCommentBanned}
               onClick={() => {
                 if (!token) {
                   onRequireLogin();
@@ -521,10 +680,14 @@ export function DoaDetailView({
                   setReportingId(null);
                 }
               }}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--ink-muted)] hover:text-[var(--primary-ink)] cursor-pointer transition"
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--ink-muted)] hover:text-[var(--primary-ink)] cursor-pointer transition disabled:opacity-45"
             >
               <CornerDownRight className="w-3.5 h-3.5" />
-              {isReplyingHere ? 'Tutup Balasan' : 'Balas'}
+              {isReplyingHere
+                ? 'Tutup Balasan'
+                : depth === 0 && totalDescendants > 0
+                  ? `Balas (${totalDescendants})`
+                  : 'Balas'}
             </button>
 
             {canReport && (
@@ -655,9 +818,23 @@ export function DoaDetailView({
           )}
         </div>
 
-        {replies.length > 0 && (
+        {visibleReplies.length > 0 && (
           <div className="space-y-1">
-            {replies.map((child) => renderCommentNode(child, depth + 1))}
+            {visibleReplies.map((child) => renderCommentNode(child, depth + 1))}
+            {hiddenRepliesCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setExpandedRepliesMap((prev) => ({ ...prev, [comment.id]: true }))
+                }
+                className={`${
+                  depth < 3 ? 'ml-4 sm:ml-7' : ''
+                } mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-[var(--primary-ink)] hover:underline px-2 py-1 cursor-pointer`}
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+                Tampilkan {hiddenRepliesCount} balasan lainnya
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -839,7 +1016,7 @@ export function DoaDetailView({
                 {stats.commentCount}
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {isAdmin && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-emeraldDeep/10 border border-emeraldDeep/20 px-2 py-0.5 text-[10px] font-bold text-[var(--primary-ink)]">
                   <ShieldCheck className="w-3 h-3" />
@@ -863,6 +1040,27 @@ export function DoaDetailView({
             </div>
           </div>
 
+          {/* Lock / Ban Alerts */}
+          {isCommentsLocked && (
+            <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 flex items-center gap-2.5 text-xs text-amber-800 dark:text-amber-200">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>Komentar sedang dikunci sementara oleh Admin.</span>
+            </div>
+          )}
+          {isCommentBanned && (
+            <div className="rounded-2xl border border-rose-400/45 bg-rose-500/10 px-4 py-3 flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-200">
+              <Ban className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">
+                  Akses komentar Anda dibatasi hingga {formatBanExpiryId(commentBanUntil)}.
+                </p>
+                {commentBanReason && (
+                  <p className="opacity-85 mt-0.5">Alasan: {commentBanReason}</p>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Comment Composer */}
           {token ? (
             <form onSubmit={handlePostComment} className="space-y-2.5">
@@ -873,9 +1071,16 @@ export function DoaDetailView({
                     rows={2}
                     maxLength={1000}
                     value={newComment}
+                    disabled={isCommentsLocked || isCommentBanned || submitting}
                     onChange={(e) => setNewComment(e.target.value)}
-                    placeholder={`Tulis komentar, doa, atau pengalaman mengamalkan ${isDoa ? 'doa' : 'dzikir'} ini...`}
-                    className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2.5 text-[13px] text-[var(--ink)] outline-none focus:border-[var(--primary)] resize-none"
+                    placeholder={
+                      isCommentsLocked
+                        ? 'Komentar sedang dikunci Admin...'
+                        : isCommentBanned
+                          ? 'Akses komentar Anda sedang dibatasi...'
+                          : `Tulis komentar, doa, atau pengalaman mengamalkan ${isDoa ? 'doa' : 'dzikir'} ini...`
+                    }
+                    className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2.5 text-[13px] text-[var(--ink)] outline-none focus:border-[var(--primary)] resize-none disabled:opacity-55"
                   />
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10.5px] text-[var(--ink-muted)] tabular-nums">
@@ -883,7 +1088,7 @@ export function DoaDetailView({
                     </span>
                     <button
                       type="submit"
-                      disabled={submitting || !newComment.trim()}
+                      disabled={submitting || !newComment.trim() || isCommentsLocked || isCommentBanned}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
                     >
                       <Send className="w-3.5 h-3.5" />
@@ -908,12 +1113,41 @@ export function DoaDetailView({
             </div>
           )}
 
+          {/* Sort Controls */}
+          {sortedTopLevelComments.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--border-subtle)]/70">
+              <span className="text-[11px] font-semibold text-[var(--ink-muted)] mr-1">
+                Urutkan:
+              </span>
+              {(
+                [
+                  { id: 'relevant', label: 'Relevan' },
+                  { id: 'newest', label: 'Terbaru' },
+                  { id: 'oldest', label: 'Terlama' },
+                ] as Array<{ id: CommentSortMode; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSortMode(opt.id)}
+                  className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                    sortMode === opt.id
+                      ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                      : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Comments List */}
           {loading ? (
             <p className="text-xs text-[var(--ink-muted)] text-center py-8">
               Memuat komentar...
             </p>
-          ) : topLevelComments.length === 0 ? (
+          ) : sortedTopLevelComments.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] py-10 px-4 text-center space-y-1">
               <MessageCircle className="w-6 h-6 text-[var(--ink-muted)] mx-auto opacity-60" />
               <p className="text-xs font-bold text-[var(--ink)]">
@@ -925,7 +1159,17 @@ export function DoaDetailView({
             </div>
           ) : (
             <div className="space-y-3">
-              {topLevelComments.map((root) => renderCommentNode(root, 0))}
+              {visibleTopComments.map((root) => renderCommentNode(root, 0))}
+              {sortedTopLevelComments.length > visibleTopCount && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleTopCount((c) => c + LOAD_MORE_COMMENTS_STEP)}
+                  className="w-full py-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-emeraldDeep text-xs font-bold text-[var(--primary-ink)] flex items-center justify-center gap-1.5 cursor-pointer transition"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                  Tampilkan lebih banyak ({sortedTopLevelComments.length - visibleTopCount} tersisa)
+                </button>
+              )}
             </div>
           )}
         </section>

@@ -1,27 +1,43 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Ban,
   BarChart3,
   BookOpen,
+  Camera,
   ChevronRight,
   Cloud,
   Download,
+  Loader2,
   LogOut,
   RefreshCw,
+  Save,
   Shield,
+  Trash2,
+  Upload,
 } from 'lucide-react';
 import {
+  DEFAULT_COMMUNITY_CONFIG,
   GOOGLE_CLIENT_ID,
   MEMORIAL_INFO,
 } from '../data/constants';
 import { BrandLogo } from './BrandLogo';
 import type {
+  AppCommunityConfig,
   AppMemorialConfig,
   CloudAuth,
+  CloudUser,
   GlobalStats,
   MurottalStats,
   TasbihState,
   ThemeMode,
 } from '../types';
+import {
+  compressAvatarFile,
+  extractApiErrorMessage,
+  formatBanExpiryId,
+  isSafeAvatarUrl,
+} from '../utils/avatar';
+import { updateMyProfile } from '../utils/cloudSync';
 import {
   formatDurationCompact,
   getMemorialStats,
@@ -66,6 +82,9 @@ interface SettingsViewProps {
   onOpenAdmin?: () => void;
   onOpenStats?: () => void;
   memorialConfig?: AppMemorialConfig;
+  communityConfig?: AppCommunityConfig;
+  onProfileUpdated?: (user: CloudUser) => void;
+  onToast?: (msg: string) => void;
   onRefreshGlobalStats: () => void;
   onReopenCover: () => void;
 }
@@ -97,15 +116,104 @@ export function SettingsView({
   onOpenAdmin,
   onOpenStats,
   memorialConfig,
+  communityConfig,
+  onProfileUpdated,
+  onToast,
   onRefreshGlobalStats,
   onReopenCover,
 }: SettingsViewProps) {
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [dateTick, setDateTick] = useState(() => new Date().toDateString());
   const [gsiStatus, setGsiStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [gsiRetryTick, setGsiRetryTick] = useState(0);
   const [downloadingLogo, setDownloadingLogo] = useState<number | null>(null);
   const [logoNotice, setLogoNotice] = useState('');
+
+  // Profile editor state
+  const [profileName, setProfileName] = useState(cloudAuth.user?.name || '');
+  const [profilePic, setProfilePic] = useState(cloudAuth.user?.picture || '');
+  const [profileUrlInput, setProfileUrlInput] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileMsg, setProfileMsg] = useState('');
+  const [profileErr, setProfileErr] = useState('');
+  const [profileOpen, setProfileOpen] = useState(false);
+
+  useEffect(() => {
+    setProfileName(cloudAuth.user?.name || '');
+    setProfilePic(cloudAuth.user?.picture || '');
+  }, [cloudAuth.user?.name, cloudAuth.user?.picture]);
+
+  const comm = communityConfig || DEFAULT_COMMUNITY_CONFIG;
+  const periodLabel =
+    comm.usernameChangePeriod === 'day'
+      ? 'hari ini'
+      : comm.usernameChangePeriod === 'year'
+        ? 'tahun ini'
+        : 'bulan ini';
+  const mod = cloudAuth.user?.moderation;
+  const nameLimit = mod?.nameChangeLimit ?? comm.usernameChangeLimit;
+  const nameRemaining =
+    mod?.nameChangeRemaining !== undefined
+      ? mod.nameChangeRemaining
+      : Math.max(0, nameLimit - (mod?.nameChangesUsed || 0));
+  const canRename =
+    Boolean(cloudAuth.user?.isAdmin) ||
+    (comm.allowUsernameChange && nameRemaining > 0);
+  const commentBanUntil = Number(mod?.commentBanUntil || 0);
+  const dmBanUntil = Number(mod?.dmBanUntil || 0);
+  const hasCommentBan = !cloudAuth.user?.isAdmin && commentBanUntil > Date.now();
+  const hasDmBan = !cloudAuth.user?.isAdmin && dmBanUntil > Date.now();
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProfileErr('');
+    setProfileMsg('');
+    try {
+      const compressed = await compressAvatarFile(file);
+      setProfilePic(compressed);
+      setProfileUrlInput('');
+      setProfileMsg('Foto siap disimpan. Klik "Simpan Profil".');
+    } catch (err) {
+      setProfileErr(extractApiErrorMessage(err, 'Gagal memproses gambar.'));
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cloudAuth.token || !cloudAuth.user) return;
+    setProfileErr('');
+    setProfileMsg('');
+    const nextName = profileName.trim();
+    const nextPic = profileUrlInput.trim() ? profileUrlInput.trim() : profilePic;
+    if (!nextName || nextName.length < 2) {
+      setProfileErr('Nama pengguna minimal 2 karakter.');
+      return;
+    }
+    if (nextPic && !isSafeAvatarUrl(nextPic)) {
+      setProfileErr('URL foto harus diawali https:// atau pilih gambar dari perangkat.');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const updated = await updateMyProfile(cloudAuth.token, {
+        name: nextName !== cloudAuth.user.name ? nextName : undefined,
+        picture: nextPic !== (cloudAuth.user.picture || '') ? nextPic : undefined,
+      });
+      onProfileUpdated?.(updated);
+      setProfileUrlInput('');
+      setProfileMsg('Profil berhasil diperbarui.');
+      onToast?.('Profil berhasil diperbarui.');
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, 'Gagal menyimpan profil.');
+      setProfileErr(msg);
+      onToast?.(msg);
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   const handleDownloadLogoPng = async (size: number) => {
     setDownloadingLogo(size);
@@ -361,10 +469,11 @@ export function SettingsView({
             <div className="space-y-2.5 pt-1">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  {cloudAuth.user.picture ? (
+                  {isSafeAvatarUrl(cloudAuth.user.picture) ? (
                     <img
                       src={cloudAuth.user.picture}
                       alt={cloudAuth.user.name}
+                      referrerPolicy="no-referrer"
                       className="w-10 h-10 rounded-full object-cover border border-[var(--border-subtle)]"
                     />
                   ) : (
@@ -381,7 +490,19 @@ export function SettingsView({
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen((v) => !v);
+                      setProfileErr('');
+                      setProfileMsg('');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-bold text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
+                    {profileOpen ? 'Tutup Edit Profil' : 'Edit Profil & Foto'}
+                  </button>
                   <button
                     type="button"
                     onClick={onSyncNow}
@@ -401,6 +522,153 @@ export function SettingsView({
                   </button>
                 </div>
               </div>
+
+              {(hasCommentBan || hasDmBan) && (
+                <div className="rounded-2xl border border-rose-400/45 bg-rose-500/10 px-3.5 py-2.5 text-[11.5px] text-rose-700 dark:text-rose-200 flex items-start gap-2.5">
+                  <Ban className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    {hasCommentBan && (
+                      <p className="font-bold">
+                        Komentar dibatasi hingga {formatBanExpiryId(commentBanUntil)}.
+                      </p>
+                    )}
+                    {hasDmBan && (
+                      <p className="font-bold">
+                        Pesan langsung dibatasi hingga {formatBanExpiryId(dmBanUntil)}.
+                      </p>
+                    )}
+                    {mod?.banReason && <p className="opacity-85">Alasan: {mod.banReason}</p>}
+                  </div>
+                </div>
+              )}
+
+              {profileOpen && (
+                <form
+                  onSubmit={handleSaveProfile}
+                  className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3.5"
+                >
+                  <div className="flex flex-wrap items-center gap-4">
+                    {isSafeAvatarUrl(profileUrlInput.trim() || profilePic) ? (
+                      <img
+                        src={profileUrlInput.trim() || profilePic}
+                        alt="Pratinjau foto profil"
+                        referrerPolicy="no-referrer"
+                        className="w-16 h-16 rounded-2xl object-cover border border-[var(--border-subtle)] shrink-0"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-2xl bg-[var(--primary-soft)] text-[var(--primary-ink)] flex items-center justify-center font-bold text-xl shrink-0">
+                        {(profileName || 'P').trim().slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="space-y-1.5 flex-1 min-w-[200px]">
+                      <input
+                        ref={avatarInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleAvatarFileChange}
+                        className="hidden"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => avatarInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] text-white px-3 py-1.5 text-[11.5px] font-bold cursor-pointer hover:opacity-95"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          Unggah Foto
+                        </button>
+                        {(profilePic || profileUrlInput) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProfilePic('');
+                              setProfileUrlInput('');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-xl border border-rose-400/40 bg-rose-500/10 text-rose-600 dark:text-rose-300 px-3 py-1.5 text-[11.5px] font-bold cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Hapus Foto
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={profileUrlInput}
+                        onChange={(e) => setProfileUrlInput(e.target.value)}
+                        placeholder="Atau tempel URL foto https:// (opsional)"
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--primary)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="la-profile-name"
+                        className="text-xs font-bold text-[var(--ink)]"
+                      >
+                        Nama Pengguna
+                      </label>
+                      <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
+                        {cloudAuth.user.isAdmin
+                          ? 'Admin: tanpa batas'
+                          : !comm.allowUsernameChange
+                            ? 'Ganti nama dinonaktifkan Admin'
+                            : `Sisa kuota: ${nameRemaining}/${nameLimit} ${periodLabel}`}
+                      </span>
+                    </div>
+                    <input
+                      id="la-profile-name"
+                      type="text"
+                      maxLength={40}
+                      value={profileName}
+                      disabled={!canRename}
+                      onChange={(e) => setProfileName(e.target.value)}
+                      placeholder="Masukkan nama pengguna"
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--primary)] disabled:opacity-60"
+                    />
+                  </div>
+
+                  {profileErr && (
+                    <p className="text-[11.5px] font-semibold text-rose-600 dark:text-rose-300">
+                      {profileErr}
+                    </p>
+                  )}
+                  {profileMsg && (
+                    <p className="text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      {profileMsg}
+                    </p>
+                  )}
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileName(cloudAuth.user?.name || '');
+                        setProfilePic(cloudAuth.user?.picture || '');
+                        setProfileUrlInput('');
+                        setProfileOpen(false);
+                      }}
+                      className="rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-bold text-[var(--ink-muted)] cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={profileSaving}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {profileSaving ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      Simpan Profil
+                    </button>
+                  </div>
+                </form>
+              )}
+
               <p className="text-[11px] font-medium text-[var(--ink-muted)]">
                 {syncStatus || 'Seluruh data bacaan, penanda, khatam, tasbih, murottal, dzikir, dan preferensi tersinkronisasi otomatis ke server cloud.'}
               </p>
