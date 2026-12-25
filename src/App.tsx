@@ -57,6 +57,7 @@ import type {
   QuizMode,
   SurahDetail,
   SurahSummary,
+  DzikirSubmission,
   TabId,
   TasbihState,
   ThemeMode,
@@ -67,11 +68,16 @@ import type {
 } from './types';
 import {
   authenticateWithWorker,
+  cancelDeleteRequestSubmission,
+  deleteMySubmission,
   fetchAppConfig,
+  fetchMySubmissions,
   fetchWorkerGlobalStats,
   fetchWorkerSync,
   logoutWorker,
   pushWorkerProgress,
+  requestDeleteSubmission,
+  submitCommunityDzikir,
   syncWorkerCustomDzikir,
 } from './utils/cloudSync';
 import { applySeoToHead } from './utils/seo';
@@ -252,6 +258,24 @@ export default function App() {
     seo: { ...DEFAULT_SEO_CONFIG },
   });
   const isAdmin = Boolean(cloudAuth.user?.isAdmin);
+  const [mySubmissions, setMySubmissions] = useState<DzikirSubmission[]>([]);
+
+  const refreshMySubmissions = useCallback(async (token: string) => {
+    if (!token) {
+      setMySubmissions([]);
+      return;
+    }
+    const list = await fetchMySubmissions(token);
+    setMySubmissions(list);
+  }, []);
+
+  useEffect(() => {
+    if (cloudAuth.token) {
+      refreshMySubmissions(cloudAuth.token);
+    } else {
+      setMySubmissions([]);
+    }
+  }, [cloudAuth.token, refreshMySubmissions]);
 
   useEffect(() => {
     if (appConfig.seo) {
@@ -287,21 +311,78 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // Combined Doa & Dzikir items (presets + admin-curated + user custom)
+  // Combined Doa & Dzikir items (presets overridden by admin + admin/community + user custom)
   const adminDoaMeta = useMemo(() => {
     const map: Record<string, string> = {};
     for (const d of appConfig.doaList || []) {
-      map[d.id] = d.category || 'Doa Harian';
+      if (d.hidden) continue;
+      map[d.id] = d.category || (d.kind === 'dzikir' ? 'Dzikir & Wirid' : 'Doa Harian');
     }
     return map;
   }, [appConfig.doaList]);
 
   const { doaItems, dzikirItems } = useMemo(() => {
+    const overrideMap = new Map<string, (typeof appConfig.doaList)[number]>();
+    const builtinIds = new Set<string>([
+      ...DOA_PRESETS.map((p) => p.id),
+      ...DZIKIR_PRESETS.map((p) => p.id),
+    ]);
+    for (const d of appConfig.doaList || []) {
+      overrideMap.set(d.id, d);
+    }
+
+    const resolvedBuiltinDoa: DzikirItem[] = [];
+    for (const preset of DOA_PRESETS) {
+      const ov = overrideMap.get(preset.id);
+      if (ov?.hidden) continue;
+      resolvedBuiltinDoa.push(
+        ov
+          ? {
+              ...preset,
+              title: ov.title || preset.title,
+              arab: ov.arab,
+              latin: ov.latin,
+              arti: ov.arti,
+              target: ov.target || preset.target,
+              category: ov.category,
+              source: 'builtin',
+              kind: 'doa',
+              isCustom: false,
+            }
+          : { ...preset, source: 'builtin', kind: 'doa', isCustom: false }
+      );
+    }
+
+    const resolvedBuiltinDzikir: DzikirItem[] = [];
+    for (const preset of DZIKIR_PRESETS) {
+      const ov = overrideMap.get(preset.id);
+      if (ov?.hidden) continue;
+      resolvedBuiltinDzikir.push(
+        ov
+          ? {
+              ...preset,
+              title: ov.title || preset.title,
+              arab: ov.arab,
+              latin: ov.latin,
+              arti: ov.arti,
+              target: ov.target || preset.target,
+              category: ov.category,
+              source: 'builtin',
+              kind: 'dzikir',
+              isCustom: false,
+            }
+          : { ...preset, source: 'builtin', kind: 'dzikir', isCustom: false }
+      );
+    }
+
     const adminDoa: DzikirItem[] = [];
     const adminDzikir: DzikirItem[] = [];
     for (const d of appConfig.doaList || []) {
+      if (builtinIds.has(d.id) || d.hidden) continue;
       const catText = (d.category || '').toLowerCase();
-      const isDzikirCat = catText.includes('dzikir') || catText.includes('wirid');
+      const isDzikirCat =
+        d.kind === 'dzikir' ||
+        (d.kind !== 'doa' && (catText.includes('dzikir') || catText.includes('wirid')));
       const item: DzikirItem = {
         id: d.id,
         title: d.title,
@@ -311,23 +392,38 @@ export default function App() {
         target: d.target,
         isCustom: false,
         kind: isDzikirCat ? 'dzikir' : 'doa',
+        category: d.category,
+        source: d.source || 'admin',
+        authorId: d.authorId,
+        authorName: d.authorName,
+        authorEmail: d.authorEmail,
+        submissionId: d.submissionId,
       };
       if (isDzikirCat) adminDzikir.push(item);
       else adminDoa.push(item);
     }
 
-    const customDoa = customDzikir
+    // Hide duplicate private custom copy when its submission is already approved & visible publicly
+    const publishedSourceIds = new Set<string>();
+    for (const sub of mySubmissions) {
+      if (sub.status === 'approved' || sub.status === 'delete_requested') {
+        publishedSourceIds.add(sub.sourceItemId);
+      }
+    }
+
+    const visibleCustom = customDzikir.filter((item) => !publishedSourceIds.has(item.id));
+    const customDoa = visibleCustom
       .filter((item) => item.kind === 'doa' || item.id.startsWith('custom_doa_'))
-      .map((item) => ({ ...item, kind: 'doa' as const, isCustom: true }));
-    const customDzk = customDzikir
+      .map((item) => ({ ...item, kind: 'doa' as const, isCustom: true, source: 'custom' as const }));
+    const customDzk = visibleCustom
       .filter((item) => !(item.kind === 'doa' || item.id.startsWith('custom_doa_')))
-      .map((item) => ({ ...item, kind: 'dzikir' as const, isCustom: true }));
+      .map((item) => ({ ...item, kind: 'dzikir' as const, isCustom: true, source: 'custom' as const }));
 
     return {
-      doaItems: [...DOA_PRESETS, ...adminDoa, ...customDoa],
-      dzikirItems: [...DZIKIR_PRESETS, ...adminDzikir, ...customDzk],
+      doaItems: [...resolvedBuiltinDoa, ...adminDoa, ...customDoa],
+      dzikirItems: [...resolvedBuiltinDzikir, ...adminDzikir, ...customDzk],
     };
-  }, [appConfig.doaList, customDzikir]);
+  }, [appConfig.doaList, customDzikir, mySubmissions]);
 
   // Apply theme & font level classes on <html>
   useEffect(() => {
@@ -1348,7 +1444,30 @@ export default function App() {
   );
 
   const handleDeleteCustomDzikir = useCallback(
-    (id: string) => {
+    async (id: string) => {
+      const linkedSub = mySubmissions.find(
+        (s) => s.sourceItemId === id && s.status !== 'deleted'
+      );
+      if (
+        linkedSub &&
+        (linkedSub.status === 'approved' || linkedSub.status === 'delete_requested')
+      ) {
+        showToast('Item sudah disetujui permanen. Gunakan tombol Ajukan Hapus.');
+        return;
+      }
+
+      if (linkedSub && cloudAuth.token) {
+        try {
+          await deleteMySubmission(cloudAuth.token, linkedSub.id);
+          setMySubmissions((prev) => prev.filter((s) => s.id !== linkedSub.id));
+        } catch (err) {
+          if (err instanceof Error && err.message.includes('403')) {
+            showToast('Item sudah disetujui permanen. Gunakan tombol Ajukan Hapus.');
+            return;
+          }
+        }
+      }
+
       const found = customDzikir.find((i) => i.id === id);
       setCustomDzikir((prev) => prev.filter((i) => i.id !== id));
       if (found && cloudAuth.token) {
@@ -1360,7 +1479,78 @@ export default function App() {
           : 'Dzikir kustom dihapus'
       );
     },
-    [customDzikir, cloudAuth.token, showToast]
+    [customDzikir, mySubmissions, cloudAuth.token, showToast]
+  );
+
+  const handleShareSubmission = useCallback(
+    async (item: DzikirItem) => {
+      if (!cloudAuth.token) {
+        showToast('Masuk dengan Google terlebih dahulu untuk membagikan ke publik');
+        setLoginModalOpen(true);
+        return;
+      }
+      try {
+        const sub = await submitCommunityDzikir(cloudAuth.token, {
+          sourceItemId: item.id,
+          kind: item.kind === 'dzikir' ? 'dzikir' : 'doa',
+          category: item.category || (item.kind === 'dzikir' ? 'Dzikir & Wirid' : 'Doa Harian'),
+          title: item.title,
+          arab: item.arab,
+          latin: item.latin,
+          arti: item.arti,
+          target: item.target,
+        });
+        setMySubmissions((prev) => {
+          const rest = prev.filter((s) => s.id !== sub.id && s.sourceItemId !== sub.sourceItemId);
+          return [sub, ...rest];
+        });
+        showToast(`"${item.title}" diajukan untuk ditinjau & disetujui Admin`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.includes('409')) {
+          showToast('Item ini sudah disetujui dan tampil publik');
+        } else {
+          showToast('Gagal mengajukan doa/dzikir ke server');
+        }
+      }
+    },
+    [cloudAuth.token, showToast]
+  );
+
+  const handleRequestDeleteSubmission = useCallback(
+    async (submissionId: string, reason: string) => {
+      if (!cloudAuth.token) {
+        showToast('Silakan masuk dengan Google terlebih dahulu');
+        setLoginModalOpen(true);
+        return;
+      }
+      try {
+        const updated = await requestDeleteSubmission(cloudAuth.token, submissionId, reason);
+        setMySubmissions((prev) =>
+          prev.map((s) => (s.id === updated.id ? updated : s))
+        );
+        showToast('Permintaan hapus dikirim ke Admin');
+      } catch {
+        showToast('Gagal mengirim permintaan hapus');
+      }
+    },
+    [cloudAuth.token, showToast]
+  );
+
+  const handleCancelDeleteRequest = useCallback(
+    async (submissionId: string) => {
+      if (!cloudAuth.token) return;
+      try {
+        const updated = await cancelDeleteRequestSubmission(cloudAuth.token, submissionId);
+        setMySubmissions((prev) =>
+          prev.map((s) => (s.id === updated.id ? updated : s))
+        );
+        showToast('Permintaan hapus dibatalkan');
+      } catch {
+        showToast('Gagal membatalkan permintaan hapus');
+      }
+    },
+    [cloudAuth.token, showToast]
   );
 
   const handleInstallApp = useCallback(async () => {
@@ -1814,9 +2004,15 @@ export default function App() {
             mode={activeTab}
             items={activeTab === 'doa' ? doaItems : dzikirItems}
             adminDoaMeta={adminDoaMeta}
+            mySubmissions={mySubmissions}
+            currentUserId={cloudAuth.user?.id}
+            isLoggedIn={Boolean(cloudAuth.token)}
             onAddCustom={handleAddCustomDzikir}
             onUpdateCustom={handleUpdateCustomDzikir}
             onDeleteCustom={handleDeleteCustomDzikir}
+            onShareSubmission={handleShareSubmission}
+            onRequestDeleteSubmission={handleRequestDeleteSubmission}
+            onCancelDeleteRequest={handleCancelDeleteRequest}
             onOpenInTasbih={
               activeTab === 'dzikir'
                 ? (id) => {

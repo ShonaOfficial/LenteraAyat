@@ -2,6 +2,8 @@ import type { AppSeoConfig } from '../types';
 
 export const ADSENSE_ID_RE = /^ca-pub-\d{10,20}$/;
 export const GOOGLE_HTML_FILE_RE = /^google[a-zA-Z0-9_-]{4,64}\.html$/;
+export const AD_MANAGER_NETWORK_RE = /^\d{4,16}(?:,\d{4,16})?$/;
+export const AD_MANAGER_UNIT_RE = /^\/\d{4,16}(?:,\d{4,16})?\/[A-Za-z0-9_.\-/]{1,160}$/;
 
 function extractAttrFromMetaTag(input: string, attrName: string): string {
   const doubleMatch = input.match(new RegExp(`${attrName}\\s*=\\s*"([^"]+)"`, 'i'));
@@ -115,6 +117,47 @@ export function extractAdsenseClientId(raw: string): {
 export function extractPubIdFromAdsTxt(raw: string): string {
   const match = (raw || '').match(/google\.com\s*,\s*pub-(\d{10,20})\s*,/i);
   return match?.[1] ? `ca-pub-${match[1]}` : '';
+}
+
+export function extractAdManagerFromInput(raw: string): {
+  networkCode: string;
+  adUnitPath: string;
+  extracted: boolean;
+} {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return { networkCode: '', adUnitPath: '', extracted: false };
+
+  // Full ad unit path or defineSlot('/12345678/unit_name', ...)
+  const slotMatch = trimmed.match(/\/(\d{4,16}(?:,\d{4,16})?)\/([A-Za-z0-9_.\-/]{1,160})/);
+  if (slotMatch?.[1] && slotMatch?.[2]) {
+    const cleanUnit = slotMatch[2].replace(/\/+$/, '');
+    return {
+      networkCode: slotMatch[1],
+      adUnitPath: `/${slotMatch[1]}/${cleanUnit}`,
+      extracted: trimmed !== `/${slotMatch[1]}/${cleanUnit}`,
+    };
+  }
+
+  // Plain network code (supports parent,child MCM format)
+  if (AD_MANAGER_NETWORK_RE.test(trimmed)) {
+    return { networkCode: trimmed, adUnitPath: '', extracted: false };
+  }
+
+  // Extract from labeled text/JSON/HTML snippet (e.g. networkCode: "12345678")
+  const labeledMatch = trimmed.match(
+    /(?:network[_-]?code|netcode|gam[_-]?id)\D{0,12}(\d{4,16}(?:,\d{4,16})?)/i
+  );
+  if (labeledMatch?.[1]) {
+    return { networkCode: labeledMatch[1], adUnitPath: '', extracted: true };
+  }
+
+  // Fallback: first standalone 6–16 digit numeric ID inside pasted snippet
+  const digitMatch = trimmed.match(/\b(\d{6,16}(?:,\d{4,16})?)\b/);
+  if (digitMatch?.[1]) {
+    return { networkCode: digitMatch[1], adUnitPath: '', extracted: true };
+  }
+
+  return { networkCode: trimmed.replace(/\s+/g, '').slice(0, 40), adUnitPath: '', extracted: false };
 }
 
 export function buildAdsTxtContent(
@@ -314,5 +357,54 @@ export function applySeoToHead(seo: AppSeoConfig): void {
     }
   } else if (existingAdScript) {
     existingAdScript.remove();
+  }
+
+  // Google Ad Manager (GPT) script (strictly validated network code, safe DOM API)
+  const gamNetwork = (seo.adManagerNetworkCode || '').trim();
+  const validGam = Boolean(seo.adManagerEnabled && AD_MANAGER_NETWORK_RE.test(gamNetwork));
+  const existingGamScript = document.head.querySelector('#la-gam-gpt') as
+    | HTMLScriptElement
+    | null;
+
+  if (validGam) {
+    const gptSrc = 'https://securepubads.g.doubleclick.net/tag/js/gpt.js';
+    if (!existingGamScript) {
+      const s = document.createElement('script');
+      s.id = 'la-gam-gpt';
+      s.async = true;
+      s.src = gptSrc;
+      s.crossOrigin = 'anonymous';
+      document.head.appendChild(s);
+    }
+
+    const win = window as unknown as {
+      googletag?: {
+        cmd?: Array<() => void>;
+        pubads?: () => {
+          enableSingleRequest: () => void;
+          collapseEmptyDivs: () => void;
+        };
+        enableServices?: () => void;
+      };
+      __laGamInitialized?: string;
+    };
+    const initKey = `${gamNetwork}|${seo.adManagerSingleRequest !== false ? 1 : 0}|${seo.adManagerCollapseEmptyDivs !== false ? 1 : 0}`;
+    if (win.__laGamInitialized !== initKey) {
+      win.googletag = win.googletag || { cmd: [] };
+      win.googletag.cmd = win.googletag.cmd || [];
+      const useSra = seo.adManagerSingleRequest !== false;
+      const useCollapse = seo.adManagerCollapseEmptyDivs !== false;
+      win.googletag.cmd.push(() => {
+        const pubads = win.googletag?.pubads?.();
+        if (pubads) {
+          if (useSra) pubads.enableSingleRequest();
+          if (useCollapse) pubads.collapseEmptyDivs();
+        }
+        win.googletag?.enableServices?.();
+      });
+      win.__laGamInitialized = initKey;
+    }
+  } else if (existingGamScript) {
+    existingGamScript.remove();
   }
 }

@@ -12,6 +12,7 @@ import type {
   BookmarkItem,
   CloudUser,
   DzikirItem,
+  DzikirSubmission,
   GlobalStats,
   LastRead,
   MurottalStats,
@@ -303,6 +304,7 @@ export async function fetchAdminOverview(token: string): Promise<AdminOverviewDa
     memorial: data.memorial,
     menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
     seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
+    submissions: Array.isArray(data.submissions) ? data.submissions : [],
   };
 }
 
@@ -347,5 +349,181 @@ export async function saveAdminSettings(
     memorial: data.memorial,
     menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
     seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
+  };
+}
+
+export async function fetchMySubmissions(token: string): Promise<DzikirSubmission[]> {
+  if (!token) return [];
+  try {
+    const res = await fetchWithTimeout(
+      `${CLOUDFLARE_API_BASE}/api/submissions/mine`,
+      {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      },
+      8000
+    );
+    const data = await parseJsonSafe<{ ok?: boolean; submissions?: DzikirSubmission[] }>(res);
+    return Array.isArray(data?.submissions) ? data.submissions : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function submitCommunityDzikir(
+  token: string,
+  item: {
+    sourceItemId: string;
+    kind: 'doa' | 'dzikir';
+    category?: string;
+    title: string;
+    arab: string;
+    latin: string;
+    arti: string;
+    target: number;
+  }
+): Promise<DzikirSubmission> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/submissions`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(item),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{ ok?: boolean; submission?: DzikirSubmission }>(res);
+  if (!data?.submission) throw new Error('SUBMIT_FAILED');
+  return data.submission;
+}
+
+export async function deleteMySubmission(token: string, submissionId: string): Promise<boolean> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/submissions/delete`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ id: submissionId }),
+    },
+    10000
+  );
+  await parseJsonSafe(res);
+  return true;
+}
+
+export async function requestDeleteSubmission(
+  token: string,
+  submissionId: string,
+  reason: string
+): Promise<DzikirSubmission> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/submissions/request-delete`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ id: submissionId, reason }),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{ ok?: boolean; submission?: DzikirSubmission }>(res);
+  if (!data?.submission) throw new Error('REQUEST_DELETE_FAILED');
+  return data.submission;
+}
+
+export async function cancelDeleteRequestSubmission(
+  token: string,
+  submissionId: string
+): Promise<DzikirSubmission> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/submissions/cancel-delete`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ id: submissionId }),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{ ok?: boolean; submission?: DzikirSubmission }>(res);
+  if (!data?.submission) throw new Error('CANCEL_DELETE_FAILED');
+  return data.submission;
+}
+
+export async function reviewAdminSubmission(
+  token: string,
+  payload: {
+    id: string;
+    action: 'approve' | 'reject' | 'approve_delete' | 'reject_delete';
+    adminNote?: string;
+    override?: {
+      title?: string;
+      category?: string;
+      kind?: 'doa' | 'dzikir';
+      arab?: string;
+      latin?: string;
+      arti?: string;
+      target?: number;
+    };
+  }
+): Promise<{ submissions: DzikirSubmission[]; config: AppConfig }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/admin/submissions/review`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    },
+    10000
+  );
+  if (res.status === 403) throw new Error('FORBIDDEN');
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    submissions?: DzikirSubmission[];
+    announcement?: AppAnnouncement;
+    changelog?: AppChangelog;
+    doaList?: AppDoaItem[];
+    support?: AppSupportConfig;
+    memorial?: AppMemorialConfig;
+    menuOrder?: AppMenuItemConfig[];
+    seo?: AppSeoConfig;
+  }>(res);
+  if (!data || data.ok === false) throw new Error('REVIEW_FAILED');
+  return {
+    submissions: Array.isArray(data.submissions) ? data.submissions : [],
+    config: {
+      announcement: data.announcement as AppAnnouncement,
+      changelog: data.changelog as AppChangelog,
+      doaList: Array.isArray(data.doaList) ? data.doaList : [],
+      support: data.support as AppSupportConfig,
+      memorial: data.memorial as AppMemorialConfig,
+      menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
+      seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
+    },
   };
 }

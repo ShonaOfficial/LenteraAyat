@@ -121,6 +121,12 @@ export interface DzikirItem {
   target: number;
   isCustom?: boolean;
   kind?: 'doa' | 'dzikir';
+  category?: string;
+  source?: 'builtin' | 'admin' | 'community' | 'custom';
+  authorId?: string;
+  authorName?: string;
+  authorEmail?: string;
+  submissionId?: string;
 }
 
 export interface TasbihState {
@@ -277,11 +283,46 @@ export interface AppDoaItem {
   id: string;
   title: string;
   category?: string;
+  kind?: 'doa' | 'dzikir';
   arab: string;
   latin: string;
   arti: string;
   target: number;
   createdAt?: number;
+  hidden?: boolean;
+  source?: 'builtin' | 'admin' | 'community';
+  authorId?: string;
+  authorName?: string;
+  authorEmail?: string;
+  submissionId?: string;
+}
+
+export type SubmissionStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'delete_requested'
+  | 'deleted';
+
+export interface DzikirSubmission {
+  id: string;
+  sourceItemId: string;
+  kind: 'doa' | 'dzikir';
+  category: string;
+  title: string;
+  arab: string;
+  latin: string;
+  arti: string;
+  target: number;
+  authorId: string;
+  authorName: string;
+  authorEmail: string;
+  status: SubmissionStatus;
+  adminNote?: string;
+  deleteReason?: string;
+  approvedDoaId?: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface AppSupportConfig {
@@ -342,6 +383,11 @@ export interface AppSeoConfig {
   adsenseEnabled: boolean;
   adsenseClientId: string;
   adsTxtContent?: string;
+  adManagerEnabled?: boolean;
+  adManagerNetworkCode?: string;
+  adManagerAdUnitPath?: string;
+  adManagerSingleRequest?: boolean;
+  adManagerCollapseEmptyDivs?: boolean;
 }
 
 export type MenuBadge = 'none' | 'new' | 'coming_soon';
@@ -385,5 +431,6 @@ export interface AdminOverviewData {
   memorial: AppMemorialConfig;
   menuOrder: AppMenuItemConfig[];
   seo: AppSeoConfig;
+  submissions?: DzikirSubmission[];
 }
 
