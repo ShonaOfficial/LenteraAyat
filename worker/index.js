@@ -813,6 +813,11 @@ async function ensureSchema(db) {
       UNIQUE (reported_user_id, reporter_id)
     )`,
     `CREATE INDEX IF NOT EXISTS idx_la_profile_reports_status ON la_profile_reports(status, created_at)`,
+    `CREATE TABLE IF NOT EXISTS la_conversation_settings (
+      conversation_id TEXT PRIMARY KEY,
+      auto_delete TEXT NOT NULL DEFAULT 'default',
+      updated_at INTEGER NOT NULL DEFAULT 0
+    )`,
   ];
   await db.batch(statements.map((sql) => db.prepare(sql)));
   schemaInitialized = true;
@@ -824,8 +829,68 @@ const DEFAULT_COMMUNITY = {
   allowUsernameChange: true,
   usernameChangeLimit: 2,
   usernameChangePeriod: 'month',
+  chatAutoDelete: 'off',
 };
+const VALID_CHAT_AUTO_DELETE = new Set(['off', '24h', '3d', '7d', '14d', '30d']);
 const PERMANENT_BAN_TS = 4102444800000;
+
+function sanitizeChatAutoDelete(raw) {
+  const s = String(raw || '').trim();
+  return VALID_CHAT_AUTO_DELETE.has(s) ? s : 'off';
+}
+
+function getChatAutoDeleteMs(option) {
+  if (option === '24h') return 24 * 60 * 60 * 1000;
+  if (option === '3d') return 3 * 24 * 60 * 60 * 1000;
+  if (option === '7d') return 7 * 24 * 60 * 60 * 1000;
+  if (option === '14d') return 14 * 24 * 60 * 60 * 1000;
+  if (option === '30d') return 30 * 24 * 60 * 60 * 1000;
+  return 0;
+}
+
+async function pruneExpiredDirectMessagesDb(db, community, onlyConvId = '') {
+  const now = Date.now();
+  const defaultMs = getChatAutoDeleteMs(sanitizeChatAutoDelete(community?.chatAutoDelete));
+  if (onlyConvId) {
+    const row = await db.prepare('SELECT auto_delete FROM la_conversation_settings WHERE conversation_id = ? LIMIT 1').bind(onlyConvId).first();
+    const setting = String(row?.auto_delete || 'default');
+    const ms = setting !== 'default' && VALID_CHAT_AUTO_DELETE.has(setting)
+      ? getChatAutoDeleteMs(setting)
+      : defaultMs;
+    if (ms > 0) {
+      await db.prepare('DELETE FROM la_direct_messages WHERE conversation_id = ? AND created_at < ?')
+        .bind(onlyConvId, now - ms)
+        .run();
+    }
+    return setting === 'default' || !VALID_CHAT_AUTO_DELETE.has(setting) ? 'default' : setting;
+  }
+  const overridesRes = await db.prepare('SELECT conversation_id, auto_delete FROM la_conversation_settings').all();
+  const overrides = overridesRes.results || [];
+  const overriddenIds = [];
+  for (const r of overrides) {
+    const cid = String(r.conversation_id || '');
+    const s = String(r.auto_delete || 'default');
+    if (!cid || s === 'default' || !VALID_CHAT_AUTO_DELETE.has(s)) continue;
+    overriddenIds.push(cid);
+    const ms = getChatAutoDeleteMs(s);
+    if (ms > 0) {
+      await db.prepare('DELETE FROM la_direct_messages WHERE conversation_id = ? AND created_at < ?')
+        .bind(cid, now - ms)
+        .run();
+    }
+  }
+  if (defaultMs > 0) {
+    if (overriddenIds.length === 0) {
+      await db.prepare('DELETE FROM la_direct_messages WHERE created_at < ?').bind(now - defaultMs).run();
+    } else {
+      const placeholders = overriddenIds.map(() => '?').join(',');
+      await db.prepare(
+        `DELETE FROM la_direct_messages WHERE created_at < ? AND conversation_id NOT IN (${placeholders})`
+      ).bind(now - defaultMs, ...overriddenIds).run();
+    }
+  }
+  return 'default';
+}
 
 function sanitizeCommunityConfig(raw) {
   const obj = raw && typeof raw === 'object' ? raw : {};
@@ -835,12 +900,14 @@ function sanitizeCommunityConfig(raw) {
   const usernameChangeLimit = Number.isFinite(rawLimit)
     ? Math.max(0, Math.min(100, Math.floor(rawLimit)))
     : DEFAULT_COMMUNITY.usernameChangeLimit;
+  const chatAutoDelete = sanitizeChatAutoDelete(obj.chatAutoDelete);
   return {
     commentsEnabled: obj.commentsEnabled !== false,
     dmEnabled: obj.dmEnabled !== false,
     allowUsernameChange: obj.allowUsernameChange !== false,
     usernameChangeLimit,
     usernameChangePeriod,
+    chatAutoDelete,
   };
 }
 
@@ -2201,14 +2268,15 @@ async function handleApi(request, env, path) {
     const session = await requireSession(request, env.DB);
     if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
     const me = session.user_id;
-    const [msgRes, community, unread] = await Promise.all([
+    const community = await readCommunityConfig(env.DB);
+    await pruneExpiredDirectMessagesDb(env.DB, community);
+    const [msgRes, unread] = await Promise.all([
       env.DB.prepare(
         `SELECT * FROM la_direct_messages
          WHERE sender_id = ? OR recipient_id = ?
          ORDER BY created_at DESC
          LIMIT 400`
       ).bind(me, me).all(),
-      readCommunityConfig(env.DB),
       countUnreadForUserDb(env.DB, me),
     ]);
     const convMap = new Map();
@@ -2243,7 +2311,13 @@ async function handleApi(request, env, path) {
         peerIsAdmin: u ? isAdminEmail(String(u.email || ''), env) : false,
       };
     });
-    return jsonResponse(request, { ok: true, conversations, dmEnabled: community.dmEnabled, ...unread });
+    return jsonResponse(request, {
+      ok: true,
+      conversations,
+      dmEnabled: community.dmEnabled,
+      chatAutoDeleteDefault: community.chatAutoDelete,
+      ...unread,
+    });
   }
 
   if (path === '/api/dm/messages' && request.method === 'GET') {
@@ -2255,6 +2329,8 @@ async function handleApi(request, env, path) {
       return jsonResponse(request, { ok: false, error: 'INVALID_PEER' }, 400);
     }
     const convId = getConversationId(session.user_id, peerId);
+    const community = await readCommunityConfig(env.DB);
+    const autoDelete = await pruneExpiredDirectMessagesDb(env.DB, community, convId);
     const now = Date.now();
     await env.DB.batch([
       env.DB.prepare('UPDATE la_direct_messages SET read_at = ? WHERE conversation_id = ? AND recipient_id = ? AND read_at = 0')
@@ -2262,7 +2338,7 @@ async function handleApi(request, env, path) {
       env.DB.prepare(`UPDATE la_notifications SET is_read = 1 WHERE user_id = ? AND type = 'dm' AND target_peer_id = ? AND is_read = 0`)
         .bind(session.user_id, peerId),
     ]);
-    const [peerRow, msgRes, community, unread] = await Promise.all([
+    const [peerRow, msgRes, unread] = await Promise.all([
       env.DB.prepare('SELECT id, name, picture, email FROM la_users WHERE id = ? LIMIT 1').bind(peerId).first(),
       env.DB.prepare(
         `SELECT m.*, u.name AS sender_name, u.picture AS sender_picture
@@ -2272,7 +2348,6 @@ async function handleApi(request, env, path) {
          ORDER BY m.created_at ASC
          LIMIT 150`
       ).bind(convId).all(),
-      readCommunityConfig(env.DB),
       countUnreadForUserDb(env.DB, session.user_id),
     ]);
     const messages = (msgRes.results || []).map((m) => ({
@@ -2298,8 +2373,59 @@ async function handleApi(request, env, path) {
         : null,
       messages,
       dmEnabled: community.dmEnabled,
+      autoDelete,
+      chatAutoDeleteDefault: community.chatAutoDelete,
       ...unread,
     });
+  }
+
+  if (path === '/api/dm/settings' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const peerId = String(body.peerId || '').trim();
+    const rawSetting = String(body.autoDelete || 'default').trim();
+    if (!peerId || peerId === session.user_id) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_PEER' }, 400);
+    }
+    if (rawSetting !== 'default' && !VALID_CHAT_AUTO_DELETE.has(rawSetting)) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_AUTO_DELETE' }, 400);
+    }
+    const convId = getConversationId(session.user_id, peerId);
+    const now = Date.now();
+    if (rawSetting === 'default') {
+      await env.DB.prepare('DELETE FROM la_conversation_settings WHERE conversation_id = ?').bind(convId).run();
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO la_conversation_settings (conversation_id, auto_delete, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(conversation_id) DO UPDATE SET auto_delete = excluded.auto_delete, updated_at = excluded.updated_at`
+      ).bind(convId, rawSetting, now).run();
+    }
+    const community = await readCommunityConfig(env.DB);
+    await pruneExpiredDirectMessagesDb(env.DB, community, convId);
+    const effective = rawSetting === 'default' ? community.chatAutoDelete : rawSetting;
+    return jsonResponse(request, {
+      ok: true,
+      autoDelete: rawSetting,
+      effective,
+      chatAutoDeleteDefault: community.chatAutoDelete,
+    });
+  }
+
+  if (path === '/api/admin/dm/clear-all' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    if (!isAdminEmail(session.email, env)) {
+      return jsonResponse(request, { ok: false, error: 'FORBIDDEN' }, 403);
+    }
+    const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_direct_messages').first();
+    const deletedCount = Number(countRow?.cnt || 0);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM la_direct_messages'),
+      env.DB.prepare(`DELETE FROM la_notifications WHERE type = 'dm'`),
+    ]);
+    return jsonResponse(request, { ok: true, deletedCount });
   }
 
   if (path === '/api/dm/messages' && request.method === 'POST') {
@@ -2337,6 +2463,7 @@ async function handleApi(request, env, path) {
     const recipient = await env.DB.prepare('SELECT id FROM la_users WHERE id = ? LIMIT 1').bind(recipientId).first();
     if (!recipient) return jsonResponse(request, { ok: false, error: 'USER_NOT_FOUND' }, 404);
     const convId = getConversationId(session.user_id, recipientId);
+    await pruneExpiredDirectMessagesDb(env.DB, community, convId);
     const now = Date.now();
     const id = `dm_${now}_${crypto.randomUUID().slice(0, 8)}`;
     await env.DB.prepare(
@@ -2855,9 +2982,10 @@ async function handleApi(request, env, path) {
              ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
           ).bind('community', JSON.stringify(cleanComm), now)
         );
+        await pruneExpiredDirectMessagesDb(env.DB, cleanComm);
         autoNotes.push({
           title: 'Pengaturan Komunitas & Moderasi Diperbarui',
-          desc: `Komentar: ${cleanComm.commentsEnabled ? 'Aktif' : 'Dikunci'} · Chat Langsung: ${cleanComm.dmEnabled ? 'Aktif' : 'Dikunci'}.`,
+          desc: `Komentar: ${cleanComm.commentsEnabled ? 'Aktif' : 'Dikunci'} · Chat Langsung: ${cleanComm.dmEnabled ? 'Aktif' : 'Dikunci'} · Hapus otomatis chat: ${cleanComm.chatAutoDelete}.`,
         });
       }
 

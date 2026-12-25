@@ -43,6 +43,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  CHAT_AUTO_DELETE_OPTIONS,
   DEFAULT_CHANGELOG,
   DEFAULT_COMMUNITY_CONFIG,
   DEFAULT_MENU_BADGES,
@@ -65,6 +66,7 @@ import type {
   AppMenuItemConfig,
   AppSeoConfig,
   AppSupportConfig,
+  ChatAutoDeleteOption,
   CloudAuth,
   CommentReport,
   DzikirSubmission,
@@ -79,6 +81,7 @@ import {
   isSafeAvatarUrl,
 } from '../utils/avatar';
 import {
+  clearAllAdminChats,
   fetchAdminOverview,
   moderateAdminUser,
   renameAdminUser,
@@ -233,6 +236,10 @@ export function AdminPanelView({
   const [banDuration, setBanDuration] = useState<'1h' | '1d' | '7d' | '30d' | 'permanent' | 'unblock'>('1d');
   const [banReasonDraft, setBanReasonDraft] = useState('');
   const [banBusy, setBanBusy] = useState(false);
+
+  // Admin 1-click clear all chats state
+  const [clearChatConfirm, setClearChatConfirm] = useState(false);
+  const [clearChatBusy, setClearChatBusy] = useState(false);
 
   // Editable Announcement state
   const [announcement, setAnnouncement] = useState<AppAnnouncement>({
@@ -1719,6 +1726,101 @@ export function AdminPanelView({
                     : 'bulan'}
                 .
               </p>
+            </div>
+
+            {/* Chat Auto-Delete Default Setting */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]">
+                    <Clock className="w-4 h-4 text-[var(--primary-ink)]" />
+                    Hapus Otomatis Chat (Default)
+                  </div>
+                  <p className="text-[11.5px] text-[var(--ink-muted)]">
+                    Berlaku otomatis untuk seluruh percakapan baru &amp; lama yang memakai pengaturan Default.
+                  </p>
+                </div>
+                <select
+                  value={community.chatAutoDelete || 'off'}
+                  onChange={(e) =>
+                    setCommunity((p) => ({
+                      ...p,
+                      chatAutoDelete: e.target.value as ChatAutoDeleteOption,
+                    }))
+                  }
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep sm:min-w-[200px]"
+                >
+                  {CHAT_AUTO_DELETE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="text-[11px] text-[var(--ink-muted)]">
+                Status saat ini:{' '}
+                <strong>
+                  {CHAT_AUTO_DELETE_OPTIONS.find(
+                    (o) => o.value === (community.chatAutoDelete || 'off')
+                  )?.label || 'Nonaktif'}
+                </strong>
+                . Pesan yang melewati batas waktu akan otomatis dihapus saat dibuka atau saat pengaturan disimpan.
+              </p>
+            </div>
+
+            {/* 1-Click Clear All Chats */}
+            <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-sm font-bold text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
+                  <Trash2 className="w-4 h-4" />
+                  Bersihkan Semua Isi Chat Pengguna
+                </p>
+                <p className="text-[11.5px] text-rose-700/90 dark:text-rose-200/85">
+                  Menghapus permanen seluruh pesan langsung milik semua pengguna sekaligus (notifikasi pesan ikut direset).
+                </p>
+              </div>
+              {clearChatConfirm ? (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={clearChatBusy}
+                    onClick={() => setClearChatConfirm(false)}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-bold text-[var(--ink)] cursor-pointer disabled:opacity-60"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={clearChatBusy}
+                    onClick={async () => {
+                      if (!cloudAuth.token) return;
+                      setClearChatBusy(true);
+                      try {
+                        const res = await clearAllAdminChats(cloudAuth.token);
+                        setClearChatConfirm(false);
+                        onToast(`Berhasil membersihkan ${res.deletedCount} pesan dari semua pengguna.`);
+                      } catch (err) {
+                        onToast(extractApiErrorMessage(err, 'Gagal membersihkan isi chat.'));
+                      } finally {
+                        setClearChatBusy(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {clearChatBusy ? 'Membersihkan...' : 'Ya, Hapus Semua'}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setClearChatConfirm(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 text-xs font-bold cursor-pointer transition shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Bersihkan Semua Chat
+                </button>
+              )}
             </div>
 
             <div className="flex justify-end">

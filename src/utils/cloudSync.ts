@@ -12,6 +12,7 @@ import type {
   AppSeoConfig,
   AppSupportConfig,
   BookmarkItem,
+  ChatAutoDeleteOption,
   CloudUser,
   CommentReport,
   ConversationSummary,
@@ -990,6 +991,7 @@ export async function reportUserProfile(
 export async function fetchConversations(token: string): Promise<{
   conversations: ConversationSummary[];
   dmEnabled: boolean;
+  chatAutoDeleteDefault: ChatAutoDeleteOption;
   unreadDm: number;
   unreadNotif: number;
 }> {
@@ -1003,12 +1005,14 @@ export async function fetchConversations(token: string): Promise<{
     ok?: boolean;
     conversations?: ConversationSummary[];
     dmEnabled?: boolean;
+    chatAutoDeleteDefault?: ChatAutoDeleteOption;
     unreadDm?: number;
     unreadNotif?: number;
   }>(res);
   return {
     conversations: Array.isArray(data?.conversations) ? data.conversations : [],
     dmEnabled: data?.dmEnabled !== false,
+    chatAutoDeleteDefault: data?.chatAutoDeleteDefault || 'off',
     unreadDm: Number(data?.unreadDm || 0),
     unreadNotif: Number(data?.unreadNotif || 0),
   };
@@ -1021,6 +1025,8 @@ export async function fetchDirectMessages(
   peer: PublicUserProfile | null;
   messages: DirectMessage[];
   dmEnabled: boolean;
+  autoDelete: 'default' | ChatAutoDeleteOption;
+  chatAutoDeleteDefault: ChatAutoDeleteOption;
   unreadDm: number;
   unreadNotif: number;
 }> {
@@ -1035,6 +1041,8 @@ export async function fetchDirectMessages(
     peer?: PublicUserProfile | null;
     messages?: DirectMessage[];
     dmEnabled?: boolean;
+    autoDelete?: 'default' | ChatAutoDeleteOption;
+    chatAutoDeleteDefault?: ChatAutoDeleteOption;
     unreadDm?: number;
     unreadNotif?: number;
   }>(res);
@@ -1042,9 +1050,67 @@ export async function fetchDirectMessages(
     peer: data?.peer || null,
     messages: Array.isArray(data?.messages) ? data.messages : [],
     dmEnabled: data?.dmEnabled !== false,
+    autoDelete: data?.autoDelete || 'default',
+    chatAutoDeleteDefault: data?.chatAutoDeleteDefault || 'off',
     unreadDm: Number(data?.unreadDm || 0),
     unreadNotif: Number(data?.unreadNotif || 0),
   };
+}
+
+export async function updateConversationAutoDelete(
+  token: string,
+  peerId: string,
+  autoDelete: 'default' | ChatAutoDeleteOption
+): Promise<{
+  autoDelete: 'default' | ChatAutoDeleteOption;
+  effective: ChatAutoDeleteOption;
+  chatAutoDeleteDefault: ChatAutoDeleteOption;
+}> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/dm/settings`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ peerId, autoDelete }),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    autoDelete?: 'default' | ChatAutoDeleteOption;
+    effective?: ChatAutoDeleteOption;
+    chatAutoDeleteDefault?: ChatAutoDeleteOption;
+  }>(res);
+  return {
+    autoDelete: data?.autoDelete || autoDelete,
+    effective: data?.effective || 'off',
+    chatAutoDeleteDefault: data?.chatAutoDeleteDefault || 'off',
+  };
+}
+
+export async function clearAllAdminChats(token: string): Promise<{ deletedCount: number }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/admin/dm/clear-all`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({}),
+    },
+    15000
+  );
+  if (res.status === 403) throw new Error('FORBIDDEN');
+  const data = await parseJsonSafe<{ ok?: boolean; deletedCount?: number }>(res);
+  return { deletedCount: Number(data?.deletedCount || 0) };
 }
 
 export async function sendDirectMessage(
@@ -1215,6 +1281,12 @@ export interface UserStreamHandlers {
     unreadDm: number;
     unreadNotif: number;
   }) => void;
+  onDmCleared?: (counts: { unreadDm: number; unreadNotif: number }) => void;
+  onDmSettings?: (payload: {
+    peerId: string;
+    autoDelete: 'default' | ChatAutoDeleteOption;
+    effective: ChatAutoDeleteOption;
+  }) => void;
 }
 
 /**
@@ -1300,6 +1372,21 @@ export function subscribeUserStream(
           unreadNotif: number;
         }>(ev);
         if (d?.message) handlers.onDirectMessage?.(d);
+      });
+      es.addEventListener('dm:cleared', (ev) => {
+        const d = safeParse<{ unreadDm?: number; unreadNotif?: number }>(ev);
+        handlers.onDmCleared?.({
+          unreadDm: Number(d?.unreadDm || 0),
+          unreadNotif: Number(d?.unreadNotif || 0),
+        });
+      });
+      es.addEventListener('dm:settings', (ev) => {
+        const d = safeParse<{
+          peerId: string;
+          autoDelete: 'default' | ChatAutoDeleteOption;
+          effective: ChatAutoDeleteOption;
+        }>(ev);
+        if (d?.peerId) handlers.onDmSettings?.(d);
       });
       es.onerror = () => {
         es?.close();

@@ -412,12 +412,15 @@ export interface AppMenuItemConfig {
 
 export type UsernameChangePeriod = 'day' | 'month' | 'year';
 
+export type ChatAutoDeleteOption = 'off' | '24h' | '3d' | '7d' | '14d' | '30d';
+
 export interface AppCommunityConfig {
   commentsEnabled: boolean;
   dmEnabled: boolean;
   allowUsernameChange: boolean;
   usernameChangeLimit: number;
   usernameChangePeriod: UsernameChangePeriod;
+  chatAutoDelete?: ChatAutoDeleteOption;
 }
 
 export interface AppConfig {

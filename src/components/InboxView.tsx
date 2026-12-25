@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
+  Clock,
   Loader2,
   Lock,
   MessageSquare,
@@ -11,18 +12,21 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { CHAT_AUTO_DELETE_OPTIONS } from '../data/constants';
 import type {
+  ChatAutoDeleteOption,
   CloudAuth,
   ConversationSummary,
   DirectMessage,
   PublicUserProfile,
 } from '../types';
-import { formatBanExpiryId, formatRelativeTimeId, isSafeAvatarUrl } from '../utils/avatar';
+import { extractApiErrorMessage, formatBanExpiryId, formatRelativeTimeId, isSafeAvatarUrl } from '../utils/avatar';
 import {
   fetchConversations,
   fetchDirectMessages,
   searchUsersDirectory,
   sendDirectMessage,
+  updateConversationAutoDelete,
 } from '../utils/cloudSync';
 
 interface InboxViewProps {
@@ -30,6 +34,7 @@ interface InboxViewProps {
   initialPeerId?: string | null;
   dmEnabled?: boolean;
   liveDmCounter?: number;
+  dmClearedCounter?: number;
   lastIncomingDm?: DirectMessage | null;
   onClearInitialPeer?: () => void;
   onUnreadChange: (counts: { unreadDm: number; unreadNotif: number }) => void;
@@ -65,6 +70,7 @@ export function InboxView({
   initialPeerId,
   dmEnabled = true,
   liveDmCounter = 0,
+  dmClearedCounter = 0,
   lastIncomingDm,
   onClearInitialPeer,
   onUnreadChange,
@@ -77,6 +83,9 @@ export function InboxView({
   const [activePeer, setActivePeer] = useState<PublicUserProfile | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [serverDmEnabled, setServerDmEnabled] = useState(dmEnabled);
+  const [convAutoDelete, setConvAutoDelete] = useState<'default' | ChatAutoDeleteOption>('default');
+  const [defaultAutoDelete, setDefaultAutoDelete] = useState<ChatAutoDeleteOption>('off');
+  const [autoDeleteSaving, setAutoDeleteSaving] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
   const [loadingThread, setLoadingThread] = useState(false);
   const [draft, setDraft] = useState('');
@@ -112,6 +121,7 @@ export function InboxView({
       const res = await fetchConversations(cloudAuth.token);
       setConversations(res.conversations);
       setServerDmEnabled(res.dmEnabled);
+      setDefaultAutoDelete(res.chatAutoDeleteDefault || 'off');
       onUnreadChange({ unreadDm: res.unreadDm, unreadNotif: res.unreadNotif });
     } catch {
       if (!silent) onToast('Gagal memuat daftar pesan.');
@@ -128,6 +138,8 @@ export function InboxView({
       setActivePeer(res.peer);
       setMessages(res.messages);
       setServerDmEnabled(res.dmEnabled);
+      setConvAutoDelete(res.autoDelete || 'default');
+      setDefaultAutoDelete(res.chatAutoDeleteDefault || 'off');
       onUnreadChange({ unreadDm: res.unreadDm, unreadNotif: res.unreadNotif });
       setConversations((prev) =>
         prev.map((c) => (c.peerId === peerId ? { ...c, unreadCount: 0 } : c))
@@ -148,6 +160,32 @@ export function InboxView({
     if (!cloudAuth.token || !activePeerId) return;
     loadThread(activePeerId, false);
   }, [cloudAuth.token, activePeerId, loadThread]);
+
+  useEffect(() => {
+    if (!dmClearedCounter) return;
+    setMessages([]);
+    setConversations([]);
+  }, [dmClearedCounter]);
+
+  const handleChangeAutoDelete = async (value: 'default' | ChatAutoDeleteOption) => {
+    if (!cloudAuth.token || !activePeerId) return;
+    setAutoDeleteSaving(true);
+    try {
+      const res = await updateConversationAutoDelete(cloudAuth.token, activePeerId, value);
+      setConvAutoDelete(res.autoDelete);
+      setDefaultAutoDelete(res.chatAutoDeleteDefault);
+      await loadThread(activePeerId, true);
+      const label =
+        value === 'default'
+          ? `Ikut default (${CHAT_AUTO_DELETE_OPTIONS.find((o) => o.value === res.chatAutoDeleteDefault)?.label || 'Nonaktif'})`
+          : CHAT_AUTO_DELETE_OPTIONS.find((o) => o.value === value)?.label || value;
+      onToast(`Hapus otomatis chat: ${label}`);
+    } catch (err) {
+      onToast(extractApiErrorMessage(err, 'Gagal mengubah pengaturan hapus otomatis.'));
+    } finally {
+      setAutoDeleteSaving(false);
+    }
+  };
 
   // Real-time incoming DM update
   useEffect(() => {
@@ -476,6 +514,35 @@ export function InboxView({
                     </div>
                   </button>
                 </div>
+
+                {/* Per-conversation Auto-delete Selector */}
+                <label
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-black/20 border border-[var(--border-subtle)] px-2.5 py-1.5 text-[10.5px] font-semibold text-[var(--ink-muted)] shrink-0"
+                  title="Atur hapus otomatis pesan di percakapan ini"
+                >
+                  <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <select
+                    value={convAutoDelete}
+                    disabled={autoDeleteSaving}
+                    onChange={(e) =>
+                      handleChangeAutoDelete(e.target.value as 'default' | ChatAutoDeleteOption)
+                    }
+                    aria-label="Hapus otomatis chat"
+                    className="bg-transparent text-[var(--ink)] font-bold outline-none cursor-pointer disabled:opacity-60 max-w-[125px]"
+                  >
+                    <option value="default" className="bg-slate-900 text-white">
+                      Default (
+                      {CHAT_AUTO_DELETE_OPTIONS.find((o) => o.value === defaultAutoDelete)?.label ||
+                        'Nonaktif'}
+                      )
+                    </option>
+                    {CHAT_AUTO_DELETE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value} className="bg-slate-900 text-white">
+                        {opt.value === 'off' ? 'Tidak otomatis' : `Hapus ${opt.label}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
 
               {/* Messages */}

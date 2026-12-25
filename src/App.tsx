@@ -301,6 +301,7 @@ export default function App() {
   const [inboxPeerId, setInboxPeerId] = useState<string | null>(null);
   const [profileModalTarget, setProfileModalTarget] = useState<PublicUserProfile | null>(null);
   const [liveDmCounter, setLiveDmCounter] = useState(0);
+  const [dmClearedCounter, setDmClearedCounter] = useState(0);
   const [lastIncomingDm, setLastIncomingDm] = useState<DirectMessage | null>(null);
   const activeTabRef = useRef<TabId>(activeTab);
   activeTabRef.current = activeTab;
@@ -358,6 +359,14 @@ export default function App() {
           setLiveDmCounter((c) => c + 1);
           if (activeTabRef.current !== 'inbox' && payload.message.senderId !== cloudAuth.user?.id) {
             showToastRef.current(`Pesan baru dari ${payload.message.senderName}`);
+          }
+        },
+        onDmCleared: (counts) => {
+          setUnreadDm(counts.unreadDm);
+          setUnreadNotif(counts.unreadNotif);
+          setDmClearedCounter((c) => c + 1);
+          if (activeTabRef.current === 'inbox') {
+            showToastRef.current('Riwayat chat telah dibersihkan oleh Admin.');
           }
         },
       });
@@ -2195,6 +2204,7 @@ export default function App() {
             initialPeerId={inboxPeerId}
             dmEnabled={appConfig.community?.dmEnabled !== false}
             liveDmCounter={liveDmCounter}
+            dmClearedCounter={dmClearedCounter}
             lastIncomingDm={lastIncomingDm}
             onClearInitialPeer={() => setInboxPeerId(null)}
             onUnreadChange={handleUnreadChange}

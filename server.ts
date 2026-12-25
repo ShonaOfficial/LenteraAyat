@@ -400,12 +400,14 @@ interface StoredProfileReport {
   createdAt: number;
   resolvedAt: number;
 }
+type ChatAutoDeleteOption = 'off' | '24h' | '3d' | '7d' | '14d' | '30d';
 interface AppCommunityConfig {
   commentsEnabled: boolean;
   dmEnabled: boolean;
   allowUsernameChange: boolean;
   usernameChangeLimit: number;
   usernameChangePeriod: 'day' | 'month' | 'year';
+  chatAutoDelete: ChatAutoDeleteOption;
 }
 const DEFAULT_COMMUNITY: AppCommunityConfig = {
   commentsEnabled: true,
@@ -413,7 +415,25 @@ const DEFAULT_COMMUNITY: AppCommunityConfig = {
   allowUsernameChange: true,
   usernameChangeLimit: 2,
   usernameChangePeriod: 'month',
+  chatAutoDelete: 'off',
 };
+const VALID_CHAT_AUTO_DELETE = new Set<string>(['off', '24h', '3d', '7d', '14d', '30d']);
+function getChatAutoDeleteMs(option: ChatAutoDeleteOption): number {
+  switch (option) {
+    case '24h':
+      return 24 * 60 * 60 * 1000;
+    case '3d':
+      return 3 * 24 * 60 * 60 * 1000;
+    case '7d':
+      return 7 * 24 * 60 * 60 * 1000;
+    case '14d':
+      return 14 * 24 * 60 * 60 * 1000;
+    case '30d':
+      return 30 * 24 * 60 * 60 * 1000;
+    default:
+      return 0;
+  }
+}
 const PERMANENT_BAN_TS = 4102444800000; // 2100-01-01 UTC
 const socialLikesByItem = new Map<string, Set<string>>();
 const socialSharesByItem = new Map<string, number>();
@@ -422,6 +442,7 @@ const commentLikesById = new Map<string, Set<string>>();
 const commentReportsById = new Map<string, StoredCommentReport>();
 const profileReportsById = new Map<string, StoredProfileReport>();
 const directMessagesByConv = new Map<string, StoredDirectMessage[]>();
+const conversationAutoDeleteByConv = new Map<string, ChatAutoDeleteOption>();
 const notificationsByUser = new Map<string, StoredNotification[]>();
 const userModerationById = new Map<string, StoredUserModeration>();
 const userNameChangesById = new Map<string, StoredNameChangeEntry[]>();
@@ -961,6 +982,40 @@ function recordAutoChangelogEntries(entries: Array<{ title: string; desc: string
   });
 }
 
+function sanitizeChatAutoDelete(raw: unknown): ChatAutoDeleteOption {
+  const s = String(raw || '').trim();
+  return VALID_CHAT_AUTO_DELETE.has(s) ? (s as ChatAutoDeleteOption) : 'off';
+}
+
+function getEffectiveChatAutoDelete(convId: string): ChatAutoDeleteOption {
+  const override = conversationAutoDeleteByConv.get(convId);
+  if (override) return override;
+  return sanitizeCommunityConfig(appSettings.get('community')).chatAutoDelete;
+}
+
+function pruneExpiredDirectMessages(onlyConvId?: string): number {
+  const now = Date.now();
+  let removed = 0;
+  const entries = onlyConvId
+    ? (directMessagesByConv.has(onlyConvId)
+        ? [[onlyConvId, directMessagesByConv.get(onlyConvId)!] as const]
+        : [])
+    : Array.from(directMessagesByConv.entries());
+  for (const [convId, list] of entries) {
+    const retention = getEffectiveChatAutoDelete(convId);
+    const ms = getChatAutoDeleteMs(retention);
+    if (!ms) continue;
+    const cutoff = now - ms;
+    const next = list.filter((m) => m.createdAt >= cutoff);
+    if (next.length !== list.length) {
+      removed += list.length - next.length;
+      if (next.length === 0) directMessagesByConv.delete(convId);
+      else directMessagesByConv.set(convId, next);
+    }
+  }
+  return removed;
+}
+
 function sanitizeCommunityConfig(raw: unknown): AppCommunityConfig {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const periodRaw = String(obj.usernameChangePeriod || DEFAULT_COMMUNITY.usernameChangePeriod);
@@ -970,12 +1025,14 @@ function sanitizeCommunityConfig(raw: unknown): AppCommunityConfig {
   const usernameChangeLimit = Number.isFinite(rawLimit)
     ? Math.max(0, Math.min(100, Math.floor(rawLimit)))
     : DEFAULT_COMMUNITY.usernameChangeLimit;
+  const chatAutoDelete = sanitizeChatAutoDelete(obj.chatAutoDelete);
   return {
     commentsEnabled: obj.commentsEnabled !== false,
     dmEnabled: obj.dmEnabled !== false,
     allowUsernameChange: obj.allowUsernameChange !== false,
     usernameChangeLimit,
     usernameChangePeriod,
+    chatAutoDelete,
   };
 }
 
@@ -2514,6 +2571,7 @@ async function startServer() {
       res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
       return;
     }
+    pruneExpiredDirectMessages();
     const me = auth.user.id;
     const convs: Array<{
       peerId: string;
@@ -2547,10 +2605,12 @@ async function startServer() {
       });
     }
     convs.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+    const comm = getAppConfig().community;
     res.json({
       ok: true,
       conversations: convs,
-      dmEnabled: getAppConfig().community.dmEnabled,
+      dmEnabled: comm.dmEnabled,
+      chatAutoDeleteDefault: comm.chatAutoDelete,
       ...countUnreadForUser(me),
     });
   });
@@ -2568,6 +2628,7 @@ async function startServer() {
     }
     const peer = usersById.get(peerId);
     const convId = getConversationId(auth.user.id, peerId);
+    pruneExpiredDirectMessages(convId);
     const list = directMessagesByConv.get(convId) || [];
     const now = Date.now();
     let markedRead = false;
@@ -2596,6 +2657,8 @@ async function startServer() {
         senderPicture: sender?.picture || '',
       };
     });
+    const comm = getAppConfig().community;
+    const convOverride = conversationAutoDeleteByConv.get(convId) || 'default';
     res.json({
       ok: true,
       peer: peer
@@ -2607,9 +2670,71 @@ async function startServer() {
           }
         : null,
       messages: decorated,
-      dmEnabled: getAppConfig().community.dmEnabled,
+      dmEnabled: comm.dmEnabled,
+      autoDelete: convOverride,
+      chatAutoDeleteDefault: comm.chatAutoDelete,
       ...countUnreadForUser(auth.user.id),
     });
+  });
+
+  app.post('/api/dm/settings', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const peerId = String(body.peerId || '').trim();
+    const rawSetting = String(body.autoDelete || 'default').trim();
+    if (!peerId || peerId === auth.user.id) {
+      res.status(400).json({ ok: false, error: 'INVALID_PEER' });
+      return;
+    }
+    if (rawSetting !== 'default' && !VALID_CHAT_AUTO_DELETE.has(rawSetting)) {
+      res.status(400).json({ ok: false, error: 'INVALID_AUTO_DELETE' });
+      return;
+    }
+    const convId = getConversationId(auth.user.id, peerId);
+    if (rawSetting === 'default') conversationAutoDeleteByConv.delete(convId);
+    else conversationAutoDeleteByConv.set(convId, rawSetting as ChatAutoDeleteOption);
+    const prunedCount = pruneExpiredDirectMessages(convId);
+    const comm = getAppConfig().community;
+    const effective = getEffectiveChatAutoDelete(convId);
+    broadcastUserEvent(peerId, 'dm:settings', { peerId: auth.user.id, autoDelete: rawSetting, effective });
+    res.json({
+      ok: true,
+      autoDelete: rawSetting,
+      effective,
+      chatAutoDeleteDefault: comm.chatAutoDelete,
+      prunedCount,
+    });
+  });
+
+  app.post('/api/admin/dm/clear-all', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    if (!isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    let deletedCount = 0;
+    for (const list of directMessagesByConv.values()) {
+      deletedCount += list.length;
+    }
+    directMessagesByConv.clear();
+    // Clear unread DM notifications so badges reset to zero
+    for (const [uid, notifs] of notificationsByUser.entries()) {
+      const next = notifs.filter((n) => n.type !== 'dm');
+      if (next.length !== notifs.length) {
+        notificationsByUser.set(uid, next);
+      }
+      broadcastUserEvent(uid, 'dm:cleared', { ...countUnreadForUser(uid) });
+      broadcastUserEvent(uid, 'unread:updated', countUnreadForUser(uid));
+    }
+    res.json({ ok: true, deletedCount });
   });
 
   app.post('/api/dm/messages', (req: Request, res: Response) => {
@@ -2655,6 +2780,7 @@ async function startServer() {
       return;
     }
     const convId = getConversationId(auth.user.id, recipientId);
+    pruneExpiredDirectMessages(convId);
     const msg: StoredDirectMessage = {
       id: `dm_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
       conversationId: convId,
@@ -3040,10 +3166,11 @@ async function startServer() {
     if (body.community && typeof body.community === 'object') {
       const cleanComm = sanitizeCommunityConfig(body.community);
       appSettings.set('community', cleanComm);
+      pruneExpiredDirectMessages();
       updated = true;
       autoNotes.push({
         title: 'Pengaturan Komunitas & Moderasi Diperbarui',
-        desc: `Komentar: ${cleanComm.commentsEnabled ? 'Aktif' : 'Dikunci'} · Chat Langsung: ${cleanComm.dmEnabled ? 'Aktif' : 'Dikunci'}.`,
+        desc: `Komentar: ${cleanComm.commentsEnabled ? 'Aktif' : 'Dikunci'} · Chat Langsung: ${cleanComm.dmEnabled ? 'Aktif' : 'Dikunci'} · Hapus otomatis chat: ${cleanComm.chatAutoDelete}.`,
       });
     }
 
