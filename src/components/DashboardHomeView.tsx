@@ -422,7 +422,7 @@ export function DashboardHomeView({
               onClick={() => onSelectTab('iqra')}
               className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
             >
-              <div className="h-9 w-9 rounded-xl bg-teal-400/15 border border-teal-300/30 flex items-center justify-center text-teal-300 shrink-0 [html.theme-sepia_&]:text-[#92400e] [html.theme-sepia_&]:border-[#92400e33]">
+              <div className="la-accent-btn h-9 w-9 rounded-xl flex items-center justify-center shrink-0 pointer-events-none">
                 <Info className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -440,7 +440,7 @@ export function DashboardHomeView({
               <button
                 type="button"
                 onClick={() => onSelectTab('iqra')}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-400/15 hover:bg-teal-400/25 border border-teal-300/30 text-xs font-semibold text-teal-200 transition cursor-pointer [html.theme-sepia_&]:text-[#92400e] [html.theme-sepia_&]:border-[#92400e44]"
+                className="la-accent-btn hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
               >
                 Coba Sekarang
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -457,8 +457,8 @@ export function DashboardHomeView({
           </div>
         )}
 
-        {/* Hero Card Jadwal Sholat & Waktu (Glass Neu) */}
-        <section className="glass-panel rounded-[26px] p-5 sm:p-6 relative overflow-hidden">
+        {/* Hero Card Jadwal Sholat & Waktu (Glass Neu / Liquid Glass) */}
+        <section className="glass-panel la-clock-panel rounded-[26px] p-5 sm:p-6 relative overflow-hidden">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-teal-400/15 blur-3xl"
@@ -492,7 +492,7 @@ export function DashboardHomeView({
                   <button
                     type="button"
                     onClick={onOpenLogin}
-                    className="inline-flex items-center gap-1 rounded-xl bg-teal-400/20 hover:bg-teal-400/30 border border-teal-300/35 text-teal-100 text-xs font-bold px-3 py-1.5 transition cursor-pointer shrink-0 [html.theme-sepia_&]:bg-[#92400e] [html.theme-sepia_&]:text-white [html.theme-sepia_&]:border-[#92400e]"
+                    className="la-accent-btn inline-flex items-center gap-1 rounded-xl text-xs font-bold px-3 py-1.5 cursor-pointer shrink-0"
                   >
                     <LogIn className="w-3.5 h-3.5" />
                     Login
@@ -533,7 +533,7 @@ export function DashboardHomeView({
                 </div>
 
                 <div className="relative">
-                  <MapPin className="w-4 h-4 text-amber-300/90 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none [html.theme-sepia_&]:text-amber-700" />
+                  <MapPin className="w-4 h-4 la-amber-text absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <select
                     aria-label="Lokasi Kota"
                     value={selectedCityId}
@@ -553,7 +553,7 @@ export function DashboardHomeView({
 
             {/* Center: Date & Live Digital Clock with Seconds */}
             <div className="xl:col-span-4 text-center flex flex-col items-center justify-center py-2 xl:border-x xl:border-[var(--border-subtle)] xl:px-4">
-              <p className="text-sm font-semibold text-amber-300 tracking-wide [html.theme-sepia_&]:text-amber-800">
+              <p className="text-sm font-bold la-amber-text tracking-wide">
                 {calendarMode === 'hijri' ? hijriLabel : dateText}
               </p>
               <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
@@ -561,19 +561,19 @@ export function DashboardHomeView({
               </p>
 
               <div className="my-2 flex items-baseline justify-center gap-1">
-                <span className="text-5xl sm:text-6xl font-extrabold tracking-tight text-[var(--ink)] tabular-nums drop-shadow-[0_4px_18px_rgba(45,212,191,0.25)]">
+                <span className="text-5xl sm:text-6xl font-extrabold tracking-tight text-[var(--ink)] tabular-nums">
                   {clockText}
                 </span>
-                <span className="text-base font-semibold text-[var(--primary-ink)] opacity-85 tabular-nums">
+                <span className="text-base font-bold text-[var(--primary-ink)] opacity-90 tabular-nums">
                   {secondsText}
                 </span>
               </div>
 
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full neu-inset text-xs">
-                <span className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] animate-pulse" />
+                <span className="h-2 w-2 rounded-full bg-amber-400 pulse-dot" />
                 {nextPrayer ? (
                   <>
-                    <span className="font-bold text-amber-300 [html.theme-sepia_&]:text-amber-800">
+                    <span className="font-bold la-amber-text">
                       {nextPrayer.label}
                     </span>
                     <span className="text-[var(--arti-ink)]">{nextPrayer.countdown}</span>
@@ -602,19 +602,15 @@ export function DashboardHomeView({
                     }`}
                   >
                     <div
-                      className={`text-[11px] font-medium ${
-                        isNext
-                          ? 'text-amber-200/95 [html.theme-sepia_&]:text-amber-900'
-                          : 'text-[var(--ink-muted)]'
+                      className={`text-[11px] font-semibold ${
+                        isNext ? 'la-amber-text' : 'text-[var(--ink-muted)]'
                       }`}
                     >
                       {p.label}
                     </div>
                     <div
-                      className={`text-base sm:text-lg font-bold mt-1 tabular-nums ${
-                        isNext
-                          ? 'text-amber-300 [html.theme-sepia_&]:text-amber-800'
-                          : 'text-[var(--ink)]'
+                      className={`text-base sm:text-lg font-extrabold mt-1 tabular-nums ${
+                        isNext ? 'la-amber-text' : 'text-[var(--ink)]'
                       }`}
                     >
                       {cleanTime(timings?.[p.key])}
@@ -642,14 +638,14 @@ export function DashboardHomeView({
             }
           };
           return (
-            <section className="glass-panel rounded-[24px] p-4 sm:p-5 border border-amber-300/25 bg-gradient-to-r from-emerald-950/60 via-teal-950/45 to-emerald-950/60 [html.theme-sepia_&]:from-[#f4e8d1] [html.theme-sepia_&]:to-[#efe1c6] [html.theme-sepia_&]:border-[#b4782838]">
+            <section className="glass-panel la-resume-bar rounded-[24px] p-4 sm:p-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-300/25 to-amber-500/15 border border-amber-300/35 text-amber-300 [html.theme-sepia_&]:text-amber-800 flex items-center justify-center shrink-0">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-300/25 to-amber-500/15 border border-amber-300/40 la-amber-text flex items-center justify-center shrink-0">
                     <BookOpen className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-amber-300 [html.theme-sepia_&]:text-amber-800">
+                    <div className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] la-amber-text">
                       {lastRead ? 'Lanjut Baca Terakhir' : 'Mulai Membaca Al-Qur\'an'}
                     </div>
                     <div className="text-base sm:text-lg font-extrabold text-[var(--ink)] truncate mt-0.5">
@@ -658,9 +654,9 @@ export function DashboardHomeView({
                         : 'Buka Mushaf Digital & Tajwid'}
                     </div>
                     <div className="flex items-center gap-2.5 mt-1.5">
-                      <div className="w-28 sm:w-36 h-1.5 rounded-full bg-white/10 [html.theme-sepia_&]:bg-[#e3d2b4] overflow-hidden">
+                      <div className="w-28 sm:w-36 h-2 rounded-full la-progress-track overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-teal-400 to-amber-300 transition-all duration-300"
+                          className="h-full rounded-full la-progress-fill transition-all duration-300"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
@@ -676,7 +672,7 @@ export function DashboardHomeView({
                   <button
                     type="button"
                     onClick={() => onSelectTab('statistik')}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-white/5 hover:bg-white/10 [html.theme-sepia_&]:bg-white/60 px-3 py-2 text-xs font-bold text-[var(--ink)] cursor-pointer transition"
+                    className="la-soft-btn rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer"
                   >
                     Statistik
                   </button>
@@ -733,10 +729,10 @@ export function DashboardHomeView({
               {filteredTiles.map((tile) => {
                 const iconBoxClass =
                   tile.tone === 'rose'
-                    ? 'bg-gradient-to-br from-rose-500/35 to-pink-900/50 border border-rose-400/35 shadow-[0_6px_16px_rgba(244,63,94,0.22)] text-rose-400'
+                    ? 'la-icon-rose'
                     : tile.tone === 'gold'
-                      ? 'icon-neu-box text-amber-200 [html.theme-sepia_&]:text-amber-800'
-                      : 'icon-neu-box text-teal-300 [html.theme-sepia_&]:text-[#92400e]';
+                      ? 'icon-neu-box la-icon-gold'
+                      : 'icon-neu-box text-[var(--primary-ink)]';
 
                 return (
                   <button
@@ -760,11 +756,11 @@ export function DashboardHomeView({
                       </span>
                     )}
                     <div
-                      className={`h-12 w-12 rounded-2xl ${iconBoxClass} flex items-center justify-center mb-3 transition-transform duration-300 group-hover:scale-105`}
+                      className={`h-12 w-12 rounded-2xl ${iconBoxClass} flex items-center justify-center mb-3`}
                     >
                       {tile.icon}
                     </div>
-                    <h3 className="text-sm font-semibold text-[var(--primary-ink)] group-hover:text-[var(--ink)] transition-colors leading-snug">
+                    <h3 className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors leading-snug">
                       {tile.title}
                     </h3>
                     {tile.comingSoon ? (
@@ -794,7 +790,7 @@ export function DashboardHomeView({
         {/* Bottom Support Banner (keeps exact BrandLogo unchanged) */}
         <section className="glass-panel rounded-[26px] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <BrandLogo className="w-12 h-12 rounded-2xl shadow-sm" />
+            <BrandLogo className="w-12 h-12 rounded-[25%] shadow-sm" />
             <div>
               <h3 className="font-bold text-sm sm:text-base text-[var(--ink)]">
                 Gratis Tanpa Iklan &amp; Langganan

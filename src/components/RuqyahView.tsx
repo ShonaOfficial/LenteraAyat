@@ -2192,7 +2192,7 @@ export function RuqyahView({
                 <span>{fmtTime(currentTime)}</span>
                 <span className="truncate px-2">
                   {audioNotice ? (
-                    <span className="text-amber-400">{audioNotice}</span>
+                    <span className="la-amber-text">{audioNotice}</span>
                   ) : isBuffering ? (
                     'Menyiapkan audio jernih...'
                   ) : (

@@ -20,7 +20,13 @@ export type TabId =
   | 'settings'
   | 'admin';
 
-export type ThemeMode = 'default' | 'theme-sepia' | 'theme-night';
+export type ThemeMode =
+  | 'default'
+  | 'theme-sepia'
+  | 'theme-night'
+  | 'theme-liquid'
+  | 'theme-blush'
+  | 'theme-sage';
 export type FontLevel = 'font-sm' | 'font-md' | 'font-lg';
 export type TransMode = 'trans-all' | 'trans-arti' | 'trans-latin' | 'trans-none';
 export type SurahFilter = 'all' | 'juz' | 'Mekah' | 'Madinah';

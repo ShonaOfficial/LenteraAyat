@@ -1248,9 +1248,24 @@ export function MushafView({
     goToAyat(inlineMatches[nextIdx]);
   };
 
-  const ThemeIcon = themeMode === 'theme-night' ? Moon : themeMode === 'theme-sepia' ? Sunset : Sun;
+  const ThemeIcon =
+    themeMode === 'theme-night'
+      ? Moon
+      : themeMode === 'theme-sepia'
+        ? Sunset
+        : Sun;
   const activeThemeLabel =
-    themeMode === 'theme-night' ? 'Malam' : themeMode === 'theme-sepia' ? 'Sepia' : 'Cerah';
+    themeMode === 'theme-night'
+      ? 'Malam'
+      : themeMode === 'theme-sepia'
+        ? 'Sepia'
+        : themeMode === 'theme-liquid'
+          ? 'Ocean'
+          : themeMode === 'theme-blush'
+            ? 'Blush'
+            : themeMode === 'theme-sage'
+              ? 'Sage'
+              : 'Glass';
 
   return (
     <div className="flex flex-col h-full min-h-0 overflow-hidden">
@@ -1792,14 +1807,14 @@ export function MushafView({
       {/* Lanjut Baca Terakhir Resume Banner */}
       {!isFullscreen && lastRead && surah && lastRead.surahNo !== surah.nomor && (
         <div className="shrink-0 px-3 sm:px-4 pt-2 z-20">
-          <div className="max-w-[1280px] mx-auto rounded-2xl border border-amber-300/30 bg-gradient-to-r from-emerald-950/75 via-teal-950/70 to-emerald-950/75 [html.theme-sepia_&]:from-[#f4e8d1] [html.theme-sepia_&]:to-[#efe1c6] [html.theme-sepia_&]:border-[#b4782840] px-3.5 py-2 flex items-center justify-between gap-2.5 shadow-sm">
+          <div className="la-resume-bar max-w-[1280px] mx-auto rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2.5 shadow-sm">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-7 h-7 rounded-lg bg-amber-400/20 text-amber-300 [html.theme-sepia_&]:text-amber-700 flex items-center justify-center shrink-0">
+              <span className="w-7 h-7 rounded-lg bg-amber-400/20 la-amber-text flex items-center justify-center shrink-0">
                 <BookOpen className="w-3.5 h-3.5" />
               </span>
               <p className="text-[11.5px] sm:text-xs font-semibold text-[var(--ink)] truncate">
                 Terakhir dibaca:{' '}
-                <strong className="text-amber-300 [html.theme-sepia_&]:text-amber-800">
+                <strong className="la-amber-text">
                   {lastRead.surahName} : Ayat {lastRead.ayatNo}
                 </strong>
               </p>

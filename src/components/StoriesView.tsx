@@ -819,7 +819,7 @@ export function StoriesView({
                             {isRead ? <Check className="w-4 h-4" /> : story.order}
                           </span>
                           <div className="min-w-0">
-                            <p className="text-[10.5px] font-bold uppercase tracking-wider text-amber-300 [html.theme-sepia_&]:text-amber-800 truncate">
+                            <p className="text-[10.5px] font-bold uppercase tracking-wider la-amber-text truncate">
                               {story.categoryLabel} &bull; {story.era}
                             </p>
                             <h2 className="text-base font-extrabold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition truncate">
@@ -829,7 +829,7 @@ export function StoriesView({
                         </div>
                         <span
                           dir="rtl"
-                          className="font-amiri text-base font-bold text-goldLight/90 [html.theme-sepia_&]:text-[#92400e] shrink-0 text-right max-w-[115px] leading-snug"
+                          className="font-amiri text-base font-bold la-amber-text shrink-0 text-right max-w-[115px] leading-snug"
                         >
                           {story.arabicName}
                         </span>
@@ -994,7 +994,7 @@ export function StoriesView({
               </div>
 
               {audioError && (
-                <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-300">
+                <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold la-amber-text">
                   {audioError}
                 </div>
               )}
@@ -1042,7 +1042,7 @@ export function StoriesView({
                         key={`${item.ref.surah}:${item.ref.ayat}`}
                         className={`rounded-3xl border p-4 sm:p-5 space-y-3.5 transition ${
                           isThisActive
-                            ? 'bg-emerald-950/35 border-teal-300/60 [html.theme-sepia_&]:bg-[#f7ebd4] [html.theme-sepia_&]:border-[#92400e]'
+                            ? 'bg-[var(--primary-soft)] border-[var(--border-strong)]'
                             : 'bg-[var(--surface-strong)] border-[var(--border-subtle)]'
                         } ${tajwidOn ? 'tajwid-on' : ''}`}
                         style={{ boxShadow: 'var(--shadow-card)' }}
@@ -1128,7 +1128,7 @@ export function StoriesView({
               className="rounded-3xl border border-amber-400/25 bg-[var(--surface-strong)] p-5 sm:p-6 space-y-3"
               style={{ boxShadow: 'var(--shadow-card)' }}
             >
-              <div className="flex items-center gap-2 text-amber-300 [html.theme-sepia_&]:text-amber-800">
+              <div className="flex items-center gap-2 la-amber-text">
                 <Sparkles className="w-4 h-4" />
                 <h2 className="text-sm sm:text-base font-extrabold">Hikmah &amp; Pelajaran</h2>
               </div>
@@ -1138,7 +1138,7 @@ export function StoriesView({
                     key={i}
                     className="flex items-start gap-2.5 text-xs sm:text-sm text-[var(--arti-ink)] leading-relaxed"
                   >
-                    <span className="w-5 h-5 rounded-full bg-amber-400/20 border border-amber-300/35 text-amber-200 [html.theme-sepia_&]:text-amber-900 text-[10.5px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                    <span className="w-5 h-5 rounded-full bg-amber-400/20 border border-amber-300/35 la-amber-text text-[10.5px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
                       {i + 1}
                     </span>
                     <span>{h}</span>

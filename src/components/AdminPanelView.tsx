@@ -768,7 +768,7 @@ export function AdminPanelView({
                   onClick={() =>
                     setMenuOrder((prev) => prev.map((m) => ({ ...m, badge: 'none' })))
                   }
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-bold text-[var(--ink-muted)] hover:text-rose-400 hover:border-rose-400/40 transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-bold text-[var(--ink-muted)] hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-400/40 transition cursor-pointer"
                 >
                   Hilangkan Semua Label
                 </button>
@@ -1007,7 +1007,7 @@ export function AdminPanelView({
               <button
                 type="button"
                 onClick={handleAddDoaItem}
-                className="inline-flex items-center gap-1 rounded-xl border border-emeraldDeep text-emeraldDeep hover:bg-emeraldDeep hover:text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer transition"
+                className="la-accent-btn inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-bold cursor-pointer transition"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Tambahkan Doa ke Daftar
@@ -1030,7 +1030,7 @@ export function AdminPanelView({
                         <p className="text-xs sm:text-sm font-bold text-[var(--primary-ink)]">
                           {item.title}
                         </p>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-goldAccent bg-goldAccent/15 px-2 py-0.5 rounded-md">
+                        <span className="text-[10px] font-bold uppercase tracking-wider la-amber-text bg-amber-400/15 border border-amber-400/25 px-2 py-0.5 rounded-md">
                           {item.category || 'Doa Harian'} · {item.target}x
                         </span>
                       </div>
@@ -1354,7 +1354,7 @@ export function AdminPanelView({
                         <button
                           type="button"
                           onClick={() => setSupport((p) => ({ ...p, qrisImageUrl: '' }))}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 [html.theme-sepia_&]:text-rose-700 px-3 py-2 text-xs font-bold cursor-pointer transition"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 [html.theme-sepia_&]:text-rose-700 [html.theme-liquid_&]:text-rose-700 [html.theme-blush_&]:text-rose-700 [html.theme-sage_&]:text-rose-700 px-3 py-2 text-xs font-bold cursor-pointer transition"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           Hapus
@@ -1953,7 +1953,7 @@ export function AdminPanelView({
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-mono text-[var(--ink)] outline-none focus:border-teal-300/60"
                 />
                 {seo.adsenseClientId && !ADSENSE_ID_RE.test(seo.adsenseClientId) && (
-                  <p className="text-[11px] font-semibold text-rose-400">
+                  <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
                     Format harus dimulai dengan <strong>ca-pub-</strong> diikuti 10–20 digit angka.
                   </p>
                 )}
@@ -2145,7 +2145,7 @@ export function AdminPanelView({
               <button
                 type="button"
                 onClick={handleAddChangelogItem}
-                className="inline-flex items-center gap-1 rounded-xl border border-emeraldDeep text-emeraldDeep hover:bg-emeraldDeep hover:text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer transition"
+                className="la-accent-btn inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-bold cursor-pointer transition"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Tambahkan ke Daftar

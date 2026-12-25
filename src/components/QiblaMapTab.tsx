@@ -709,7 +709,7 @@ export function QiblaMapTab({
             onClick={fitFullLine}
             className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-[var(--primary)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--ink)] cursor-pointer transition"
           >
-            <Maximize2 className="w-3 h-3 text-amber-400 [html.theme-sepia_&]:text-amber-700" />
+            <Maximize2 className="w-3 h-3 la-amber-text" />
             Seluruh Jalur
           </button>
           <button

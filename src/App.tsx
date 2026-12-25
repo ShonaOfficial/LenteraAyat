@@ -128,7 +128,14 @@ const DEFAULT_KHATAM: KhatamState = {
   completedJuz: {},
 };
 
-const THEME_ORDER: ThemeMode[] = ['default', 'theme-sepia', 'theme-night'];
+const THEME_ORDER: ThemeMode[] = [
+  'default',
+  'theme-liquid',
+  'theme-blush',
+  'theme-sage',
+  'theme-sepia',
+  'theme-night',
+];
 const FONT_ORDER: FontLevel[] = ['font-sm', 'font-md', 'font-lg'];
 const TRANS_ORDER: TransMode[] = ['trans-all', 'trans-arti', 'trans-latin', 'trans-none'];
 
@@ -325,9 +332,22 @@ export default function App() {
   // Apply theme & font level classes on <html>
   useEffect(() => {
     const html = document.documentElement;
-    html.classList.remove('theme-sepia', 'theme-night', 'dark');
+    html.classList.remove(
+      'theme-sepia',
+      'theme-night',
+      'theme-liquid',
+      'theme-blush',
+      'theme-sage',
+      'dark'
+    );
     if (prefs.themeMode === 'theme-sepia') {
       html.classList.add('theme-sepia');
+    } else if (
+      prefs.themeMode === 'theme-liquid' ||
+      prefs.themeMode === 'theme-blush' ||
+      prefs.themeMode === 'theme-sage'
+    ) {
+      html.classList.add(prefs.themeMode);
     } else if (prefs.themeMode === 'theme-night') {
       html.classList.add('theme-night', 'dark');
     } else {
@@ -932,7 +952,10 @@ export default function App() {
               themeMode:
                 remotePrefs.themeMode === 'default' ||
                 remotePrefs.themeMode === 'theme-sepia' ||
-                remotePrefs.themeMode === 'theme-night'
+                remotePrefs.themeMode === 'theme-night' ||
+                remotePrefs.themeMode === 'theme-liquid' ||
+                remotePrefs.themeMode === 'theme-blush' ||
+                remotePrefs.themeMode === 'theme-sage'
                   ? remotePrefs.themeMode
                   : prev.themeMode,
               fontLevel:
@@ -1494,7 +1517,16 @@ export default function App() {
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 bg-islamic-pattern opacity-80"
       />
-      {prefs.themeMode !== 'theme-sepia' && (
+      {(prefs.themeMode === 'theme-liquid' ||
+        prefs.themeMode === 'theme-blush' ||
+        prefs.themeMode === 'theme-sage') && (
+        <div aria-hidden="true" className="ambient-bg">
+          <div className="orb orb-1" />
+          <div className="orb orb-2" />
+          <div className="orb orb-3" />
+        </div>
+      )}
+      {(prefs.themeMode === 'default' || prefs.themeMode === 'theme-night') && (
         <>
           <div
             aria-hidden="true"

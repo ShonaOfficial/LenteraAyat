@@ -137,7 +137,7 @@ export function LoginModal({
           {/* Exact BrandLogo preserved */}
           <div className="flex flex-col items-center gap-3">
             <div className="w-16 h-16 rounded-2xl icon-neu-box flex items-center justify-center">
-              <BrandLogo className="w-11 h-11 rounded-xl" />
+              <BrandLogo className="w-11 h-11 rounded-[25%]" />
             </div>
             <div>
               <h2
@@ -189,7 +189,7 @@ export function LoginModal({
                 <button
                   type="button"
                   onClick={() => setRetryTick((n) => n + 1)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-400/20 hover:bg-teal-400/30 border border-teal-300/35 px-4 py-2 text-xs font-bold text-teal-100 transition cursor-pointer"
+                  className="la-accent-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   Muat Ulang
@@ -204,7 +204,7 @@ export function LoginModal({
             )}
 
             {syncStatus && !syncing && (
-              <p className="text-xs font-medium text-amber-300">{syncStatus}</p>
+              <p className="text-xs font-semibold la-amber-text">{syncStatus}</p>
             )}
           </div>
 

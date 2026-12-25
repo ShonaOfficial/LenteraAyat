@@ -46,7 +46,7 @@ export function IOSInstallModal({ open, onClose }: IOSInstallModalProps) {
             </span>
           </li>
           <li className="flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
-            <span className="w-9 h-9 rounded-xl bg-amber-400/15 text-amber-400 [html.theme-sepia_&]:text-amber-700 flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-xl bg-amber-400/15 la-amber-text flex items-center justify-center shrink-0">
               <PlusSquare className="w-4 h-4" />
             </span>
             <span>

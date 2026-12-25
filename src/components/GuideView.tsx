@@ -75,7 +75,7 @@ export function GuideView({ guideId, onBack }: GuideViewProps) {
                 key={step.title}
                 className={`rounded-3xl border p-5 transition ${
                   done
-                    ? 'bg-mintBanner/60 dark:bg-emerald-950/35 border-emerald-400/50'
+                    ? 'bg-[var(--primary-soft)] border-[var(--border-strong)]'
                     : 'bg-[var(--surface-strong)] border-[var(--border-subtle)]'
                 }`}
                 style={{ boxShadow: 'var(--shadow-card)' }}

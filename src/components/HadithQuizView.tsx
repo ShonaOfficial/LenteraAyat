@@ -139,8 +139,8 @@ export function HadithQuizView({ onBack }: HadithQuizViewProps) {
             </div>
 
             {picked !== null && (
-              <div className="rounded-2xl bg-mintBanner/70 dark:bg-emerald-950/40 border border-[#b9e6d5] dark:border-emerald-800/60 p-4 space-y-3">
-                <p className="text-xs sm:text-sm font-bold text-emeraldDeep dark:text-emerald-200">
+              <div className="rounded-2xl bg-[var(--primary-soft)] border border-[var(--border-strong)] p-4 space-y-3">
+                <p className="text-xs sm:text-sm font-bold text-[var(--primary-ink)]">
                   {picked === item.correctIndex
                     ? 'MasyaAllah, jawaban Anda tepat!'
                     : 'Belum tepat, mari simak penjelasannya:'}

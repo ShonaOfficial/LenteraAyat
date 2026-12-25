@@ -703,7 +703,7 @@ export function ZakatCalculatorPanel({ initialSubTab = 'fitrah' }: ZakatCalculat
           className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[var(--surface)]/50 transition"
         >
           <div className="flex items-center gap-2.5">
-            <Sparkles className="w-4 h-4 text-goldAccent shrink-0" />
+            <Sparkles className="w-4 h-4 la-amber-text shrink-0" />
             <span className="text-sm font-extrabold text-[var(--primary-ink)]">
               Niat Zakat Fitrah &amp; 8 Golongan Penerima (Asnaf)
             </span>
