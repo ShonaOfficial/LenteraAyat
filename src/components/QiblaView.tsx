@@ -14,7 +14,14 @@ import { ModernQiblaCompass } from './ModernQiblaCompass';
 import { QiblaMapTab } from './QiblaMapTab';
 
 type QiblaTab = 'compass' | 'map';
-type SensorMode = 'idle' | 'listening' | 'absolute' | 'ios' | 'relative' | 'unavailable';
+type SensorMode =
+  | 'idle'
+  | 'permission'
+  | 'listening'
+  | 'absolute'
+  | 'ios'
+  | 'relative'
+  | 'unavailable';
 
 interface QiblaViewProps {
   selectedCityId: string;
@@ -113,7 +120,7 @@ export function QiblaView({
   const [gpsLoading, setGpsLoading] = useState(false);
 
   const [sensorActive, setSensorActive] = useState(false);
-  const [sensorMode, setSensorMode] = useState<SensorMode>('idle');
+  const [sensorMode, setSensorMode] = useState<SensorMode>('listening');
   const [heading, setHeading] = useState<number>(0);
   const [tiltDeg, setTiltDeg] = useState<number>(0);
   const [rollDeg, setRollDeg] = useState<number>(0);
@@ -125,6 +132,7 @@ export function QiblaView({
   const smoothRollRef = useRef<number | null>(null);
   const isUprightRef = useRef<boolean>(false);
   const receivedReadingRef = useRef(false);
+  const requestingPermRef = useRef(false);
 
   const city = useMemo(
     () => INDONESIAN_CITIES.find((c) => c.id === selectedCityId) || INDONESIAN_CITIES[0],
@@ -286,9 +294,8 @@ export function QiblaView({
     const watchdog = window.setTimeout(() => {
       if (!receivedReadingRef.current) {
         setSensorMode('unavailable');
-        onToast('Sensor kompas tidak mengirim data di perangkat ini');
       }
-    }, 2000);
+    }, 2500);
 
     return () => {
       window.clearTimeout(watchdog);
@@ -301,48 +308,50 @@ export function QiblaView({
       }
       window.removeEventListener('deviceorientation', onStandard, true);
     };
-  }, [sensorActive, onToast]);
+  }, [sensorActive]);
 
-  const handleToggleSensor = async () => {
-    if (sensorActive) {
-      setSensorActive(false);
-      setSensorMode('idle');
-      setHasLiveSensorHeading(false);
-      setHeading(0);
-      setTiltDeg(0);
-      setRollDeg(0);
-      setIsUpright(false);
-      smoothHeadingRef.current = null;
-      smoothTiltRef.current = null;
-      smoothRollRef.current = null;
-      isUprightRef.current = false;
-      onToast('Sensor kompas dimatikan');
+  const ensureSensorActive = useCallback(async () => {
+    if (sensorActive || requestingPermRef.current) return;
+    if (typeof window === 'undefined' || typeof DeviceOrientationEvent === 'undefined') {
+      setSensorMode('unavailable');
       return;
     }
     const devOri = DeviceOrientationEvent as unknown as {
       requestPermission?: () => Promise<'granted' | 'denied'>;
     };
-    if (typeof devOri === 'undefined') {
-      setSensorMode('unavailable');
-      onToast('Perangkat tidak mendukung sensor kompas');
-      return;
-    }
     if (typeof devOri?.requestPermission === 'function') {
+      requestingPermRef.current = true;
       try {
         const res = await devOri.requestPermission();
         if (res !== 'granted') {
-          onToast('Izin sensor kompas ditolak');
+          setSensorMode('permission');
           return;
         }
       } catch {
-        setSensorMode('unavailable');
-        onToast('Sensor kompas tidak tersedia di perangkat ini');
+        // On iOS Safari, requestPermission() requires a user gesture; wait for next tap.
+        setSensorMode('permission');
         return;
+      } finally {
+        requestingPermRef.current = false;
       }
     }
     setSensorActive(true);
-    onToast('Sensor kompas diaktifkan');
-  };
+  }, [sensorActive]);
+
+  // Automatically activate compass sensor as soon as the user opens the Qibla compass view
+  useEffect(() => {
+    void ensureSensorActive();
+  }, [ensureSensorActive]);
+
+  // Fallback for iOS Safari: unlock DeviceOrientation permission on first tap anywhere on the view
+  useEffect(() => {
+    if (sensorActive || sensorMode !== 'permission') return;
+    const handleFirstGesture = () => {
+      void ensureSensorActive();
+    };
+    window.addEventListener('pointerdown', handleFirstGesture, { once: true });
+    return () => window.removeEventListener('pointerdown', handleFirstGesture);
+  }, [sensorActive, sensorMode, ensureSensorActive]);
 
   return (
     <div className="h-full overflow-y-auto">
@@ -373,7 +382,10 @@ export function QiblaView({
           <div className="inline-flex items-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-1 shrink-0">
             <button
               type="button"
-              onClick={() => setActiveTab('compass')}
+              onClick={() => {
+                setActiveTab('compass');
+                void ensureSensorActive();
+              }}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition ${
                 activeTab === 'compass'
                   ? 'bg-[var(--primary)] text-white shadow-sm'
@@ -445,7 +457,7 @@ export function QiblaView({
               isUpright={isUpright}
               sensorActive={sensorActive}
               sensorMode={sensorMode}
-              onToggleSensor={handleToggleSensor}
+              onEnsureSensor={() => void ensureSensorActive()}
               onOpenMap={() => setActiveTab('map')}
             />
 
