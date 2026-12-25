@@ -37,6 +37,71 @@ function getScreenOrientationAngle(): number {
   return typeof winOri === 'number' ? winOri : 0;
 }
 
+const DEG2RAD = Math.PI / 180;
+const RAD2DEG = 180 / Math.PI;
+
+/**
+ * Exact W3C DeviceOrientation (Z-X'-Y'') tilt & roll metrics plus tilt-compensated heading.
+ * - tiltDeg: 0° = flat face-up, 90° = vertical upright, >90° = tilted forward past vertical.
+ * - rollDeg: screen roll angle to keep the 3D horizon level.
+ * - heading: true/relative compass azimuth using top edge (+Y) when flat and back vector (-Z)
+ *   when upright so Android never suffers gimbal-lock flips at beta ≈ 90°.
+ */
+function computeOrientationMetrics(
+  alpha: number | null,
+  beta: number | null,
+  gamma: number | null
+): { tiltDeg: number; rollDeg: number; heading: number | null } {
+  const hasTilt = typeof beta === 'number' && typeof gamma === 'number';
+  if (!hasTilt) {
+    return {
+      tiltDeg: 0,
+      rollDeg: 0,
+      heading:
+        typeof alpha === 'number'
+          ? normalizeDeg(360 - alpha + getScreenOrientationAngle())
+          : null,
+    };
+  }
+
+  const b = (beta as number) * DEG2RAD;
+  const g = (gamma as number) * DEG2RAD;
+  const cb = Math.cos(b);
+  const sb = Math.sin(b);
+  const cg = Math.cos(g);
+  const sg = Math.sin(g);
+
+  // Angle between front screen normal (+Z) and world Up
+  const zUp = Math.max(-1, Math.min(1, cb * cg));
+  const tiltDeg = Math.acos(zUp) * RAD2DEG;
+
+  // World Up vector expressed in device frame: R^T * (0, 0, 1)
+  const upX = -cb * sg;
+  const upY = sb;
+  const rollDeg = tiltDeg < 15 ? 0 : Math.atan2(-upX, upY) * RAD2DEG;
+
+  if (typeof alpha !== 'number') {
+    return { tiltDeg, rollDeg, heading: null };
+  }
+
+  const a = alpha * DEG2RAD;
+  const ca = Math.cos(a);
+  const sa = Math.sin(a);
+
+  let heading: number;
+  if (tiltDeg >= 45) {
+    // Upright mode: project back of phone (-Z) onto horizontal East-North plane
+    const east = -ca * sg - sa * sb * cg;
+    const north = -sa * sg + ca * sb * cg;
+    heading = normalizeDeg(Math.atan2(east, north) * RAD2DEG);
+  } else {
+    // Flat mode: use top edge (+Y) projected onto horizontal plane + screen orientation
+    heading = normalizeDeg(360 - alpha + getScreenOrientationAngle());
+  }
+
+  return { tiltDeg, rollDeg, heading };
+}
+
 export function QiblaView({
   selectedCityId,
   onChangeCity,
@@ -50,9 +115,15 @@ export function QiblaView({
   const [sensorActive, setSensorActive] = useState(false);
   const [sensorMode, setSensorMode] = useState<SensorMode>('idle');
   const [heading, setHeading] = useState<number>(0);
+  const [tiltDeg, setTiltDeg] = useState<number>(0);
+  const [rollDeg, setRollDeg] = useState<number>(0);
+  const [isUpright, setIsUpright] = useState<boolean>(false);
   const [hasLiveSensorHeading, setHasLiveSensorHeading] = useState(false);
 
   const smoothHeadingRef = useRef<number | null>(null);
+  const smoothTiltRef = useRef<number | null>(null);
+  const smoothRollRef = useRef<number | null>(null);
+  const isUprightRef = useRef<boolean>(false);
   const receivedReadingRef = useRef(false);
 
   const city = useMemo(
@@ -125,6 +196,8 @@ export function QiblaView({
 
     receivedReadingRef.current = false;
     smoothHeadingRef.current = null;
+    smoothTiltRef.current = null;
+    smoothRollRef.current = null;
     setSensorMode('listening');
     let usingAbsoluteEvent = false;
 
@@ -141,28 +214,62 @@ export function QiblaView({
       setHeading(Number(smoothHeadingRef.current.toFixed(1)));
     };
 
+    const applyPosture = (rawTilt: number, rawRoll: number) => {
+      if (smoothTiltRef.current === null) {
+        smoothTiltRef.current = rawTilt;
+      } else {
+        smoothTiltRef.current = smoothTiltRef.current + (rawTilt - smoothTiltRef.current) * 0.18;
+      }
+      if (smoothRollRef.current === null) {
+        smoothRollRef.current = rawRoll;
+      } else {
+        const dr = signedAngleDelta(smoothRollRef.current, rawRoll);
+        smoothRollRef.current = smoothRollRef.current + dr * 0.18;
+      }
+
+      const smoothedTilt = smoothTiltRef.current;
+      setTiltDeg(Number(smoothedTilt.toFixed(1)));
+      setRollDeg(Number(smoothRollRef.current.toFixed(1)));
+
+      // Hysteresis prevents rapid 2D <-> 3D flicker near threshold
+      if (!isUprightRef.current && smoothedTilt >= 52) {
+        isUprightRef.current = true;
+        setIsUpright(true);
+      } else if (isUprightRef.current && smoothedTilt <= 38) {
+        isUprightRef.current = false;
+        setIsUpright(false);
+      }
+    };
+
     const onAbsolute = (e: DeviceOrientationEvent) => {
       if (typeof e.alpha !== 'number') return;
       usingAbsoluteEvent = true;
       receivedReadingRef.current = true;
       setSensorMode('absolute');
-      applySmoothedHeading(360 - e.alpha + getScreenOrientationAngle());
+      const m = computeOrientationMetrics(e.alpha, e.beta, e.gamma);
+      applyPosture(m.tiltDeg, m.rollDeg);
+      if (m.heading !== null) applySmoothedHeading(m.heading);
     };
 
     const onStandard = (e: DeviceOrientationEvent) => {
       if (usingAbsoluteEvent) return;
+      const m = computeOrientationMetrics(e.alpha, e.beta, e.gamma);
       const webkitHeading = (e as unknown as { webkitCompassHeading?: number })
         .webkitCompassHeading;
       if (typeof webkitHeading === 'number' && Number.isFinite(webkitHeading)) {
         receivedReadingRef.current = true;
         setSensorMode('ios');
+        if (typeof e.beta === 'number' && typeof e.gamma === 'number') {
+          applyPosture(m.tiltDeg, m.rollDeg);
+        }
         applySmoothedHeading(webkitHeading + getScreenOrientationAngle());
         return;
       }
       if (typeof e.alpha === 'number') {
         receivedReadingRef.current = true;
         setSensorMode(e.absolute ? 'absolute' : 'relative');
-        applySmoothedHeading(360 - e.alpha + getScreenOrientationAngle());
+        applyPosture(m.tiltDeg, m.rollDeg);
+        if (m.heading !== null) applySmoothedHeading(m.heading);
       }
     };
 
@@ -202,7 +309,13 @@ export function QiblaView({
       setSensorMode('idle');
       setHasLiveSensorHeading(false);
       setHeading(0);
+      setTiltDeg(0);
+      setRollDeg(0);
+      setIsUpright(false);
       smoothHeadingRef.current = null;
+      smoothTiltRef.current = null;
+      smoothRollRef.current = null;
+      isUprightRef.current = false;
       onToast('Sensor kompas dimatikan');
       return;
     }
@@ -327,6 +440,9 @@ export function QiblaView({
               bearingExact={bearingExact}
               distanceKm={distanceExactKm}
               heading={heading}
+              tiltDeg={tiltDeg}
+              rollDeg={rollDeg}
+              isUpright={isUpright}
               sensorActive={sensorActive}
               sensorMode={sensorMode}
               onToggleSensor={handleToggleSensor}
@@ -342,14 +458,14 @@ export function QiblaView({
               </p>
               <ul className="list-disc pl-5 space-y-1 text-[12px] sm:text-[13px]">
                 <li>
-                  Pilih tampilan <strong>Keduanya</strong>, <strong>Bulat</strong>, atau <strong>Garis Lurus</strong> sesuai kenyamanan Anda. Anda juga dapat memilih mode <strong>Putar Piringan</strong> atau <strong>Hanya Jarum</strong> di bawah kompas bulat.
+                  Pilih tampilan <strong>Keduanya</strong>, <strong>Bulat</strong>, <strong>Garis Lurus</strong>, atau <strong>3D</strong> sesuai kenyamanan Anda. Anda juga dapat memilih mode <strong>Putar Piringan</strong> atau <strong>Hanya Jarum</strong> di bawah kompas bulat.
                 </li>
                 <li>
                   Penanda <strong>Ka&apos;bah emas</strong> selalu terhitung presisi di sudut{' '}
                   <strong className="tabular-nums">{bearingExact.toFixed(2)}&deg;</strong> ({cardinalLabel}) — sama persis dengan garis geodesik di tab <strong>Peta Kiblat</strong>.
                 </li>
                 <li>
-                  Kompas digerakkan sepenuhnya oleh sensor perangkat. Aktifkan tombol <strong>Sensor HP</strong> di ponsel, letakkan datar, lalu putar badan Anda hingga penanda emas tepat di garis tengah atas.
+                  Kompas digerakkan sepenuhnya oleh sensor perangkat. Letakkan HP datar untuk mode <strong>2D</strong>, atau <strong>tegakkan ponsel</strong> agar otomatis beralih ke <strong>Kompas 3D</strong> dengan horizon &amp; monumen Ka&apos;bah.
                 </li>
               </ul>
             </section>

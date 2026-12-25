@@ -7,13 +7,18 @@ import {
   signedAngleDelta,
 } from '../utils/qibla';
 
-export type CompassDisplayMode = 'both' | 'round' | 'linear';
+import { QiblaCompass3D } from './QiblaCompass3D';
+
+export type CompassDisplayMode = 'both' | 'round' | 'linear' | '3d';
 export type CompassSpinStyle = 'needle' | 'dial';
 
 interface ModernQiblaCompassProps {
   bearingExact: number;
   distanceKm: number;
   heading: number;
+  tiltDeg: number;
+  rollDeg: number;
+  isUpright: boolean;
   sensorActive: boolean;
   sensorMode: 'idle' | 'listening' | 'absolute' | 'ios' | 'relative' | 'unavailable';
   onToggleSensor: () => void;
@@ -51,6 +56,9 @@ export function ModernQiblaCompass({
   bearingExact,
   distanceKm,
   heading,
+  tiltDeg,
+  rollDeg,
+  isUpright,
   sensorActive,
   sensorMode,
   onToggleSensor,
@@ -188,11 +196,13 @@ export function ModernQiblaCompass({
       window.removeEventListener('resize', onResize);
       window.cancelAnimationFrame(id);
     };
-  }, [displayMode, spinStyle, applyTransforms]);
+  }, [displayMode, spinStyle, isUpright, applyTransforms]);
 
   const hasLiveReading =
     sensorActive &&
     (sensorMode === 'absolute' || sensorMode === 'ios' || sensorMode === 'relative');
+  const isAuto3D = displayMode !== '3d' && hasLiveReading && isUpright;
+  const show3D = displayMode === '3d' || isAuto3D;
   const diff = signedAngleDelta(smoothHeading, bearingExact);
   const absDiff = Math.abs(diff);
   const isAligned = hasLiveReading && absDiff <= ALIGN_TOLERANCE;
@@ -262,9 +272,13 @@ export function ModernQiblaCompass({
                 { id: 'both', label: 'Keduanya' },
                 { id: 'round', label: 'Bulat' },
                 { id: 'linear', label: 'Garis Lurus' },
+                { id: '3d', label: '3D' },
               ] as const
             ).map((opt) => {
-              const active = displayMode === opt.id;
+              const active =
+                opt.id === '3d'
+                  ? show3D
+                  : !isAuto3D && displayMode === opt.id;
               return (
                 <button
                   key={opt.id}
@@ -351,8 +365,22 @@ export function ModernQiblaCompass({
           </div>
         </div>
 
+        {/* 0. 3D UPRIGHT COMPASS (auto-activates when phone is held upright or in '3d' mode) */}
+        {show3D && (
+          <QiblaCompass3D
+            bearingExact={bearingExact}
+            distanceKm={distanceKm}
+            heading={heading}
+            tiltDeg={tiltDeg}
+            rollDeg={rollDeg}
+            sensorActive={sensorActive}
+            hasLiveReading={hasLiveReading}
+            isAutoTriggered={isAuto3D}
+          />
+        )}
+
         {/* 1. LINEAR TAPE COMPASS (Kompas Garis Lurus) */}
-        {(displayMode === 'both' || displayMode === 'linear') && (
+        {!show3D && (displayMode === 'both' || displayMode === 'linear') && (
           <div className="w-full max-w-[520px]">
             <div
               ref={linearBoxRef}
@@ -483,7 +511,7 @@ export function ModernQiblaCompass({
         )}
 
         {/* 2. ROUND METALLIC GOLD COMPASS (Kompas Bulat Modern) */}
-        {(displayMode === 'both' || displayMode === 'round') && (
+        {!show3D && (displayMode === 'both' || displayMode === 'round') && (
           <div className="relative flex flex-col items-center pt-5">
             {/* Top Indicator Pointer (visible in dial mode) */}
             {spinStyle === 'dial' && (
