@@ -857,6 +857,24 @@ async function startServer() {
     res.json({ ok: true, ...getAppConfig() });
   });
 
+  app.get('/api/google-verify', (req: Request, res: Response) => {
+    const requestedFile = String(req.query.file || '').trim().toLowerCase();
+    const configuredFile = String(getAppConfig().seo.googleHtmlVerificationFile || '')
+      .trim()
+      .toLowerCase();
+    if (
+      GOOGLE_HTML_FILE_RE.test(requestedFile) &&
+      configuredFile &&
+      requestedFile === configuredFile
+    ) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.send(`google-site-verification: ${configuredFile}`);
+      return;
+    }
+    res.status(404).type('text/plain').send('Not Found');
+  });
+
   app.post('/api/auth/google', async (req: Request, res: Response) => {
     try {
       const body = (req.body || {}) as Record<string, unknown>;
