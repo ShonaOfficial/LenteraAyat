@@ -428,7 +428,7 @@ export function AdminPanelView({
       onToast(`${additions.length} pembaruan otomatis dimuat — klik Simpan Apa yang Baru untuk menerbitkan`);
       return {
         ...prev,
-        version: prev.version === '1.0.0' ? DEFAULT_CHANGELOG.version : prev.version,
+        version: !prev.version || prev.version === '1.0.0' ? DEFAULT_CHANGELOG.version : prev.version,
         items: [...additions, ...prev.items].slice(0, 30),
       };
     });
@@ -2081,7 +2081,7 @@ export function AdminPanelView({
                   maxLength={24}
                   value={changelog.version}
                   onChange={(e) => setChangelog((p) => ({ ...p, version: e.target.value }))}
-                  placeholder="1.2.0"
+                  placeholder="0.0.1"
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs sm:text-sm font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep tabular-nums"
                 />
               </label>

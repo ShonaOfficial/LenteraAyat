@@ -43,6 +43,7 @@ interface StoriesViewProps {
   onToggleTajwid: () => void;
   onJumpToAyat: (surahNo: number, ayatNo: number) => void;
   onPauseMurottal: () => void;
+  onMurottalTick: (secondsDelta: number) => void;
   onBack: () => void;
 }
 
@@ -131,6 +132,7 @@ export function StoriesView({
   onToggleTajwid,
   onJumpToAyat,
   onPauseMurottal,
+  onMurottalTick,
   onBack,
 }: StoriesViewProps) {
   const stories = mode === 'nabi' ? PROPHETS_STORIES : COMPANIONS_STORIES;
@@ -193,6 +195,26 @@ export function StoriesView({
   qariRef.current = qari;
   const volumeRef = useRef(Math.max(0, Math.min(1, volume)));
   volumeRef.current = Math.max(0, Math.min(1, volume));
+  const lastStatTickRef = useRef<number>(0);
+  const onMurottalTickRef = useRef(onMurottalTick);
+  onMurottalTickRef.current = onMurottalTick;
+
+  const flushStatTick = useCallback((discard = false) => {
+    const prev = lastStatTickRef.current;
+    if (!discard && prev > 0) {
+      const delta = (Date.now() - prev) / 1000;
+      if (delta > 0 && delta <= 15) {
+        onMurottalTickRef.current(delta);
+      }
+    }
+    lastStatTickRef.current = 0;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      flushStatTick();
+    };
+  }, [flushStatTick]);
 
   const selectedStory: StoryEntry | null = useMemo(
     () => (selectedId ? stories.find((s) => s.id === selectedId) || null : null),
@@ -639,15 +661,19 @@ export function StoriesView({
           setIsBuffering(false);
           setMediaState('playing');
           startSilenceAnchor();
+          if (lastStatTickRef.current === 0) lastStatTickRef.current = Date.now();
         }}
         onPlaying={() => {
           setIsBuffering(false);
           setAudioError(null);
+          if (lastStatTickRef.current === 0) lastStatTickRef.current = Date.now();
         }}
         onWaiting={() => {
+          flushStatTick();
           if (shouldPlayRef.current) setIsBuffering(true);
         }}
         onPause={() => {
+          flushStatTick();
           if (!shouldPlayRef.current) {
             stopSilenceAnchor();
             setIsPlaying(false);
@@ -655,15 +681,34 @@ export function StoriesView({
           }
         }}
         onTimeUpdate={(e) => {
-          if (!document.hidden) setCurrentTime(e.currentTarget.currentTime);
+          const el = e.currentTarget;
+          if (!el.paused && !el.ended && el.readyState >= 2) {
+            const now = Date.now();
+            if (lastStatTickRef.current === 0) {
+              lastStatTickRef.current = now;
+            } else {
+              const delta = (now - lastStatTickRef.current) / 1000;
+              if (delta >= 2) {
+                onMurottalTickRef.current(Math.min(delta, 15));
+                lastStatTickRef.current = now;
+              }
+            }
+          }
+          if (!document.hidden) setCurrentTime(el.currentTime);
         }}
         onLoadedMetadata={(e) => {
           if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
             setDuration(e.currentTarget.duration);
           }
         }}
-        onEnded={handleEnded}
-        onError={handleAudioError}
+        onEnded={() => {
+          flushStatTick();
+          handleEnded();
+        }}
+        onError={() => {
+          flushStatTick(true);
+          handleAudioError();
+        }}
       />
       {/* Pure digital-silence anchor (all 0x00 PCM bytes, zero noise/clicks) */}
       <audio

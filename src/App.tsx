@@ -1604,6 +1604,7 @@ export default function App() {
             }
             onBack={() => setActiveTab('home')}
             onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
+            onMurottalTick={handleMurottalTick}
           />
         )}
 
@@ -1616,6 +1617,7 @@ export default function App() {
             onBack={() => setActiveTab('home')}
             onJumpToAyat={(sNo, aNo) => loadSurah(sNo, aNo, false)}
             onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
+            onMurottalTick={handleMurottalTick}
           />
         )}
 
@@ -1663,6 +1665,7 @@ export default function App() {
             onToggleTajwid={() => setPrefs((p) => ({ ...p, tajwidOn: !p.tajwidOn }))}
             onJumpToAyat={(sNo, aNo) => loadSurah(sNo, aNo, false)}
             onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
+            onMurottalTick={handleMurottalTick}
             onBack={() => setActiveTab('home')}
           />
         )}

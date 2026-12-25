@@ -12,6 +12,7 @@ interface QuranQuizViewProps {
   onBack: () => void;
   onJumpToAyat: (surahNo: number, ayatNo: number) => void;
   onPauseMurottal: () => void;
+  onMurottalTick: (secondsDelta: number) => void;
 }
 
 function shuffle<T>(arr: T[]): T[] {
@@ -31,6 +32,7 @@ export function QuranQuizView({
   onBack,
   onJumpToAyat,
   onPauseMurottal,
+  onMurottalTick,
 }: QuranQuizViewProps) {
   const [mode, setMode] = useState<QuizMode>(initialMode);
   const [scope, setScope] = useState<QuizScope>('juz30');
@@ -41,14 +43,29 @@ export function QuranQuizView({
   const [puzzlePicked, setPuzzlePicked] = useState<number[]>([]);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const lastStatTickRef = useRef<number>(0);
+  const onMurottalTickRef = useRef(onMurottalTick);
+  onMurottalTickRef.current = onMurottalTick;
+
+  const flushStatTick = useCallback((discard = false) => {
+    const prev = lastStatTickRef.current;
+    if (!discard && prev > 0) {
+      const delta = (Date.now() - prev) / 1000;
+      if (delta > 0 && delta <= 15) {
+        onMurottalTickRef.current(delta);
+      }
+    }
+    lastStatTickRef.current = 0;
+  }, []);
 
   const stopAudio = useCallback(() => {
+    flushStatTick();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
     }
     setAudioPlaying(false);
-  }, []);
+  }, [flushStatTick]);
 
   // Stop audio on unmount
   useEffect(() => {
@@ -233,8 +250,35 @@ export function QuranQuizView({
     if (!question?.audioUrl) return;
     onPauseMurottal();
     if (!audioRef.current) {
-      audioRef.current = new Audio();
-      audioRef.current.onended = () => setAudioPlaying(false);
+      const el = new Audio();
+      el.onplaying = () => {
+        if (lastStatTickRef.current === 0) lastStatTickRef.current = Date.now();
+      };
+      el.ontimeupdate = () => {
+        if (!el.paused && !el.ended && el.readyState >= 2) {
+          const now = Date.now();
+          if (lastStatTickRef.current === 0) {
+            lastStatTickRef.current = now;
+          } else {
+            const delta = (now - lastStatTickRef.current) / 1000;
+            if (delta >= 2) {
+              onMurottalTickRef.current(Math.min(delta, 15));
+              lastStatTickRef.current = now;
+            }
+          }
+        }
+      };
+      el.onwaiting = () => flushStatTick();
+      el.onpause = () => flushStatTick();
+      el.onended = () => {
+        flushStatTick();
+        setAudioPlaying(false);
+      };
+      el.onerror = () => {
+        flushStatTick(true);
+        setAudioPlaying(false);
+      };
+      audioRef.current = el;
     }
     if (audioPlaying) {
       stopAudio();
@@ -243,8 +287,14 @@ export function QuranQuizView({
       audioRef.current.src = question.audioUrl;
       audioRef.current
         .play()
-        .then(() => setAudioPlaying(true))
-        .catch(() => setAudioPlaying(false));
+        .then(() => {
+          setAudioPlaying(true);
+          if (lastStatTickRef.current === 0) lastStatTickRef.current = Date.now();
+        })
+        .catch(() => {
+          flushStatTick(true);
+          setAudioPlaying(false);
+        });
     }
   };
 

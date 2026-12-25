@@ -44,6 +44,7 @@ interface RuqyahViewProps {
   onToggleTartilSync: () => void;
   onBack: () => void;
   onPauseMurottal: () => void;
+  onMurottalTick: (secondsDelta: number) => void;
 }
 
 interface LoadedAyatState {
@@ -199,6 +200,7 @@ export function RuqyahView({
   onToggleTartilSync,
   onBack,
   onPauseMurottal,
+  onMurottalTick,
 }: RuqyahViewProps) {
   const [catKey, setCatKey] = useState<RuqyahCategoryKey>('semua');
   const [trackIdx, setTrackIdx] = useState(0);
@@ -246,6 +248,26 @@ export function RuqyahView({
   const advancingTrackRef = useRef(false);
   const activeUrlRef = useRef('');
   const activeModeRef = useRef<ActiveMode | null>(null);
+  const lastStatTickRef = useRef<number>(0);
+  const onMurottalTickRef = useRef(onMurottalTick);
+  onMurottalTickRef.current = onMurottalTick;
+
+  const flushStatTick = useCallback((discard = false) => {
+    const prev = lastStatTickRef.current;
+    if (!discard && prev > 0) {
+      const delta = (Date.now() - prev) / 1000;
+      if (delta > 0 && delta <= 15) {
+        onMurottalTickRef.current(delta);
+      }
+    }
+    lastStatTickRef.current = 0;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      flushStatTick();
+    };
+  }, [flushStatTick]);
   const candidatesRef = useRef<string[]>([]);
   const candidateIdxRef = useRef(0);
   const retryCountRef = useRef(0);
@@ -1808,6 +1830,7 @@ export function RuqyahView({
           setIsBuffering(false);
           setMediaPlaybackState('playing');
           startSilenceAnchor();
+          if (lastStatTickRef.current === 0) lastStatTickRef.current = Date.now();
           if (!document.hidden) {
             stopRaf();
             rafRef.current = requestAnimationFrame(updateTartilFrame);
@@ -1817,6 +1840,7 @@ export function RuqyahView({
           setIsBuffering(false);
           setAudioNotice(null);
           setMediaPlaybackState('playing');
+          if (lastStatTickRef.current === 0) lastStatTickRef.current = Date.now();
           lastProgressRef.current = {
             time: audioRef.current?.currentTime || 0,
             at: Date.now(),
@@ -1827,9 +1851,11 @@ export function RuqyahView({
           }
         }}
         onWaiting={() => {
+          flushStatTick();
           if (shouldPlayRef.current) setIsBuffering(true);
         }}
         onPause={() => {
+          flushStatTick();
           stopRaf();
           if (!shouldPlayRef.current) {
             stopSilenceAnchor();
@@ -1841,6 +1867,19 @@ export function RuqyahView({
           const el = e.currentTarget;
           // Runs in background even when browser is minimized!
           syncChapterPlayback(el);
+
+          if (!el.paused && !el.ended && el.readyState >= 2) {
+            const now = Date.now();
+            if (lastStatTickRef.current === 0) {
+              lastStatTickRef.current = now;
+            } else {
+              const delta = (now - lastStatTickRef.current) / 1000;
+              if (delta >= 2) {
+                onMurottalTickRef.current(Math.min(delta, 15));
+                lastStatTickRef.current = now;
+              }
+            }
+          }
 
           const mode = activeModeRef.current;
           if (!document.hidden) {
@@ -1873,8 +1912,14 @@ export function RuqyahView({
           }
           updateMediaPositionState(el, true);
         }}
-        onEnded={handleEnded}
-        onError={handleAudioError}
+        onEnded={() => {
+          flushStatTick();
+          handleEnded();
+        }}
+        onError={() => {
+          flushStatTick(true);
+          handleAudioError();
+        }}
       />
 
       {/* Pure digital-silence anchor (all 0x00 PCM bytes, zero noise/clicks) to preserve mobile background AudioFocus across swaps */}
