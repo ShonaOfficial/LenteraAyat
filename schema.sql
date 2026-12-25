@@ -55,3 +55,28 @@ CREATE TABLE IF NOT EXISTS la_global_stats (
 
 INSERT OR IGNORE INTO la_global_stats (id, total_dzikir, total_murotal_seconds)
 VALUES (1, 0, 0);
+
+CREATE TABLE IF NOT EXISTS la_dzikir_submissions (
+  id TEXT PRIMARY KEY,
+  source_item_id TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'doa',
+  category TEXT NOT NULL DEFAULT 'Doa Harian',
+  title TEXT NOT NULL,
+  arab TEXT NOT NULL DEFAULT '',
+  latin TEXT NOT NULL DEFAULT '',
+  arti TEXT NOT NULL DEFAULT '',
+  target INTEGER NOT NULL DEFAULT 33,
+  author_id TEXT NOT NULL,
+  author_name TEXT NOT NULL DEFAULT '',
+  author_email TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  admin_note TEXT NOT NULL DEFAULT '',
+  delete_reason TEXT NOT NULL DEFAULT '',
+  approved_doa_id TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (author_id) REFERENCES la_users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_submissions_author ON la_dzikir_submissions(author_id);
+CREATE INDEX IF NOT EXISTS idx_la_submissions_status ON la_dzikir_submissions(status);

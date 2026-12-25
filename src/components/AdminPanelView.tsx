@@ -6,6 +6,7 @@ import {
   Bookmark,
   BookOpenText,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   Download,
@@ -25,12 +26,14 @@ import {
   RotateCcw,
   Save,
   Search,
+  Send,
   Shield,
   Sparkles,
   Trash2,
   Users,
   Wallet,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   DEFAULT_CHANGELOG,
@@ -39,6 +42,8 @@ import {
   DEFAULT_MENU_ORDER,
   DEFAULT_SEO_CONFIG,
   DEFAULT_SUPPORT_CONFIG,
+  DOA_PRESETS,
+  DZIKIR_PRESETS,
   MEMORIAL_INFO,
 } from '../data/constants';
 import type {
@@ -52,14 +57,23 @@ import type {
   AppSeoConfig,
   AppSupportConfig,
   CloudAuth,
+  DzikirSubmission,
   MenuBadge,
+  SubmissionStatus,
 } from '../types';
-import { fetchAdminOverview, saveAdminSettings } from '../utils/cloudSync';
+import {
+  fetchAdminOverview,
+  reviewAdminSubmission,
+  saveAdminSettings,
+} from '../utils/cloudSync';
 import { formatDurationCompact } from '../utils/helpers';
 import {
   ADSENSE_ID_RE,
+  AD_MANAGER_NETWORK_RE,
+  AD_MANAGER_UNIT_RE,
   GOOGLE_HTML_FILE_RE,
   buildAdsTxtContent,
+  extractAdManagerFromInput,
   extractAdsenseClientId,
   extractGoogleVerification,
   extractMetaVerificationCode,
@@ -180,14 +194,63 @@ export function AdminPanelView({
   const [editLogDesc, setEditLogDesc] = useState('');
   const [editLogDate, setEditLogDate] = useState('');
 
-  // Editable Doa List state
+  // Editable Doa & Dzikir List + Community Submissions state
   const [doaList, setDoaList] = useState<AppDoaItem[]>([]);
+  const [doaDirty, setDoaDirty] = useState(false);
+  const [submissions, setSubmissions] = useState<DzikirSubmission[]>([]);
+  const [doaSubTab, setDoaSubTab] = useState<'catalog' | 'submissions'>('catalog');
+  const [catalogFilter, setCatalogFilter] = useState<
+    'all' | 'doa' | 'dzikir' | 'builtin' | 'admin' | 'community' | 'hidden'
+  >('all');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [newDoaKind, setNewDoaKind] = useState<'doa' | 'dzikir'>('doa');
   const [newDoaTitle, setNewDoaTitle] = useState('');
   const [newDoaCategory, setNewDoaCategory] = useState('Doa Harian');
   const [newDoaTarget, setNewDoaTarget] = useState(33);
   const [newDoaArab, setNewDoaArab] = useState('');
   const [newDoaLatin, setNewDoaLatin] = useState('');
   const [newDoaArti, setNewDoaArti] = useState('');
+  const [editingDoaId, setEditingDoaId] = useState<string | null>(null);
+  const [editDoaDraft, setEditDoaDraft] = useState<{
+    title: string;
+    kind: 'doa' | 'dzikir';
+    category: string;
+    target: number;
+    arab: string;
+    latin: string;
+    arti: string;
+  }>({
+    title: '',
+    kind: 'doa',
+    category: 'Doa Harian',
+    target: 33,
+    arab: '',
+    latin: '',
+    arti: '',
+  });
+  const [reviewFilter, setReviewFilter] = useState<
+    'all' | 'pending' | 'delete_requested' | 'approved' | 'rejected'
+  >('all');
+  const [reviewNoteMap, setReviewNoteMap] = useState<Record<string, string>>({});
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
+  const [editingSubId, setEditingSubId] = useState<string | null>(null);
+  const [editSubDraft, setEditSubDraft] = useState<{
+    title: string;
+    kind: 'doa' | 'dzikir';
+    category: string;
+    target: number;
+    arab: string;
+    latin: string;
+    arti: string;
+  }>({
+    title: '',
+    kind: 'doa',
+    category: '',
+    target: 33,
+    arab: '',
+    latin: '',
+    arti: '',
+  });
 
   // Editable Support & Donation Box state
   const [support, setSupport] = useState<AppSupportConfig>({ ...DEFAULT_SUPPORT_CONFIG });
@@ -195,7 +258,7 @@ export function AdminPanelView({
   // Editable Memorial state
   const [memorial, setMemorial] = useState<AppMemorialConfig>({ ...DEFAULT_MEMORIAL_STATE });
 
-  // Editable SEO & Google AdSense state
+  // Editable SEO, Google AdSense & Google Ad Manager state
   const [seo, setSeo] = useState<AppSeoConfig>({ ...DEFAULT_SEO_CONFIG });
   const [seoExtractNote, setSeoExtractNote] = useState<{
     google?: string;
@@ -203,6 +266,8 @@ export function AdminPanelView({
     yandex?: string;
     adsense?: string;
     adsTxt?: string;
+    adManager?: string;
+    adManagerUnit?: string;
   }>({});
 
   // Editable Menu Order state
@@ -228,6 +293,10 @@ export function AdminPanelView({
       });
       setEditingLogIdx(null);
       setDoaList(Array.isArray(res.doaList) ? res.doaList : []);
+      setSubmissions(Array.isArray(res.submissions) ? res.submissions : []);
+      setDoaDirty(false);
+      setEditingDoaId(null);
+      setEditingSubId(null);
       if (res.support) setSupport({ ...DEFAULT_SUPPORT_CONFIG, ...res.support });
       if (res.memorial) setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...res.memorial });
       if (res.seo) setSeo({ ...DEFAULT_SEO_CONFIG, ...res.seo });
@@ -284,29 +353,264 @@ export function AdminPanelView({
     }
   };
 
+  type MergedCatalogItem = AppDoaItem & {
+    isBuiltin: boolean;
+    isModified: boolean;
+    isHidden: boolean;
+    resolvedKind: 'doa' | 'dzikir';
+    resolvedSource: 'builtin' | 'admin' | 'community';
+  };
+
+  const builtinPresetsMap = useMemo(() => {
+    const map = new Map<string, { item: (typeof DOA_PRESETS)[number]; kind: 'doa' | 'dzikir' }>();
+    DOA_PRESETS.forEach((p) => map.set(p.id, { item: p, kind: 'doa' }));
+    DZIKIR_PRESETS.forEach((p) => map.set(p.id, { item: p, kind: 'dzikir' }));
+    return map;
+  }, []);
+
+  const mergedCatalog = useMemo<MergedCatalogItem[]>(() => {
+    const overrideMap = new Map<string, AppDoaItem>();
+    const customItems: MergedCatalogItem[] = [];
+
+    for (const d of doaList) {
+      if (builtinPresetsMap.has(d.id)) {
+        overrideMap.set(d.id, d);
+      } else {
+        const resolvedKind: 'doa' | 'dzikir' = d.kind === 'dzikir' ? 'dzikir' : 'doa';
+        const resolvedSource: 'admin' | 'community' =
+          d.source === 'community' ? 'community' : 'admin';
+        customItems.push({
+          ...d,
+          kind: resolvedKind,
+          source: resolvedSource,
+          category: d.category || (resolvedKind === 'dzikir' ? 'Dzikir Pilihan' : 'Doa Harian'),
+          isBuiltin: false,
+          isModified: false,
+          isHidden: Boolean(d.hidden),
+          resolvedKind,
+          resolvedSource,
+        });
+      }
+    }
+
+    const builtinRows: MergedCatalogItem[] = [];
+    for (const [id, { item: preset, kind }] of builtinPresetsMap.entries()) {
+      const ov = overrideMap.get(id);
+      if (ov) {
+        const resolvedKind: 'doa' | 'dzikir' =
+          ov.kind === 'dzikir' || ov.kind === 'doa' ? ov.kind : kind;
+        builtinRows.push({
+          id,
+          title: ov.title || preset.title,
+          category: ov.category || preset.category || (kind === 'dzikir' ? 'Dzikir Bawaan' : 'Doa Bawaan'),
+          kind: resolvedKind,
+          arab: ov.arab !== undefined ? ov.arab : preset.arab,
+          latin: ov.latin !== undefined ? ov.latin : preset.latin,
+          arti: ov.arti !== undefined ? ov.arti : preset.arti,
+          target: ov.target || preset.target || 33,
+          createdAt: ov.createdAt,
+          hidden: Boolean(ov.hidden),
+          source: 'builtin',
+          isBuiltin: true,
+          isModified: true,
+          isHidden: Boolean(ov.hidden),
+          resolvedKind,
+          resolvedSource: 'builtin',
+        });
+      } else {
+        builtinRows.push({
+          id,
+          title: preset.title,
+          category: preset.category || (kind === 'dzikir' ? 'Dzikir Bawaan' : 'Doa Bawaan'),
+          kind,
+          arab: preset.arab,
+          latin: preset.latin,
+          arti: preset.arti,
+          target: preset.target || 33,
+          hidden: false,
+          source: 'builtin',
+          isBuiltin: true,
+          isModified: false,
+          isHidden: false,
+          resolvedKind: kind,
+          resolvedSource: 'builtin',
+        });
+      }
+    }
+
+    return [...customItems, ...builtinRows];
+  }, [doaList, builtinPresetsMap]);
+
+  const activeCatalogCount = useMemo(
+    () => mergedCatalog.filter((item) => !item.isHidden).length,
+    [mergedCatalog]
+  );
+
+  const filteredCatalog = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    return mergedCatalog.filter((item) => {
+      if (catalogFilter === 'doa' && item.resolvedKind !== 'doa') return false;
+      if (catalogFilter === 'dzikir' && item.resolvedKind !== 'dzikir') return false;
+      if (catalogFilter === 'builtin' && !item.isBuiltin) return false;
+      if (catalogFilter === 'admin' && item.resolvedSource !== 'admin') return false;
+      if (catalogFilter === 'community' && item.resolvedSource !== 'community') return false;
+      if (catalogFilter === 'hidden' && !item.isHidden) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        (item.category || '').toLowerCase().includes(q) ||
+        (item.latin || '').toLowerCase().includes(q) ||
+        (item.arti || '').toLowerCase().includes(q) ||
+        (item.authorName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [mergedCatalog, catalogFilter, catalogSearch]);
+
+  const pendingApprovalCount = useMemo(
+    () => submissions.filter((s) => s.status === 'pending').length,
+    [submissions]
+  );
+  const deleteRequestCount = useMemo(
+    () => submissions.filter((s) => s.status === 'delete_requested').length,
+    [submissions]
+  );
+  const pendingSubCount = pendingApprovalCount + deleteRequestCount;
+
+  const filteredSubmissions = useMemo(() => {
+    if (reviewFilter === 'all') return submissions;
+    return submissions.filter((s) => s.status === reviewFilter);
+  }, [submissions, reviewFilter]);
+
   const handleAddDoaItem = () => {
     const t = newDoaTitle.trim();
     if (!t) {
-      onToast('Judul doa wajib diisi');
+      onToast('Judul doa/dzikir wajib diisi');
       return;
     }
     const newItem: AppDoaItem = {
-      id: `admin_doa_${Date.now()}`,
+      id: `admin_${newDoaKind}_${Date.now()}`,
       title: t,
-      category: newDoaCategory.trim() || 'Doa Harian',
+      kind: newDoaKind,
+      source: 'admin',
+      category:
+        newDoaCategory.trim() ||
+        (newDoaKind === 'dzikir' ? 'Dzikir Pilihan' : 'Doa Harian'),
       arab: newDoaArab.trim(),
       latin: newDoaLatin.trim(),
       arti: newDoaArti.trim(),
       target: Math.max(1, Math.min(10000, Number(newDoaTarget) || 33)),
       createdAt: Date.now(),
     };
-    setDoaList((prev) => [newItem, ...prev].slice(0, 100));
+    setDoaList((prev) => [newItem, ...prev].slice(0, 250));
+    setDoaDirty(true);
     setNewDoaTitle('');
     setNewDoaArab('');
     setNewDoaLatin('');
     setNewDoaArti('');
     setNewDoaTarget(33);
-    onToast('Doa ditambahkan ke daftar — klik Simpan Daftar Doa untuk menerbitkan');
+    onToast(
+      `${newDoaKind === 'dzikir' ? 'Dzikir' : 'Doa'} ditambahkan — klik Simpan Semua Perubahan untuk menerbitkan`
+    );
+  };
+
+  const handleStartEditCatalog = (item: MergedCatalogItem) => {
+    setEditingDoaId(item.id);
+    setEditDoaDraft({
+      title: item.title,
+      kind: item.resolvedKind,
+      category:
+        item.category ||
+        (item.resolvedKind === 'dzikir' ? 'Dzikir Pilihan' : 'Doa Harian'),
+      target: item.target || 33,
+      arab: item.arab || '',
+      latin: item.latin || '',
+      arti: item.arti || '',
+    });
+  };
+
+  const handleApplyEditCatalog = (item: MergedCatalogItem) => {
+    const title = editDoaDraft.title.trim();
+    if (!title) {
+      onToast('Judul tidak boleh kosong');
+      return;
+    }
+    const updatedEntry: AppDoaItem = {
+      id: item.id,
+      title,
+      kind: editDoaDraft.kind,
+      category:
+        editDoaDraft.category.trim() ||
+        (editDoaDraft.kind === 'dzikir' ? 'Dzikir Pilihan' : 'Doa Harian'),
+      arab: editDoaDraft.arab.trim(),
+      latin: editDoaDraft.latin.trim(),
+      arti: editDoaDraft.arti.trim(),
+      target: Math.max(1, Math.min(10000, Number(editDoaDraft.target) || 33)),
+      hidden: item.isHidden,
+      source: item.resolvedSource,
+      createdAt: item.createdAt || Date.now(),
+      ...(item.authorId ? { authorId: item.authorId } : {}),
+      ...(item.authorName ? { authorName: item.authorName } : {}),
+      ...(item.authorEmail ? { authorEmail: item.authorEmail } : {}),
+      ...(item.submissionId ? { submissionId: item.submissionId } : {}),
+    };
+    setDoaList((prev) => {
+      const idx = prev.findIndex((d) => d.id === item.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = updatedEntry;
+        return next;
+      }
+      return [updatedEntry, ...prev].slice(0, 250);
+    });
+    setEditingDoaId(null);
+    setDoaDirty(true);
+    onToast('Perubahan diterapkan sementara — klik Simpan Semua Perubahan untuk menerbitkan');
+  };
+
+  const handleToggleHideBuiltin = (item: MergedCatalogItem) => {
+    const nextHidden = !item.isHidden;
+    setDoaList((prev) => {
+      const idx = prev.findIndex((d) => d.id === item.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], source: 'builtin', hidden: nextHidden };
+        return next;
+      }
+      const entry: AppDoaItem = {
+        id: item.id,
+        title: item.title,
+        kind: item.resolvedKind,
+        category: item.category,
+        arab: item.arab,
+        latin: item.latin,
+        arti: item.arti,
+        target: item.target || 33,
+        source: 'builtin',
+        hidden: nextHidden,
+        createdAt: Date.now(),
+      };
+      return [entry, ...prev].slice(0, 250);
+    });
+    setDoaDirty(true);
+    onToast(
+      nextHidden
+        ? `"${item.title}" disembunyikan — klik Simpan Semua Perubahan`
+        : `"${item.title}" ditampilkan kembali — klik Simpan Semua Perubahan`
+    );
+  };
+
+  const handleResetBuiltin = (id: string, title: string) => {
+    setDoaList((prev) => prev.filter((d) => d.id !== id));
+    if (editingDoaId === id) setEditingDoaId(null);
+    setDoaDirty(true);
+    onToast(`"${title}" dikembalikan ke bawaan — klik Simpan Semua Perubahan`);
+  };
+
+  const handleRemoveCatalogItem = (id: string) => {
+    setDoaList((prev) => prev.filter((d) => d.id !== id));
+    if (editingDoaId === id) setEditingDoaId(null);
+    setDoaDirty(true);
+    onToast('Item dihapus dari daftar — klik Simpan Semua Perubahan untuk menerapkan');
   };
 
   const handleSaveDoaList = async (e: React.FormEvent) => {
@@ -317,12 +621,111 @@ export function AdminPanelView({
       const updated = await saveAdminSettings(cloudAuth.token, { doaList });
       setDoaList(updated.doaList);
       setChangelog(updated.changelog);
+      setDoaDirty(false);
+      setEditingDoaId(null);
       onConfigUpdated(updated);
-      onToast('Daftar doa berhasil diterbitkan untuk seluruh pengguna');
+      onToast('Seluruh perubahan Doa & Dzikir berhasil diterbitkan');
     } catch {
-      onToast('Gagal menyimpan daftar doa ke server');
+      onToast('Gagal menyimpan daftar Doa & Dzikir ke server');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleStartEditSubmission = (sub: DzikirSubmission) => {
+    setEditingSubId(sub.id);
+    setEditSubDraft({
+      title: sub.title,
+      kind: sub.kind === 'dzikir' ? 'dzikir' : 'doa',
+      category: sub.category || (sub.kind === 'dzikir' ? 'Dzikir Pilihan' : 'Doa Harian'),
+      target: sub.target || 33,
+      arab: sub.arab || '',
+      latin: sub.latin || '',
+      arti: sub.arti || '',
+    });
+  };
+
+  const handleReviewSubmission = async (
+    sub: DzikirSubmission,
+    action: 'approve' | 'reject' | 'approve_delete' | 'reject_delete',
+    withOverride = false
+  ) => {
+    if (!cloudAuth.token) return;
+    if (withOverride && !editSubDraft.title.trim()) {
+      onToast('Judul tidak boleh kosong');
+      return;
+    }
+    setReviewBusyId(sub.id);
+    try {
+      const adminNote = (reviewNoteMap[sub.id] || '').trim();
+      const res = await reviewAdminSubmission(cloudAuth.token, {
+        id: sub.id,
+        action,
+        adminNote: adminNote || undefined,
+        override: withOverride
+          ? {
+              title: editSubDraft.title.trim(),
+              kind: editSubDraft.kind,
+              category: editSubDraft.category.trim(),
+              arab: editSubDraft.arab.trim(),
+              latin: editSubDraft.latin.trim(),
+              arti: editSubDraft.arti.trim(),
+              target: Math.max(1, Math.min(10000, Number(editSubDraft.target) || 33)),
+            }
+          : undefined,
+      });
+      setSubmissions(res.submissions);
+      setDoaList(res.config.doaList);
+      setChangelog(res.config.changelog);
+      setDoaDirty(false);
+      setEditingSubId(null);
+      setReviewNoteMap((prev) => {
+        const next = { ...prev };
+        delete next[sub.id];
+        return next;
+      });
+      onConfigUpdated(res.config);
+      const toastMap: Record<typeof action, string> = {
+        approve: 'Pengajuan disetujui & kini tampil permanen untuk semua pengguna',
+        reject: 'Pengajuan ditolak',
+        approve_delete: 'Permintaan hapus disetujui & item dihapus permanen',
+        reject_delete: 'Permintaan hapus ditolak — item tetap dipertahankan',
+      };
+      onToast(toastMap[action]);
+    } catch {
+      onToast('Gagal memproses pengajuan pengguna');
+    } finally {
+      setReviewBusyId(null);
+    }
+  };
+
+  const getStatusMeta = (status: SubmissionStatus) => {
+    switch (status) {
+      case 'pending':
+        return {
+          label: 'Menunggu Persetujuan',
+          cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30',
+        };
+      case 'delete_requested':
+        return {
+          label: 'Permintaan Hapus',
+          cls: 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/30',
+        };
+      case 'approved':
+        return {
+          label: 'Disetujui & Permanen',
+          cls: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30',
+        };
+      case 'rejected':
+        return {
+          label: 'Ditolak',
+          cls: 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30',
+        };
+      case 'deleted':
+        return {
+          label: 'Dihapus',
+          cls: 'bg-slate-500/10 text-slate-500 dark:text-slate-400 border-slate-500/20',
+        };
     }
   };
 
@@ -517,6 +920,44 @@ export function AdminPanelView({
     onToast('File ads.txt berhasil diunduh');
   };
 
+  const handleAdManagerNetworkInput = (raw: string) => {
+    const parsed = extractAdManagerFromInput(raw);
+    setSeo((p) => ({
+      ...p,
+      adManagerNetworkCode: parsed.networkCode,
+      ...(parsed.adUnitPath && !p.adManagerAdUnitPath?.trim()
+        ? { adManagerAdUnitPath: parsed.adUnitPath }
+        : {}),
+    }));
+    setSeoExtractNote((p) => ({
+      ...p,
+      adManager: parsed.extracted
+        ? `Network Code otomatis diekstrak: ${parsed.networkCode}${
+            parsed.adUnitPath ? ` (Ad Unit: ${parsed.adUnitPath})` : ''
+          }`
+        : undefined,
+    }));
+  };
+
+  const handleAdManagerUnitInput = (raw: string) => {
+    const parsed = extractAdManagerFromInput(raw);
+    const nextUnit = parsed.adUnitPath || raw.trim();
+    setSeo((p) => ({
+      ...p,
+      adManagerAdUnitPath: nextUnit,
+      ...(parsed.networkCode && !p.adManagerNetworkCode?.trim()
+        ? { adManagerNetworkCode: parsed.networkCode }
+        : {}),
+    }));
+    setSeoExtractNote((p) => ({
+      ...p,
+      adManagerUnit:
+        parsed.adUnitPath && parsed.extracted
+          ? `Ad Unit Path otomatis diekstrak: ${parsed.adUnitPath}`
+          : undefined,
+    }));
+  };
+
   const handleSaveSeo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cloudAuth.token) return;
@@ -527,9 +968,21 @@ export function AdminPanelView({
       cleanGoogle.htmlFile;
     const cleanBing = extractMetaVerificationCode(seo.bingSiteVerification).code;
     const cleanYandex = extractMetaVerificationCode(seo.yandexVerification).code;
+    const parsedGam = extractAdManagerFromInput(seo.adManagerNetworkCode || '');
+    const parsedGamUnit = extractAdManagerFromInput(seo.adManagerAdUnitPath || '');
+    const cleanGamNetwork = (parsedGam.networkCode || parsedGamUnit.networkCode || '').trim();
+    const cleanGamUnit = (parsedGamUnit.adUnitPath || parsedGam.adUnitPath || '').trim();
 
     if (seo.adsenseEnabled && !ADSENSE_ID_RE.test(trimmedAdId)) {
       onToast('Format Publisher ID AdSense harus seperti ca-pub-1234567890123456');
+      return;
+    }
+    if (seo.adManagerEnabled && !AD_MANAGER_NETWORK_RE.test(cleanGamNetwork)) {
+      onToast('Isi Network Code Google Ad Manager yang valid (angka, contoh: 21775744923)');
+      return;
+    }
+    if (cleanGamUnit && !AD_MANAGER_UNIT_RE.test(cleanGamUnit)) {
+      onToast('Format Ad Unit Path harus seperti /21775744923/nama_unit');
       return;
     }
     setSaving(true);
@@ -543,15 +996,20 @@ export function AdminPanelView({
           yandexVerification: cleanYandex,
           adsenseClientId: trimmedAdId,
           adsTxtContent: (seo.adsTxtContent || '').trim(),
+          adManagerEnabled: Boolean(seo.adManagerEnabled),
+          adManagerNetworkCode: cleanGamNetwork,
+          adManagerAdUnitPath: cleanGamUnit,
+          adManagerSingleRequest: seo.adManagerSingleRequest !== false,
+          adManagerCollapseEmptyDivs: seo.adManagerCollapseEmptyDivs !== false,
         },
       });
       setSeo({ ...DEFAULT_SEO_CONFIG, ...updated.seo });
       setSeoExtractNote({});
       setChangelog(updated.changelog);
       onConfigUpdated(updated);
-      onToast('Meta SEO, ads.txt & Google AdSense berhasil disimpan');
+      onToast('Meta SEO, ads.txt, AdSense & Google Ad Manager berhasil disimpan');
     } catch {
-      onToast('Gagal menyimpan pengaturan SEO & AdSense');
+      onToast('Gagal menyimpan pengaturan SEO, AdSense & Ad Manager');
     } finally {
       setSaving(false);
     }
@@ -767,6 +1225,17 @@ export function AdminPanelView({
               >
                 <Icon className="w-3.5 h-3.5" />
                 {label}
+                {id === 'doa' && pendingSubCount > 0 && (
+                  <span
+                    className={`ml-0.5 inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${
+                      active
+                        ? 'bg-amber-400 text-emeraldDark'
+                        : 'bg-rose-500 text-white'
+                    }`}
+                  >
+                    {pendingSubCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -797,8 +1266,11 @@ export function AdminPanelView({
               Icon: Clock,
             },
             {
-              label: 'Doa Pilihan Admin',
-              value: data ? doaList.length.toLocaleString('id-ID') : '—',
+              label:
+                pendingSubCount > 0
+                  ? `Doa & Dzikir (${pendingSubCount} antrian)`
+                  : 'Doa & Dzikir Aktif',
+              value: data ? activeCatalogCount.toLocaleString('id-ID') : '—',
               Icon: Bookmark,
             },
           ].map(({ label, value, Icon }) => (
@@ -1083,157 +1555,788 @@ export function AdminPanelView({
 
         {/* DOA & DZIKIR MANAGER */}
         {section === 'doa' && (
-          <form
-            onSubmit={handleSaveDoaList}
-            className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-4"
+          <div
+            className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-5"
             style={{ boxShadow: 'var(--shadow-card)' }}
           >
-            <div>
-              <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
-                Kelola Doa Pilihan Admin
-              </h2>
-              <p className="text-xs text-[var(--ink-muted)]">
-                Doa yang ditambahkan di sini akan tampil untuk seluruh pengguna di halaman Dzikir &amp; Doa serta dapat langsung dihitung di Tasbih Digital.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
-              <p className="text-xs font-bold text-[var(--primary-ink)]">Tambah Doa Baru</p>
-              <div className="grid sm:grid-cols-[1fr_170px_110px] gap-2.5">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-bold text-[var(--ink-muted)]">Judul Doa *</span>
-                  <input
-                    type="text"
-                    maxLength={120}
-                    value={newDoaTitle}
-                    onChange={(e) => setNewDoaTitle(e.target.value)}
-                    placeholder="Contoh: Doa untuk Kedua Orang Tua"
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-bold text-[var(--ink-muted)]">Kategori</span>
-                  <input
-                    type="text"
-                    maxLength={60}
-                    value={newDoaCategory}
-                    onChange={(e) => setNewDoaCategory(e.target.value)}
-                    placeholder="Doa Harian"
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-bold text-[var(--ink-muted)]">Target Hitung</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10000}
-                    value={newDoaTarget}
-                    onChange={(e) => setNewDoaTarget(Number(e.target.value))}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep tabular-nums"
-                  />
-                </label>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
+                  Kelola Semua Doa &amp; Dzikir
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)]">
+                  Edit semua doa dan dzikir (bawaan aplikasi, pilihan admin, dan kiriman pengguna yang sudah disetujui) serta tinjau pengajuan baru maupun permintaan hapus.
+                </p>
               </div>
-              <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-[var(--ink-muted)]">Teks Arab</span>
-                <textarea
-                  rows={2}
-                  dir="rtl"
-                  maxLength={2000}
-                  value={newDoaArab}
-                  onChange={(e) => setNewDoaArab(e.target.value)}
-                  placeholder="رَبِّ اغْفِرْ لِيْ وَلِوَالِدَيَّ وَارْحَمْهُمَا كَمَا رَبَّيَانِيْ صَغِيْرَا"
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 font-arabic text-[20px] leading-relaxed text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
-                />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-[var(--ink-muted)]">Transliterasi Latin</span>
-                <input
-                  type="text"
-                  maxLength={2000}
-                  value={newDoaLatin}
-                  onChange={(e) => setNewDoaLatin(e.target.value)}
-                  placeholder="Rabbighfir lii waliwaalidayya warhamhumaa kamaa rabbayaanii shaghiiraa"
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
-                />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-[var(--ink-muted)]">Arti / Terjemahan</span>
-                <textarea
-                  rows={2}
-                  maxLength={2000}
-                  value={newDoaArti}
-                  onChange={(e) => setNewDoaArti(e.target.value)}
-                  placeholder="Ya Tuhanku, ampunilah dosaku dan dosa kedua orang tuaku, sayangilah mereka sebagaimana mereka menyayangiku di waktu kecil."
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={handleAddDoaItem}
-                className="la-accent-btn inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-bold cursor-pointer transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Tambahkan Doa ke Daftar
-              </button>
-            </div>
-
-            {doaList.length === 0 ? (
-              <p className="text-xs text-[var(--ink-muted)] text-center py-5 rounded-2xl border border-dashed border-[var(--border-subtle)]">
-                Belum ada doa pilihan admin. Tambahkan doa di atas lalu klik Simpan Daftar Doa.
-              </p>
-            ) : (
-              <ul className="space-y-2.5">
-                {doaList.map((item) => (
-                  <li
-                    key={item.id}
-                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3 flex items-start justify-between gap-3"
-                  >
-                    <div className="min-w-0 space-y-1 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-xs sm:text-sm font-bold text-[var(--primary-ink)]">
-                          {item.title}
-                        </p>
-                        <span className="text-[10px] font-bold uppercase tracking-wider la-amber-text bg-amber-400/15 border border-amber-400/25 px-2 py-0.5 rounded-md">
-                          {item.category || 'Doa Harian'} · {item.target}x
-                        </span>
-                      </div>
-                      {item.arab && (
-                        <p dir="rtl" className="font-arabic text-[19px] text-[var(--arab-ink)] text-right leading-relaxed">
-                          {item.arab}
-                        </p>
-                      )}
-                      {item.latin && (
-                        <p className="text-[11.5px] italic text-[var(--primary-ink)]">{item.latin}</p>
-                      )}
-                      {item.arti && (
-                        <p className="text-xs text-[var(--ink-muted)] leading-relaxed">{item.arti}</p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setDoaList((prev) => prev.filter((d) => d.id !== item.id))}
-                      className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-rose-600 cursor-pointer shrink-0"
-                      aria-label={`Hapus ${item.title}`}
+              <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-1 shrink-0 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setDoaSubTab('catalog')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition ${
+                    doaSubTab === 'catalog'
+                      ? 'bg-emeraldDeep text-white shadow-sm'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  Katalog ({mergedCatalog.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDoaSubTab('submissions')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition ${
+                    doaSubTab === 'submissions'
+                      ? 'bg-emeraldDeep text-white shadow-sm'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  Antrian Pengguna
+                  {pendingSubCount > 0 && (
+                    <span
+                      className={`inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${
+                        doaSubTab === 'submissions'
+                          ? 'bg-amber-400 text-emeraldDark'
+                          : 'bg-rose-500 text-white'
+                      }`}
                     >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <div className="flex justify-end pt-1">
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
-              >
-                <Save className="w-3.5 h-3.5" />
-                {saving ? 'Menyimpan...' : 'Simpan Daftar Doa'}
-              </button>
+                      {pendingSubCount}
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
-          </form>
+
+            {doaSubTab === 'catalog' ? (
+              <form onSubmit={handleSaveDoaList} className="space-y-4">
+                {doaDirty && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5">
+                    <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                      Ada perubahan Doa &amp; Dzikir yang belum diterbitkan ke server.
+                    </p>
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      {saving ? 'Menyimpan...' : 'Simpan Sekarang'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Add New Admin Doa / Dzikir */}
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[var(--primary-ink)]">
+                      Tambah Doa atau Dzikir Baru (Admin)
+                    </p>
+                    <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-0.5">
+                      {(['doa', 'dzikir'] as const).map((k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => {
+                            setNewDoaKind(k);
+                            if (newDoaCategory === 'Doa Harian' && k === 'dzikir') {
+                              setNewDoaCategory('Dzikir Pilihan');
+                            } else if (newDoaCategory === 'Dzikir Pilihan' && k === 'doa') {
+                              setNewDoaCategory('Doa Harian');
+                            }
+                          }}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer transition ${
+                            newDoaKind === k
+                              ? 'bg-emeraldDeep text-white'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          {k === 'doa' ? 'Doa' : 'Dzikir'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid sm:grid-cols-[1fr_170px_110px] gap-2.5">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-bold text-[var(--ink-muted)]">Judul *</span>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={newDoaTitle}
+                        onChange={(e) => setNewDoaTitle(e.target.value)}
+                        placeholder={
+                          newDoaKind === 'dzikir'
+                            ? 'Contoh: Shalawat Ibrahimiyah'
+                            : 'Contoh: Doa untuk Kedua Orang Tua'
+                        }
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-bold text-[var(--ink-muted)]">Kategori</span>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={newDoaCategory}
+                        onChange={(e) => setNewDoaCategory(e.target.value)}
+                        placeholder={newDoaKind === 'dzikir' ? 'Dzikir Pilihan' : 'Doa Harian'}
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-bold text-[var(--ink-muted)]">Target Hitung</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10000}
+                        value={newDoaTarget}
+                        onChange={(e) => setNewDoaTarget(Number(e.target.value))}
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep tabular-nums"
+                      />
+                    </label>
+                  </div>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[var(--ink-muted)]">Teks Arab</span>
+                    <textarea
+                      rows={2}
+                      dir="rtl"
+                      maxLength={2000}
+                      value={newDoaArab}
+                      onChange={(e) => setNewDoaArab(e.target.value)}
+                      placeholder="رَبِّ اغْفِرْ لِيْ وَلِوَالِدَيَّ وَارْحَمْهُمَا كَمَا رَبَّيَانِيْ صَغِيْرَا"
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 font-arabic text-[20px] leading-relaxed text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[var(--ink-muted)]">Transliterasi Latin</span>
+                    <input
+                      type="text"
+                      maxLength={2000}
+                      value={newDoaLatin}
+                      onChange={(e) => setNewDoaLatin(e.target.value)}
+                      placeholder="Rabbighfir lii waliwaalidayya warhamhumaa kamaa rabbayaanii shaghiiraa"
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[var(--ink-muted)]">Arti / Terjemahan</span>
+                    <textarea
+                      rows={2}
+                      maxLength={2000}
+                      value={newDoaArti}
+                      onChange={(e) => setNewDoaArti(e.target.value)}
+                      placeholder="Ya Tuhanku, ampunilah dosaku dan dosa kedua orang tuaku, sayangilah mereka sebagaimana mereka menyayangiku di waktu kecil."
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleAddDoaItem}
+                    className="la-accent-btn inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-bold cursor-pointer transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Tambahkan {newDoaKind === 'dzikir' ? 'Dzikir' : 'Doa'} ke Daftar
+                  </button>
+                </div>
+
+                {/* Search & Filter */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                    {(
+                      [
+                        { id: 'all', label: 'Semua' },
+                        { id: 'doa', label: 'Doa' },
+                        { id: 'dzikir', label: 'Dzikir' },
+                        { id: 'builtin', label: 'Bawaan' },
+                        { id: 'admin', label: 'Admin' },
+                        { id: 'community', label: 'Komunitas' },
+                        { id: 'hidden', label: 'Disembunyikan' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setCatalogFilter(f.id)}
+                        className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold border whitespace-nowrap cursor-pointer transition ${
+                          catalogFilter === f.id
+                            ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                            : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 md:w-[220px]">
+                    <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0" />
+                    <input
+                      type="text"
+                      value={catalogSearch}
+                      onChange={(e) => setCatalogSearch(e.target.value)}
+                      placeholder="Cari judul, arti, penulis..."
+                      className="flex-1 min-w-0 bg-transparent text-xs font-medium text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)]"
+                    />
+                  </div>
+                </div>
+
+                {/* Full Catalog List */}
+                {filteredCatalog.length === 0 ? (
+                  <p className="text-xs text-[var(--ink-muted)] text-center py-6 rounded-2xl border border-dashed border-[var(--border-subtle)]">
+                    Tidak ada doa atau dzikir yang sesuai filter.
+                  </p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {filteredCatalog.map((item) => {
+                      const isEditing = editingDoaId === item.id;
+                      return (
+                        <li
+                          key={item.id}
+                          className={`rounded-2xl border px-4 py-3 space-y-2.5 transition ${
+                            item.isHidden
+                              ? 'border-dashed border-[var(--border-subtle)] bg-[var(--surface)]/60 opacity-75'
+                              : 'border-[var(--border-subtle)] bg-[var(--surface)]'
+                          }`}
+                        >
+                          {isEditing ? (
+                            <div className="space-y-2.5">
+                              <div className="grid sm:grid-cols-[1fr_110px_150px_90px] gap-2">
+                                <input
+                                  type="text"
+                                  maxLength={120}
+                                  value={editDoaDraft.title}
+                                  onChange={(e) =>
+                                    setEditDoaDraft((d) => ({ ...d, title: e.target.value }))
+                                  }
+                                  placeholder="Judul"
+                                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-xs font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                                />
+                                <select
+                                  value={editDoaDraft.kind}
+                                  onChange={(e) =>
+                                    setEditDoaDraft((d) => ({
+                                      ...d,
+                                      kind: e.target.value === 'dzikir' ? 'dzikir' : 'doa',
+                                    }))
+                                  }
+                                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-1.5 text-xs font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                                >
+                                  <option value="doa">Doa</option>
+                                  <option value="dzikir">Dzikir</option>
+                                </select>
+                                <input
+                                  type="text"
+                                  maxLength={60}
+                                  value={editDoaDraft.category}
+                                  onChange={(e) =>
+                                    setEditDoaDraft((d) => ({ ...d, category: e.target.value }))
+                                  }
+                                  placeholder="Kategori"
+                                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                                />
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={10000}
+                                  value={editDoaDraft.target}
+                                  onChange={(e) =>
+                                    setEditDoaDraft((d) => ({
+                                      ...d,
+                                      target: Number(e.target.value),
+                                    }))
+                                  }
+                                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-1.5 text-xs font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep tabular-nums"
+                                />
+                              </div>
+                              <textarea
+                                rows={2}
+                                dir="rtl"
+                                maxLength={2000}
+                                value={editDoaDraft.arab}
+                                onChange={(e) =>
+                                  setEditDoaDraft((d) => ({ ...d, arab: e.target.value }))
+                                }
+                                placeholder="Teks Arab"
+                                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 font-arabic text-[20px] leading-relaxed text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                              />
+                              <input
+                                type="text"
+                                maxLength={2000}
+                                value={editDoaDraft.latin}
+                                onChange={(e) =>
+                                  setEditDoaDraft((d) => ({ ...d, latin: e.target.value }))
+                                }
+                                placeholder="Transliterasi Latin"
+                                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                              />
+                              <textarea
+                                rows={2}
+                                maxLength={2000}
+                                value={editDoaDraft.arti}
+                                onChange={(e) =>
+                                  setEditDoaDraft((d) => ({ ...d, arti: e.target.value }))
+                                }
+                                placeholder="Arti / Terjemahan"
+                                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                              />
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingDoaId(null)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  Batal
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplyEditCatalog(item)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emeraldDeep hover:bg-emeraldDark text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  Terapkan Edit
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0 space-y-1 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <p className="text-xs sm:text-sm font-bold text-[var(--primary-ink)]">
+                                    {item.title}
+                                  </p>
+                                  <span
+                                    className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
+                                      item.resolvedKind === 'dzikir'
+                                        ? 'bg-teal-500/15 text-teal-800 dark:text-teal-300 border-teal-500/30'
+                                        : 'bg-amber-400/15 la-amber-text border-amber-400/25'
+                                    }`}
+                                  >
+                                    {item.resolvedKind === 'dzikir' ? 'Dzikir' : 'Doa'} ·{' '}
+                                    {item.target}x
+                                  </span>
+                                  <span
+                                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                                      item.resolvedSource === 'builtin'
+                                        ? 'bg-slate-500/10 text-[var(--ink-muted)] border-[var(--border-subtle)]'
+                                        : item.resolvedSource === 'community'
+                                          ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                                          : 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-300 border-indigo-500/30'
+                                    }`}
+                                  >
+                                    {item.resolvedSource === 'builtin'
+                                      ? 'Bawaan'
+                                      : item.resolvedSource === 'community'
+                                        ? 'Komunitas (Permanen)'
+                                        : 'Pilihan Admin'}
+                                  </span>
+                                  {item.category && (
+                                    <span className="text-[10px] font-semibold text-[var(--ink-muted)]">
+                                      {item.category}
+                                    </span>
+                                  )}
+                                  {item.isBuiltin && item.isModified && !item.isHidden && (
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-800 dark:text-sky-300">
+                                      Diedit
+                                    </span>
+                                  )}
+                                  {item.isHidden && (
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                                      Disembunyikan
+                                    </span>
+                                  )}
+                                </div>
+                                {item.resolvedSource === 'community' && item.authorName && (
+                                  <p className="text-[11px] font-medium text-[var(--ink-muted)]">
+                                    Dibagikan oleh <strong className="text-[var(--ink)]">{item.authorName}</strong>
+                                    {item.authorEmail ? ` (${item.authorEmail})` : ''}
+                                  </p>
+                                )}
+                                {item.arab && (
+                                  <p
+                                    dir="rtl"
+                                    className="font-arabic text-[19px] text-[var(--arab-ink)] text-right leading-relaxed"
+                                  >
+                                    {item.arab}
+                                  </p>
+                                )}
+                                {item.latin && (
+                                  <p className="text-[11.5px] italic text-[var(--primary-ink)]">
+                                    {item.latin}
+                                  </p>
+                                )}
+                                {item.arti && (
+                                  <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                                    {item.arti}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEditCatalog(item)}
+                                  className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-emeraldDeep hover:bg-[var(--surface-strong)] cursor-pointer"
+                                  title="Edit"
+                                  aria-label={`Edit ${item.title}`}
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                                {item.isBuiltin ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleHideBuiltin(item)}
+                                      className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-amber-600 hover:bg-[var(--surface-strong)] cursor-pointer"
+                                      title={item.isHidden ? 'Tampilkan kembali' : 'Sembunyikan'}
+                                      aria-label={
+                                        item.isHidden
+                                          ? `Tampilkan ${item.title}`
+                                          : `Sembunyikan ${item.title}`
+                                      }
+                                    >
+                                      {item.isHidden ? (
+                                        <Eye className="w-4 h-4" />
+                                      ) : (
+                                        <EyeOff className="w-4 h-4" />
+                                      )}
+                                    </button>
+                                    {item.isModified && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleResetBuiltin(item.id, item.title)}
+                                        className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-sky-600 hover:bg-[var(--surface-strong)] cursor-pointer"
+                                        title="Reset ke bawaan aplikasi"
+                                        aria-label={`Reset ${item.title}`}
+                                      >
+                                        <RotateCcw className="w-4 h-4" />
+                                      </button>
+                                    )}
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveCatalogItem(item.id)}
+                                    className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-rose-600 hover:bg-[var(--surface-strong)] cursor-pointer"
+                                    title="Hapus permanen dari daftar"
+                                    aria-label={`Hapus ${item.title}`}
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                  <p className="text-[11px] text-[var(--ink-muted)]">
+                    Total aktif: <strong>{activeCatalogCount}</strong> item · Perubahan edit/sembunyi/hapus tersimpan ke semua pengguna setelah klik Simpan.
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {saving ? 'Menyimpan...' : 'Simpan Semua Perubahan'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              /* COMMUNITY SUBMISSIONS & DELETE REQUESTS QUEUE */
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: `Semua (${submissions.length})` },
+                      { id: 'pending', label: `Menunggu (${pendingApprovalCount})` },
+                      { id: 'delete_requested', label: `Minta Hapus (${deleteRequestCount})` },
+                      {
+                        id: 'approved',
+                        label: `Disetujui (${submissions.filter((s) => s.status === 'approved').length})`,
+                      },
+                      {
+                        id: 'rejected',
+                        label: `Ditolak (${submissions.filter((s) => s.status === 'rejected').length})`,
+                      },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setReviewFilter(f.id)}
+                      className={`rounded-lg px-3 py-1.5 text-[11px] font-bold border cursor-pointer transition ${
+                        reviewFilter === f.id
+                          ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                          : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                {filteredSubmissions.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] py-10 px-4 text-center space-y-1">
+                    <Send className="w-6 h-6 text-[var(--ink-muted)] mx-auto opacity-60" />
+                    <p className="text-xs font-bold text-[var(--ink)]">
+                      Belum ada pengajuan pada kategori ini.
+                    </p>
+                    <p className="text-[11px] text-[var(--ink-muted)]">
+                      Saat pengguna membagikan doa/dzikir atau mengajukan penghapusan item yang sudah disetujui, daftarnya akan muncul di sini.
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="space-y-3">
+                    {filteredSubmissions.map((sub) => {
+                      const badge = getStatusMeta(sub.status);
+                      const isBusy = reviewBusyId === sub.id;
+                      const isEditingSub = editingSubId === sub.id;
+                      const canReviewPending = sub.status === 'pending';
+                      const canReviewDelete = sub.status === 'delete_requested';
+                      return (
+                        <li
+                          key={sub.id}
+                          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${badge.cls}`}>
+                                  {badge.label}
+                                </span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--surface-strong)] border border-[var(--border-subtle)] text-[var(--ink-muted)]">
+                                  {sub.kind === 'dzikir' ? 'Dzikir' : 'Doa'} · {sub.category} · {sub.target}x
+                                </span>
+                              </div>
+                              <p className="text-sm font-bold text-[var(--primary-ink)] pt-0.5">
+                                {sub.title}
+                              </p>
+                              <p className="text-[11px] text-[var(--ink-muted)]">
+                                Oleh <strong className="text-[var(--ink)]">{sub.authorName || 'Pengguna'}</strong>
+                                {sub.authorEmail ? ` (${sub.authorEmail})` : ''} ·{' '}
+                                {new Date(sub.updatedAt || sub.createdAt).toLocaleString('id-ID', {
+                                  dateStyle: 'medium',
+                                  timeStyle: 'short',
+                                })}
+                              </p>
+                            </div>
+                          </div>
+
+                          {sub.status === 'delete_requested' && (
+                            <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-900 dark:text-rose-200">
+                              <strong className="font-bold">Alasan permintaan hapus:</strong>{' '}
+                              {sub.deleteReason || 'Tidak ada alasan yang ditulis oleh pengirim.'}
+                            </div>
+                          )}
+
+                          {isEditingSub ? (
+                            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3 space-y-2">
+                              <p className="text-[11px] font-bold text-[var(--primary-ink)]">
+                                Edit sebelum menyetujui &amp; menjadikan permanen
+                              </p>
+                              <div className="grid sm:grid-cols-[1fr_100px_140px_90px] gap-2">
+                                <input
+                                  type="text"
+                                  maxLength={120}
+                                  value={editSubDraft.title}
+                                  onChange={(e) =>
+                                    setEditSubDraft((d) => ({ ...d, title: e.target.value }))
+                                  }
+                                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                                />
+                                <select
+                                  value={editSubDraft.kind}
+                                  onChange={(e) =>
+                                    setEditSubDraft((d) => ({
+                                      ...d,
+                                      kind: e.target.value === 'dzikir' ? 'dzikir' : 'doa',
+                                    }))
+                                  }
+                                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2 py-1.5 text-xs font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                                >
+                                  <option value="doa">Doa</option>
+                                  <option value="dzikir">Dzikir</option>
+                                </select>
+                                <input
+                                  type="text"
+                                  maxLength={60}
+                                  value={editSubDraft.category}
+                                  onChange={(e) =>
+                                    setEditSubDraft((d) => ({ ...d, category: e.target.value }))
+                                  }
+                                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                                />
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={10000}
+                                  value={editSubDraft.target}
+                                  onChange={(e) =>
+                                    setEditSubDraft((d) => ({
+                                      ...d,
+                                      target: Number(e.target.value),
+                                    }))
+                                  }
+                                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--ink)] outline-none focus:border-emeraldDeep tabular-nums"
+                                />
+                              </div>
+                              <textarea
+                                rows={2}
+                                dir="rtl"
+                                maxLength={2000}
+                                value={editSubDraft.arab}
+                                onChange={(e) =>
+                                  setEditSubDraft((d) => ({ ...d, arab: e.target.value }))
+                                }
+                                placeholder="Teks Arab"
+                                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 font-arabic text-[19px] leading-relaxed text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                              />
+                              <input
+                                type="text"
+                                maxLength={2000}
+                                value={editSubDraft.latin}
+                                onChange={(e) =>
+                                  setEditSubDraft((d) => ({ ...d, latin: e.target.value }))
+                                }
+                                placeholder="Transliterasi Latin"
+                                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                              />
+                              <textarea
+                                rows={2}
+                                maxLength={2000}
+                                value={editSubDraft.arti}
+                                onChange={(e) =>
+                                  setEditSubDraft((d) => ({ ...d, arti: e.target.value }))
+                                }
+                                placeholder="Arti / Terjemahan"
+                                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep resize-none"
+                              />
+                            </div>
+                          ) : (
+                            <div className="space-y-1">
+                              {sub.arab && (
+                                <p
+                                  dir="rtl"
+                                  className="font-arabic text-[19px] text-[var(--arab-ink)] text-right leading-relaxed"
+                                >
+                                  {sub.arab}
+                                </p>
+                              )}
+                              {sub.latin && (
+                                <p className="text-[11.5px] italic text-[var(--primary-ink)]">
+                                  {sub.latin}
+                                </p>
+                              )}
+                              {sub.arti && (
+                                <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                                  {sub.arti}
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          {sub.adminNote && !canReviewPending && !canReviewDelete && (
+                            <p className="text-[11px] text-[var(--ink-muted)] rounded-lg bg-[var(--surface-strong)] border border-[var(--border-subtle)] px-3 py-1.5">
+                              <strong>Catatan Admin:</strong> {sub.adminNote}
+                            </p>
+                          )}
+
+                          {(canReviewPending || canReviewDelete) && (
+                            <div className="space-y-2.5 pt-1 border-t border-[var(--border-subtle)]">
+                              <input
+                                type="text"
+                                maxLength={240}
+                                value={reviewNoteMap[sub.id] ?? ''}
+                                onChange={(e) =>
+                                  setReviewNoteMap((prev) => ({
+                                    ...prev,
+                                    [sub.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Catatan admin untuk pengguna (opsional)"
+                                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                              />
+
+                              {canReviewPending && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      handleReviewSubmission(sub, 'approve', isEditingSub)
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    {isBusy
+                                      ? 'Memproses...'
+                                      : isEditingSub
+                                        ? 'Simpan Edit & Setujui Permanen'
+                                        : 'Setujui & Jadikan Permanen'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      isEditingSub
+                                        ? setEditingSubId(null)
+                                        : handleStartEditSubmission(sub)
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-emeraldDeep text-[var(--ink)] px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                    {isEditingSub ? 'Batal Edit' : 'Edit Sebelum Setujui'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleReviewSubmission(sub, 'reject')}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    Tolak
+                                  </button>
+                                </div>
+                              )}
+
+                              {canReviewDelete && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      handleReviewSubmission(sub, 'approve_delete')
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    {isBusy ? 'Memproses...' : 'Setujui Hapus Permanen'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      handleReviewSubmission(sub, 'reject_delete')
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-emeraldDeep text-[var(--ink)] px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    Tolak Hapus (Pertahankan)
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
         )}
 
         {/* SUPPORT & DONATION BOX */}
@@ -1765,10 +2868,10 @@ export function AdminPanelView({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-extrabold text-[var(--primary-ink)]">
-                  Meta SEO &amp; Google AdSense
+                  Meta SEO, AdSense &amp; Google Ad Manager
                 </h2>
                 <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                  Semua tag mesin pencari, OpenGraph, Twitter Card, verifikasi webmaster, Schema.org JSON-LD, dan skrip Google AdSense langsung disuntikkan ke bagian <strong>&lt;head&gt;</strong>.
+                  Semua tag mesin pencari, OpenGraph, Twitter Card, verifikasi webmaster, Schema.org JSON-LD, Google AdSense, dan Google Ad Manager (GPT) langsung disuntikkan ke bagian <strong>&lt;head&gt;</strong>.
                 </p>
               </div>
               <button
@@ -2286,7 +3389,157 @@ export function AdminPanelView({
               </div>
 
               <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
-                Catatan: Setelah menekan <strong>Simpan SEO &amp; AdSense</strong>, endpoint <code>/ads.txt</code> langsung diperbarui otomatis (dan baris Publisher ID AdSense aktif otomatis ditambahkan bila belum tercantum).
+                Catatan: Setelah menekan <strong>Simpan SEO, AdSense &amp; GAM</strong>, endpoint <code>/ads.txt</code> langsung diperbarui otomatis (dan baris Publisher ID AdSense aktif otomatis ditambahkan bila belum tercantum).
+              </p>
+            </div>
+
+            {/* Google Ad Manager (GPT) */}
+            <div className="rounded-2xl border border-emerald-500/30 bg-[var(--surface)] p-4 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-bold text-[var(--primary-ink)]">
+                      5. Google Ad Manager (GPT)
+                    </p>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                        seo.adManagerEnabled &&
+                        AD_MANAGER_NETWORK_RE.test((seo.adManagerNetworkCode || '').trim())
+                          ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                          : 'bg-slate-500/10 text-[var(--ink-muted)] border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      {seo.adManagerEnabled &&
+                      AD_MANAGER_NETWORK_RE.test((seo.adManagerNetworkCode || '').trim())
+                        ? 'Aktif'
+                        : 'Nonaktif'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                    Menyuntikkan skrip resmi Google Publisher Tag (<code>securepubads.g.doubleclick.net/tag/js/gpt.js</code>) dan konfigurasi <code>googletag</code> secara aman.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  aria-label="Aktifkan Google Ad Manager"
+                  checked={Boolean(seo.adManagerEnabled)}
+                  onChange={(e) =>
+                    setSeo((p) => ({ ...p, adManagerEnabled: e.target.checked }))
+                  }
+                  className="w-4 h-4 accent-teal-600 cursor-pointer shrink-0"
+                />
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">
+                    Network Code Google Ad Manager
+                  </span>
+                  <input
+                    type="text"
+                    value={seo.adManagerNetworkCode || ''}
+                    onChange={(e) => handleAdManagerNetworkInput(e.target.value)}
+                    placeholder="21775744923 atau tempel kode GPT utuh"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-mono text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                  {seoExtractNote.adManager && (
+                    <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-1">
+                      <Check className="w-3 h-3 shrink-0" />
+                      {seoExtractNote.adManager}
+                    </p>
+                  )}
+                  {seo.adManagerNetworkCode &&
+                    !AD_MANAGER_NETWORK_RE.test(seo.adManagerNetworkCode.trim()) && (
+                      <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                        Format Network Code harus angka 4–16 digit (contoh: <strong>21775744923</strong> atau format MCM <code>parent,child</code>).
+                      </p>
+                    )}
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">
+                    Ad Unit Path Default (opsional)
+                  </span>
+                  <input
+                    type="text"
+                    value={seo.adManagerAdUnitPath || ''}
+                    onChange={(e) => handleAdManagerUnitInput(e.target.value)}
+                    placeholder="/21775744923/lenteraayat_banner"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-mono text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                  {seoExtractNote.adManagerUnit && (
+                    <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-1">
+                      <Check className="w-3 h-3 shrink-0" />
+                      {seoExtractNote.adManagerUnit}
+                    </p>
+                  )}
+                  {seo.adManagerAdUnitPath &&
+                    !AD_MANAGER_UNIT_RE.test(seo.adManagerAdUnitPath.trim()) && (
+                      <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                        Format harus seperti <strong>/21775744923/nama_unit</strong>.
+                      </p>
+                    )}
+                </label>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                <label className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2.5 cursor-pointer">
+                  <div>
+                    <p className="text-xs font-bold text-[var(--ink)]">Single Request (SRA)</p>
+                    <p className="text-[10.5px] text-[var(--ink-muted)]">
+                      Memuat slot iklan dalam 1 request (<code>enableSingleRequest</code>).
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={seo.adManagerSingleRequest !== false}
+                    onChange={(e) =>
+                      setSeo((p) => ({ ...p, adManagerSingleRequest: e.target.checked }))
+                    }
+                    className="w-4 h-4 accent-teal-600 cursor-pointer shrink-0"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2.5 cursor-pointer">
+                  <div>
+                    <p className="text-xs font-bold text-[var(--ink)]">Collapse Empty Divs</p>
+                    <p className="text-[10.5px] text-[var(--ink-muted)]">
+                      Sembunyikan ruang slot kosong (<code>collapseEmptyDivs</code>).
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={seo.adManagerCollapseEmptyDivs !== false}
+                    onChange={(e) =>
+                      setSeo((p) => ({ ...p, adManagerCollapseEmptyDivs: e.target.checked }))
+                    }
+                    className="w-4 h-4 accent-teal-600 cursor-pointer shrink-0"
+                  />
+                </label>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3.5 py-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                    Ringkasan Injeksi GPT di &lt;head&gt;
+                  </span>
+                  <span className="text-[10px] font-semibold text-[var(--ink-muted)]">
+                    {seo.adManagerNetworkCode
+                      ? `Network: ${seo.adManagerNetworkCode}`
+                      : 'Menunggu Network Code'}
+                  </span>
+                </div>
+                <pre className="text-[11px] font-mono text-[var(--ink)] whitespace-pre-wrap break-all leading-relaxed">
+{`gpt.js -> https://securepubads.g.doubleclick.net/tag/js/gpt.js
+enableSingleRequest: ${seo.adManagerSingleRequest !== false ? 'true' : 'false'}
+collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'}${
+  seo.adManagerAdUnitPath ? `\ndefaultAdUnit: ${seo.adManagerAdUnitPath}` : ''
+}`}
+                </pre>
+              </div>
+
+              <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
+                Tips: Anda dapat menempel kode <code>googletag.defineSlot(&apos;/NETWORK/UNIT&apos;, ...)</code> secara utuh ke kolom Network Code atau Ad Unit Path — sistem otomatis mengekstrak Network Code dan path unitnya. Untuk <code>ads.txt</code> Ad Manager/Ad Exchange, tambahkan baris resminya di editor <strong>Pengelolaan File ads.txt</strong> di atas.
               </p>
             </div>
 
@@ -2297,7 +3550,7 @@ export function AdminPanelView({
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
               >
                 <Save className="w-3.5 h-3.5" />
-                {saving ? 'Menyimpan...' : 'Simpan SEO & AdSense'}
+                {saving ? 'Menyimpan...' : 'Simpan SEO, AdSense & GAM'}
               </button>
             </div>
           </form>

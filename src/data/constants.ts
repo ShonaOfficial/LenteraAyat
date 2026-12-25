@@ -143,6 +143,11 @@ export const DEFAULT_SEO_CONFIG = {
   adsenseEnabled: false,
   adsenseClientId: '',
   adsTxtContent: '',
+  adManagerEnabled: false,
+  adManagerNetworkCode: '',
+  adManagerAdUnitPath: '',
+  adManagerSingleRequest: true,
+  adManagerCollapseEmptyDivs: true,
 };
 
 export const DEFAULT_MENU_ITEMS = [

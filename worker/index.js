@@ -153,6 +153,11 @@ const DEFAULT_SEO = {
   adsenseEnabled: false,
   adsenseClientId: '',
   adsTxtContent: '',
+  adManagerEnabled: false,
+  adManagerNetworkCode: '',
+  adManagerAdUnitPath: '',
+  adManagerSingleRequest: true,
+  adManagerCollapseEmptyDivs: true,
 };
 
 function sanitizeSafeUrl(raw) {
@@ -185,22 +190,87 @@ function sanitizeSafeImageUrl(raw) {
 function sanitizeDoaList(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
-    .slice(0, 100)
+    .slice(0, 250)
     .map((it, idx) => {
       const title = String(it?.title || '').trim().slice(0, 120);
       if (!title) return null;
-      return {
+      const rawKind = String(it?.kind || '').trim();
+      const rawSource = String(it?.source || '').trim();
+      const item = {
         id: String(it?.id || `admin_doa_${Date.now()}_${idx}`).trim().slice(0, 100),
         title,
-        category: String(it?.category || 'Doa Harian').trim().slice(0, 60),
+        category: String(it?.category || (rawKind === 'dzikir' ? 'Dzikir & Wirid' : 'Doa Harian'))
+          .trim()
+          .slice(0, 60),
         arab: String(it?.arab || '').trim().slice(0, 2000),
         latin: String(it?.latin || '').trim().slice(0, 2000),
         arti: String(it?.arti || '').trim().slice(0, 2000),
         target: Math.max(1, Math.min(10000, Math.floor(Number(it?.target || 33)))),
         createdAt: Number(it?.createdAt || Date.now()),
       };
+      if (rawKind === 'doa' || rawKind === 'dzikir') item.kind = rawKind;
+      if (it?.hidden === true) item.hidden = true;
+      if (rawSource === 'builtin' || rawSource === 'admin' || rawSource === 'community') {
+        item.source = rawSource;
+      }
+      if (it?.authorId) item.authorId = String(it.authorId).trim().slice(0, 100);
+      if (it?.authorName) item.authorName = String(it.authorName).trim().slice(0, 120);
+      if (it?.authorEmail) item.authorEmail = String(it.authorEmail).trim().slice(0, 160);
+      if (it?.submissionId) item.submissionId = String(it.submissionId).trim().slice(0, 100);
+      return item;
     })
     .filter(Boolean);
+}
+
+function mapSubmissionRow(r) {
+  return {
+    id: String(r.id),
+    sourceItemId: String(r.source_item_id || ''),
+    kind: r.kind === 'dzikir' ? 'dzikir' : 'doa',
+    category: String(r.category || 'Doa Harian'),
+    title: String(r.title || ''),
+    arab: String(r.arab || ''),
+    latin: String(r.latin || ''),
+    arti: String(r.arti || ''),
+    target: Number(r.target || 33),
+    authorId: String(r.author_id || ''),
+    authorName: String(r.author_name || ''),
+    authorEmail: String(r.author_email || ''),
+    status: String(r.status || 'pending'),
+    adminNote: String(r.admin_note || ''),
+    deleteReason: String(r.delete_reason || ''),
+    approvedDoaId: String(r.approved_doa_id || ''),
+    createdAt: Number(r.created_at || 0),
+    updatedAt: Number(r.updated_at || 0),
+  };
+}
+
+async function listSubmissionsFromDb(db, authorId = '') {
+  const priority = {
+    pending: 0,
+    delete_requested: 1,
+    approved: 2,
+    rejected: 3,
+    deleted: 4,
+  };
+  const res = authorId
+    ? await db
+        .prepare('SELECT * FROM la_dzikir_submissions WHERE author_id = ? ORDER BY updated_at DESC LIMIT 200')
+        .bind(authorId)
+        .all()
+    : await db
+        .prepare('SELECT * FROM la_dzikir_submissions ORDER BY updated_at DESC LIMIT 300')
+        .all();
+  const rows = (res.results || []).map(mapSubmissionRow);
+  if (!authorId) {
+    rows.sort((a, b) => {
+      const pa = priority[a.status] ?? 9;
+      const pb = priority[b.status] ?? 9;
+      if (pa !== pb) return pa - pb;
+      return b.updatedAt - a.updatedAt;
+    });
+  }
+  return rows;
 }
 
 function sanitizeSupportConfig(raw) {
@@ -250,6 +320,8 @@ const ALLOWED_ROBOTS = new Set([
   'noindex, nofollow',
 ]);
 const ADSENSE_ID_RE = /^ca-pub-\d{10,20}$/;
+const AD_MANAGER_NETWORK_RE = /^\d{4,16}(?:,\d{4,16})?$/;
+const AD_MANAGER_UNIT_RE = /^\/\d{4,16}(?:,\d{4,16})?\/[A-Za-z0-9_.\-/]{1,160}$/;
 const GOOGLE_HTML_FILE_RE = /^google[a-zA-Z0-9_-]{4,64}\.html$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -306,6 +378,31 @@ function sanitizeAdsTxtContent(raw) {
     .slice(0, 20000);
 }
 
+function extractAdManagerNetworkWorker(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const slotMatch = trimmed.match(/\/(\d{4,16}(?:,\d{4,16})?)\/[A-Za-z0-9_.\-/]{1,160}/);
+  if (slotMatch?.[1]) return slotMatch[1];
+  if (AD_MANAGER_NETWORK_RE.test(trimmed)) return trimmed;
+  const labeledMatch = trimmed.match(
+    /(?:network[_-]?code|netcode|gam[_-]?id)\D{0,12}(\d{4,16}(?:,\d{4,16})?)/i
+  );
+  if (labeledMatch?.[1]) return labeledMatch[1];
+  const digitMatch = trimmed.match(/\b(\d{6,16}(?:,\d{4,16})?)\b/);
+  return digitMatch?.[1] && AD_MANAGER_NETWORK_RE.test(digitMatch[1]) ? digitMatch[1] : '';
+}
+
+function extractAdManagerUnitWorker(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const slotMatch = trimmed.match(/\/(\d{4,16}(?:,\d{4,16})?)\/([A-Za-z0-9_.\-/]{1,160})/);
+  if (slotMatch?.[1] && slotMatch?.[2]) {
+    const candidate = `/${slotMatch[1]}/${slotMatch[2].replace(/\/+$/, '')}`;
+    return AD_MANAGER_UNIT_RE.test(candidate) ? candidate : '';
+  }
+  return AD_MANAGER_UNIT_RE.test(trimmed) ? trimmed : '';
+}
+
 function sanitizeSeoConfig(raw) {
   const obj = raw && typeof raw === 'object' ? raw : {};
   const rawRobots = String(obj.robots || DEFAULT_SEO.robots).trim();
@@ -318,6 +415,12 @@ function sanitizeSeoConfig(raw) {
   const cleanGoogleCode = extractedHtmlFromMain
     ? ''
     : sanitizeVerificationCode(rawGoogleInput, true);
+  const cleanGamUnit =
+    extractAdManagerUnitWorker(obj.adManagerAdUnitPath) ||
+    extractAdManagerUnitWorker(obj.adManagerNetworkCode);
+  const cleanGamNetwork =
+    extractAdManagerNetworkWorker(obj.adManagerNetworkCode) ||
+    (cleanGamUnit ? cleanGamUnit.split('/')[1] || '' : '');
 
   return {
     siteTitle: String(obj.siteTitle ?? DEFAULT_SEO.siteTitle).trim().slice(0, 100) || DEFAULT_SEO.siteTitle,
@@ -347,6 +450,11 @@ function sanitizeSeoConfig(raw) {
     adsenseEnabled: Boolean(obj.adsenseEnabled && cleanClientId),
     adsenseClientId: cleanClientId,
     adsTxtContent: sanitizeAdsTxtContent(obj.adsTxtContent),
+    adManagerEnabled: Boolean(obj.adManagerEnabled && cleanGamNetwork),
+    adManagerNetworkCode: cleanGamNetwork,
+    adManagerAdUnitPath: cleanGamUnit,
+    adManagerSingleRequest: obj.adManagerSingleRequest !== false,
+    adManagerCollapseEmptyDivs: obj.adManagerCollapseEmptyDivs !== false,
   };
 }
 
@@ -573,6 +681,29 @@ async function ensureSchema(db) {
       updated_at INTEGER NOT NULL DEFAULT 0
     )`,
     `INSERT OR IGNORE INTO la_global_stats (id, total_dzikir, total_murotal_seconds) VALUES (1, 0, 0)`,
+    `CREATE TABLE IF NOT EXISTS la_dzikir_submissions (
+      id TEXT PRIMARY KEY,
+      source_item_id TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'doa',
+      category TEXT NOT NULL DEFAULT 'Doa Harian',
+      title TEXT NOT NULL,
+      arab TEXT NOT NULL DEFAULT '',
+      latin TEXT NOT NULL DEFAULT '',
+      arti TEXT NOT NULL DEFAULT '',
+      target INTEGER NOT NULL DEFAULT 33,
+      author_id TEXT NOT NULL,
+      author_name TEXT NOT NULL DEFAULT '',
+      author_email TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      admin_note TEXT NOT NULL DEFAULT '',
+      delete_reason TEXT NOT NULL DEFAULT '',
+      approved_doa_id TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (author_id) REFERENCES la_users(id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_submissions_author ON la_dzikir_submissions(author_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_la_submissions_status ON la_dzikir_submissions(status)`,
   ];
   await db.batch(statements.map((sql) => db.prepare(sql)));
   schemaInitialized = true;
@@ -914,8 +1045,24 @@ async function handleApi(request, env, path) {
 
     const body = await request.json().catch(() => ({}));
     if (body.action === 'delete' && body.id) {
+      const targetId = String(body.id);
+      const linked = await env.DB.prepare(
+        `SELECT id, status FROM la_dzikir_submissions WHERE author_id = ? AND source_item_id = ?`
+      )
+        .bind(session.user_id, targetId)
+        .all();
+      for (const s of linked.results || []) {
+        if (s.status === 'approved' || s.status === 'delete_requested') {
+          return jsonResponse(request, { ok: false, error: 'APPROVED_CANNOT_DELETE' }, 403);
+        }
+        if (s.status === 'pending' || s.status === 'rejected') {
+          await env.DB.prepare('DELETE FROM la_dzikir_submissions WHERE id = ? AND author_id = ?')
+            .bind(s.id, session.user_id)
+            .run();
+        }
+      }
       await env.DB.prepare('DELETE FROM la_custom_dzikir WHERE user_id = ? AND id = ?')
-        .bind(session.user_id, String(body.id))
+        .bind(session.user_id, targetId)
         .run();
       return jsonResponse(request, { ok: true });
     }
@@ -950,12 +1097,243 @@ async function handleApi(request, env, path) {
     return jsonResponse(request, { ok: true });
   }
 
+  // User Community Submissions Endpoints
+  if (path === '/api/submissions/mine' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const submissions = await listSubmissionsFromDb(env.DB, session.user_id);
+    return jsonResponse(request, { ok: true, submissions });
+  }
+
+  if (path === '/api/submissions' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const title = String(body.title || '').trim().slice(0, 120);
+    if (!title) return jsonResponse(request, { ok: false, error: 'TITLE_REQUIRED' }, 400);
+
+    const kind = body.kind === 'dzikir' ? 'dzikir' : 'doa';
+    const sourceItemId = String(body.sourceItemId || `custom_${kind}_${Date.now()}`).trim().slice(0, 100);
+    const category = String(body.category || (kind === 'dzikir' ? 'Dzikir & Wirid' : 'Doa Harian'))
+      .trim()
+      .slice(0, 60);
+    const arab = String(body.arab || '').trim().slice(0, 2000);
+    const latin = String(body.latin || '').trim().slice(0, 2000);
+    const arti = String(body.arti || '').trim().slice(0, 2000);
+    const target = kind === 'doa' ? 1 : Math.max(1, Math.min(10000, Math.floor(Number(body.target || 33))));
+    const now = Date.now();
+
+    const existing = await env.DB.prepare(
+      `SELECT * FROM la_dzikir_submissions WHERE author_id = ? AND source_item_id = ? AND status != 'deleted' LIMIT 1`
+    )
+      .bind(session.user_id, sourceItemId)
+      .first();
+
+    if (existing && (existing.status === 'approved' || existing.status === 'delete_requested')) {
+      return jsonResponse(request, { ok: false, error: 'ALREADY_APPROVED' }, 409);
+    }
+
+    if (existing) {
+      await env.DB.prepare(
+        `UPDATE la_dzikir_submissions
+         SET kind = ?, category = ?, title = ?, arab = ?, latin = ?, arti = ?, target = ?,
+             author_name = ?, author_email = ?, status = 'pending', admin_note = '', delete_reason = '', updated_at = ?
+         WHERE id = ?`
+      )
+        .bind(kind, category, title, arab, latin, arti, target, session.name, session.email, now, existing.id)
+        .run();
+      const updatedRow = await env.DB.prepare('SELECT * FROM la_dzikir_submissions WHERE id = ?').bind(existing.id).first();
+      return jsonResponse(request, { ok: true, submission: mapSubmissionRow(updatedRow) });
+    }
+
+    const id = `sub_${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      `INSERT INTO la_dzikir_submissions
+       (id, source_item_id, kind, category, title, arab, latin, arti, target, author_id, author_name, author_email, status, admin_note, delete_reason, approved_doa_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', '', ?, ?)`
+    )
+      .bind(id, sourceItemId, kind, category, title, arab, latin, arti, target, session.user_id, session.name, session.email, now, now)
+      .run();
+    const createdRow = await env.DB.prepare('SELECT * FROM la_dzikir_submissions WHERE id = ?').bind(id).first();
+    return jsonResponse(request, { ok: true, submission: mapSubmissionRow(createdRow) });
+  }
+
+  if (path === '/api/submissions/delete' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const id = String(body.id || '').trim();
+    const existing = await env.DB.prepare(
+      'SELECT * FROM la_dzikir_submissions WHERE id = ? AND author_id = ? LIMIT 1'
+    )
+      .bind(id, session.user_id)
+      .first();
+    if (!existing) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    if (existing.status === 'approved' || existing.status === 'delete_requested') {
+      return jsonResponse(request, { ok: false, error: 'APPROVED_CANNOT_DELETE' }, 403);
+    }
+    await env.DB.prepare('DELETE FROM la_dzikir_submissions WHERE id = ? AND author_id = ?')
+      .bind(id, session.user_id)
+      .run();
+    return jsonResponse(request, { ok: true });
+  }
+
+  if (path === '/api/submissions/request-delete' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const id = String(body.id || '').trim();
+    const reason = String(body.reason || '').trim().slice(0, 300);
+    const existing = await env.DB.prepare(
+      'SELECT * FROM la_dzikir_submissions WHERE id = ? AND author_id = ? LIMIT 1'
+    )
+      .bind(id, session.user_id)
+      .first();
+    if (!existing) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    if (existing.status !== 'approved' && existing.status !== 'delete_requested') {
+      return jsonResponse(request, { ok: false, error: 'NOT_APPROVED' }, 400);
+    }
+    const now = Date.now();
+    await env.DB.prepare(
+      `UPDATE la_dzikir_submissions SET status = 'delete_requested', delete_reason = ?, updated_at = ? WHERE id = ?`
+    )
+      .bind(reason, now, id)
+      .run();
+    const updatedRow = await env.DB.prepare('SELECT * FROM la_dzikir_submissions WHERE id = ?').bind(id).first();
+    return jsonResponse(request, { ok: true, submission: mapSubmissionRow(updatedRow) });
+  }
+
+  if (path === '/api/submissions/cancel-delete' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const id = String(body.id || '').trim();
+    const existing = await env.DB.prepare(
+      'SELECT * FROM la_dzikir_submissions WHERE id = ? AND author_id = ? LIMIT 1'
+    )
+      .bind(id, session.user_id)
+      .first();
+    if (!existing) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    if (existing.status !== 'delete_requested') {
+      return jsonResponse(request, { ok: false, error: 'INVALID_STATUS' }, 400);
+    }
+    const now = Date.now();
+    await env.DB.prepare(
+      `UPDATE la_dzikir_submissions SET status = 'approved', delete_reason = '', updated_at = ? WHERE id = ?`
+    )
+      .bind(now, id)
+      .run();
+    const updatedRow = await env.DB.prepare('SELECT * FROM la_dzikir_submissions WHERE id = ?').bind(id).first();
+    return jsonResponse(request, { ok: true, submission: mapSubmissionRow(updatedRow) });
+  }
+
   // Protected Admin Endpoints
   if (path.startsWith('/api/admin/')) {
     const session = await requireSession(request, env.DB);
     if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
     if (!isAdminEmail(session.email, env)) {
       return jsonResponse(request, { ok: false, error: 'FORBIDDEN' }, 403);
+    }
+
+    if (path === '/api/admin/submissions/review' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const id = String(body.id || '').trim();
+      const action = String(body.action || '').trim();
+      const adminNote = String(body.adminNote || '').trim().slice(0, 300);
+      const row = await env.DB.prepare('SELECT * FROM la_dzikir_submissions WHERE id = ? LIMIT 1')
+        .bind(id)
+        .first();
+      if (!row) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+
+      const sub = mapSubmissionRow(row);
+      const now = Date.now();
+      const currentConfig = await readAppConfig(env.DB);
+      const currentDoaList = Array.isArray(currentConfig.doaList) ? [...currentConfig.doaList] : [];
+
+      if (action === 'approve') {
+        const ov = body.override && typeof body.override === 'object' ? body.override : {};
+        const finalKind = ov.kind === 'dzikir' || ov.kind === 'doa' ? ov.kind : sub.kind;
+        const finalTitle = String(ov.title ?? sub.title).trim().slice(0, 120) || sub.title;
+        const finalCategory =
+          String(ov.category ?? sub.category).trim().slice(0, 60) ||
+          (finalKind === 'dzikir' ? 'Dzikir & Wirid' : 'Doa Harian');
+        const finalArab = String(ov.arab ?? sub.arab).trim().slice(0, 2000);
+        const finalLatin = String(ov.latin ?? sub.latin).trim().slice(0, 2000);
+        const finalArti = String(ov.arti ?? sub.arti).trim().slice(0, 2000);
+        const finalTarget =
+          finalKind === 'doa'
+            ? 1
+            : Math.max(1, Math.min(10000, Math.floor(Number(ov.target ?? sub.target ?? 33))));
+        const doaId = sub.approvedDoaId || `community_${finalKind}_${sub.id.slice(4, 16)}`;
+
+        const entry = {
+          id: doaId,
+          title: finalTitle,
+          category: finalCategory,
+          kind: finalKind,
+          arab: finalArab,
+          latin: finalLatin,
+          arti: finalArti,
+          target: finalTarget,
+          createdAt: sub.createdAt,
+          source: 'community',
+          authorId: sub.authorId,
+          authorName: sub.authorName,
+          authorEmail: sub.authorEmail,
+          submissionId: sub.id,
+        };
+        const existingIdx = currentDoaList.findIndex(
+          (d) => d.id === doaId || d.submissionId === sub.id
+        );
+        if (existingIdx >= 0) currentDoaList[existingIdx] = entry;
+        else currentDoaList.unshift(entry);
+
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at) VALUES ('doaList', ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind(JSON.stringify(currentDoaList.slice(0, 250)), now),
+          env.DB.prepare(
+            `UPDATE la_dzikir_submissions
+             SET kind = ?, category = ?, title = ?, arab = ?, latin = ?, arti = ?, target = ?,
+                 status = 'approved', approved_doa_id = ?, admin_note = ?, delete_reason = '', updated_at = ?
+             WHERE id = ?`
+          ).bind(finalKind, finalCategory, finalTitle, finalArab, finalLatin, finalArti, finalTarget, doaId, adminNote, now, sub.id),
+        ]);
+      } else if (action === 'reject') {
+        await env.DB.prepare(
+          `UPDATE la_dzikir_submissions SET status = 'rejected', admin_note = ?, updated_at = ? WHERE id = ?`
+        )
+          .bind(adminNote, now, sub.id)
+          .run();
+      } else if (action === 'approve_delete') {
+        const nextList = currentDoaList.filter(
+          (d) => d.id !== sub.approvedDoaId && d.submissionId !== sub.id
+        );
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at) VALUES ('doaList', ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind(JSON.stringify(nextList), now),
+          env.DB.prepare(
+            `UPDATE la_dzikir_submissions SET status = 'deleted', admin_note = ?, updated_at = ? WHERE id = ?`
+          ).bind(adminNote, now, sub.id),
+        ]);
+      } else if (action === 'reject_delete') {
+        await env.DB.prepare(
+          `UPDATE la_dzikir_submissions SET status = 'approved', delete_reason = '', admin_note = ?, updated_at = ? WHERE id = ?`
+        )
+          .bind(adminNote, now, sub.id)
+          .run();
+      } else {
+        return jsonResponse(request, { ok: false, error: 'INVALID_ACTION' }, 400);
+      }
+
+      const [nextConfig, nextSubs] = await Promise.all([
+        readAppConfig(env.DB),
+        listSubmissionsFromDb(env.DB),
+      ]);
+      return jsonResponse(request, { ok: true, submissions: nextSubs, ...nextConfig });
     }
 
     if (path === '/api/admin/overview' && request.method === 'GET') {
@@ -988,12 +1366,16 @@ async function handleApi(request, env, path) {
         };
       });
 
-      const config = await readAppConfig(env.DB);
+      const [config, submissions] = await Promise.all([
+        readAppConfig(env.DB),
+        listSubmissionsFromDb(env.DB),
+      ]);
       return jsonResponse(request, {
         ok: true,
         globalStats,
         totalCustomDzikir: Number(dzikirRow?.cnt || 0),
         users,
+        submissions,
         ...config,
       });
     }
@@ -1216,6 +1598,14 @@ function injectSeoIntoHtml(html, seo) {
       `<script id="la-adsense-script" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(seo.adsenseClientId)}" crossorigin="anonymous"></script>`
     );
   }
+  if (seo.adManagerEnabled && AD_MANAGER_NETWORK_RE.test(seo.adManagerNetworkCode)) {
+    const sraLine = seo.adManagerSingleRequest ? 'googletag.pubads().enableSingleRequest();' : '';
+    const collapseLine = seo.adManagerCollapseEmptyDivs ? 'googletag.pubads().collapseEmptyDivs();' : '';
+    tags.push(
+      `<script id="la-gam-gpt" async src="https://securepubads.g.doubleclick.net/tag/js/gpt.js" crossorigin="anonymous"></script>`,
+      `<script id="la-gam-init">window.googletag=window.googletag||{cmd:[]};googletag.cmd.push(function(){${sraLine}${collapseLine}googletag.enableServices();});</script>`
+    );
+  }
   if (seo.enableJsonLd) {
     const schema = {
       '@context': 'https://schema.org',
@@ -1239,7 +1629,9 @@ function injectSeoIntoHtml(html, seo) {
     .replace(/<meta\s+(?:name|property)="(?:description|keywords|author|robots|theme-color|og:[^"]+|twitter:[^"]+|google-site-verification|msvalidate\.01|yandex-verification|google-adsense-account)"[^>]*>\s*/gi, '')
     .replace(/<link\s+rel="canonical"[^>]*>\s*/gi, '')
     .replace(/<script\s+id="la-jsonld"[^>]*>[\s\S]*?<\/script>\s*/gi, '')
-    .replace(/<script\s+id="la-adsense-script"[^>]*><\/script>\s*/gi, '');
+    .replace(/<script\s+id="la-adsense-script"[^>]*><\/script>\s*/gi, '')
+    .replace(/<script\s+id="la-gam-gpt"[^>]*><\/script>\s*/gi, '')
+    .replace(/<script\s+id="la-gam-init"[^>]*>[\s\S]*?<\/script>\s*/gi, '');
   return out.replace('</head>', `    ${tags.join('\n    ')}\n  </head>`);
 }
 

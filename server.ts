@@ -41,11 +41,46 @@ interface AppDoaItem {
   id: string;
   title: string;
   category?: string;
+  kind?: 'doa' | 'dzikir';
   arab: string;
   latin: string;
   arti: string;
   target: number;
   createdAt?: number;
+  hidden?: boolean;
+  source?: 'builtin' | 'admin' | 'community';
+  authorId?: string;
+  authorName?: string;
+  authorEmail?: string;
+  submissionId?: string;
+}
+
+type SubmissionStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'delete_requested'
+  | 'deleted';
+
+interface StoredSubmission {
+  id: string;
+  sourceItemId: string;
+  kind: 'doa' | 'dzikir';
+  category: string;
+  title: string;
+  arab: string;
+  latin: string;
+  arti: string;
+  target: number;
+  authorId: string;
+  authorName: string;
+  authorEmail: string;
+  status: SubmissionStatus;
+  adminNote: string;
+  deleteReason: string;
+  approvedDoaId: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 interface AppSupportConfig {
@@ -106,6 +141,11 @@ interface AppSeoConfig {
   adsenseEnabled: boolean;
   adsenseClientId: string;
   adsTxtContent: string;
+  adManagerEnabled: boolean;
+  adManagerNetworkCode: string;
+  adManagerAdUnitPath: string;
+  adManagerSingleRequest: boolean;
+  adManagerCollapseEmptyDivs: boolean;
 }
 
 type MenuBadge = 'none' | 'new' | 'coming_soon';
@@ -269,6 +309,11 @@ const DEFAULT_SEO: AppSeoConfig = {
   adsenseEnabled: false,
   adsenseClientId: '',
   adsTxtContent: '',
+  adManagerEnabled: false,
+  adManagerNetworkCode: '',
+  adManagerAdUnitPath: '',
+  adManagerSingleRequest: true,
+  adManagerCollapseEmptyDivs: true,
 };
 
 // In-memory store (replaces Cloudflare D1 binding env.DB)
@@ -276,6 +321,7 @@ const usersById = new Map<string, StoredUser>();
 const sessionsByHash = new Map<string, StoredSession>();
 const progressByUserId = new Map<string, StoredProgress>();
 const dzikirByUserId = new Map<string, Map<string, StoredDzikir>>();
+const submissionsById = new Map<string, StoredSubmission>();
 const globalStatsState = {
   totalDzikir: 0,
   totalMurotalSeconds: 0,
@@ -399,23 +445,55 @@ function sanitizeSafeImageUrl(raw: unknown): string {
 function sanitizeDoaList(raw: unknown): AppDoaItem[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .slice(0, 100)
+    .slice(0, 250)
     .map((it, idx) => {
       const obj = (it && typeof it === 'object' ? it : {}) as Record<string, unknown>;
       const title = String(obj.title || '').trim().slice(0, 120);
       if (!title) return null;
-      return {
+      const rawKind = String(obj.kind || '').trim();
+      const rawSource = String(obj.source || '').trim();
+      const item: AppDoaItem = {
         id: String(obj.id || `admin_doa_${Date.now()}_${idx}`).trim().slice(0, 100),
         title,
-        category: String(obj.category || 'Doa Harian').trim().slice(0, 60),
+        category: String(obj.category || (rawKind === 'dzikir' ? 'Dzikir & Wirid' : 'Doa Harian'))
+          .trim()
+          .slice(0, 60),
         arab: String(obj.arab || '').trim().slice(0, 2000),
         latin: String(obj.latin || '').trim().slice(0, 2000),
         arti: String(obj.arti || '').trim().slice(0, 2000),
         target: Math.max(1, Math.min(10000, Math.floor(Number(obj.target || 33)))),
         createdAt: Number(obj.createdAt || Date.now()),
-      } as AppDoaItem;
+      };
+      if (rawKind === 'doa' || rawKind === 'dzikir') item.kind = rawKind;
+      if (obj.hidden === true) item.hidden = true;
+      if (rawSource === 'builtin' || rawSource === 'admin' || rawSource === 'community') {
+        item.source = rawSource;
+      }
+      if (obj.authorId) item.authorId = String(obj.authorId).trim().slice(0, 100);
+      if (obj.authorName) item.authorName = String(obj.authorName).trim().slice(0, 120);
+      if (obj.authorEmail) item.authorEmail = String(obj.authorEmail).trim().slice(0, 160);
+      if (obj.submissionId) item.submissionId = String(obj.submissionId).trim().slice(0, 100);
+      return item;
     })
     .filter((it): it is AppDoaItem => it !== null);
+}
+
+function listSortedSubmissions(authorId?: string): StoredSubmission[] {
+  const priority: Record<SubmissionStatus, number> = {
+    pending: 0,
+    delete_requested: 1,
+    approved: 2,
+    rejected: 3,
+    deleted: 4,
+  };
+  return Array.from(submissionsById.values())
+    .filter((s) => (authorId ? s.authorId === authorId : true))
+    .sort((a, b) => {
+      const pa = priority[a.status] ?? 9;
+      const pb = priority[b.status] ?? 9;
+      if (!authorId && pa !== pb) return pa - pb;
+      return b.updatedAt - a.updatedAt;
+    });
 }
 
 function sanitizeSupportConfig(raw: unknown): AppSupportConfig {
@@ -469,6 +547,8 @@ const ALLOWED_ROBOTS = new Set([
   'noindex, nofollow',
 ]);
 const ADSENSE_ID_RE = /^ca-pub-\d{10,20}$/;
+const AD_MANAGER_NETWORK_RE = /^\d{4,16}(?:,\d{4,16})?$/;
+const AD_MANAGER_UNIT_RE = /^\/\d{4,16}(?:,\d{4,16})?\/[A-Za-z0-9_.\-/]{1,160}$/;
 const GOOGLE_HTML_FILE_RE = /^google[a-zA-Z0-9_-]{4,64}\.html$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -525,6 +605,31 @@ function sanitizeAdsTxtContent(raw: unknown): string {
     .slice(0, 20000);
 }
 
+function extractAdManagerNetworkServer(raw: unknown): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const slotMatch = trimmed.match(/\/(\d{4,16}(?:,\d{4,16})?)\/[A-Za-z0-9_.\-/]{1,160}/);
+  if (slotMatch?.[1]) return slotMatch[1];
+  if (AD_MANAGER_NETWORK_RE.test(trimmed)) return trimmed;
+  const labeledMatch = trimmed.match(
+    /(?:network[_-]?code|netcode|gam[_-]?id)\D{0,12}(\d{4,16}(?:,\d{4,16})?)/i
+  );
+  if (labeledMatch?.[1]) return labeledMatch[1];
+  const digitMatch = trimmed.match(/\b(\d{6,16}(?:,\d{4,16})?)\b/);
+  return digitMatch?.[1] && AD_MANAGER_NETWORK_RE.test(digitMatch[1]) ? digitMatch[1] : '';
+}
+
+function extractAdManagerUnitServer(raw: unknown): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const slotMatch = trimmed.match(/\/(\d{4,16}(?:,\d{4,16})?)\/([A-Za-z0-9_.\-/]{1,160})/);
+  if (slotMatch?.[1] && slotMatch?.[2]) {
+    const candidate = `/${slotMatch[1]}/${slotMatch[2].replace(/\/+$/, '')}`;
+    return AD_MANAGER_UNIT_RE.test(candidate) ? candidate : '';
+  }
+  return AD_MANAGER_UNIT_RE.test(trimmed) ? trimmed : '';
+}
+
 function sanitizeSeoConfig(raw: unknown): AppSeoConfig {
   const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const rawRobots = String(obj.robots || DEFAULT_SEO.robots).trim();
@@ -537,6 +642,12 @@ function sanitizeSeoConfig(raw: unknown): AppSeoConfig {
   const cleanGoogleCode = extractedHtmlFromMain
     ? ''
     : sanitizeVerificationCode(rawGoogleInput, true);
+  const cleanGamUnit =
+    extractAdManagerUnitServer(obj.adManagerAdUnitPath) ||
+    extractAdManagerUnitServer(obj.adManagerNetworkCode);
+  const cleanGamNetwork =
+    extractAdManagerNetworkServer(obj.adManagerNetworkCode) ||
+    (cleanGamUnit ? cleanGamUnit.split('/')[1] || '' : '');
 
   return {
     siteTitle: String(obj.siteTitle ?? DEFAULT_SEO.siteTitle).trim().slice(0, 100) || DEFAULT_SEO.siteTitle,
@@ -566,6 +677,11 @@ function sanitizeSeoConfig(raw: unknown): AppSeoConfig {
     adsenseEnabled: Boolean(obj.adsenseEnabled && cleanClientId),
     adsenseClientId: cleanClientId,
     adsTxtContent: sanitizeAdsTxtContent(obj.adsTxtContent),
+    adManagerEnabled: Boolean(obj.adManagerEnabled && cleanGamNetwork),
+    adManagerNetworkCode: cleanGamNetwork,
+    adManagerAdUnitPath: cleanGamUnit,
+    adManagerSingleRequest: obj.adManagerSingleRequest !== false,
+    adManagerCollapseEmptyDivs: obj.adManagerCollapseEmptyDivs !== false,
   };
 }
 
@@ -617,6 +733,14 @@ function injectSeoIntoHtml(html: string, seo: AppSeoConfig): string {
       `<script id="la-adsense-script" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(seo.adsenseClientId)}" crossorigin="anonymous"></script>`
     );
   }
+  if (seo.adManagerEnabled && AD_MANAGER_NETWORK_RE.test(seo.adManagerNetworkCode)) {
+    const sraLine = seo.adManagerSingleRequest ? 'googletag.pubads().enableSingleRequest();' : '';
+    const collapseLine = seo.adManagerCollapseEmptyDivs ? 'googletag.pubads().collapseEmptyDivs();' : '';
+    tags.push(
+      `<script id="la-gam-gpt" async src="https://securepubads.g.doubleclick.net/tag/js/gpt.js" crossorigin="anonymous"></script>`,
+      `<script id="la-gam-init">window.googletag=window.googletag||{cmd:[]};googletag.cmd.push(function(){${sraLine}${collapseLine}googletag.enableServices();});</script>`
+    );
+  }
   if (seo.enableJsonLd) {
     const schema = {
       '@context': 'https://schema.org',
@@ -640,7 +764,9 @@ function injectSeoIntoHtml(html: string, seo: AppSeoConfig): string {
     .replace(/<meta\s+(?:name|property)="(?:description|keywords|author|robots|theme-color|og:[^"]+|twitter:[^"]+|google-site-verification|msvalidate\.01|yandex-verification|google-adsense-account)"[^>]*>\s*/gi, '')
     .replace(/<link\s+rel="canonical"[^>]*>\s*/gi, '')
     .replace(/<script\s+id="la-jsonld"[^>]*>[\s\S]*?<\/script>\s*/gi, '')
-    .replace(/<script\s+id="la-adsense-script"[^>]*><\/script>\s*/gi, '');
+    .replace(/<script\s+id="la-adsense-script"[^>]*><\/script>\s*/gi, '')
+    .replace(/<script\s+id="la-gam-gpt"[^>]*><\/script>\s*/gi, '')
+    .replace(/<script\s+id="la-gam-init"[^>]*>[\s\S]*?<\/script>\s*/gi, '');
   return out.replace('</head>', `    ${tags.join('\n    ')}\n  </head>`);
 }
 
@@ -1038,7 +1164,19 @@ async function startServer() {
     }
 
     if (body.action === 'delete' && body.id) {
-      userDzikir.delete(String(body.id));
+      const targetId = String(body.id);
+      for (const [subId, sub] of submissionsById.entries()) {
+        if (sub.authorId === auth.user.id && sub.sourceItemId === targetId) {
+          if (sub.status === 'approved' || sub.status === 'delete_requested') {
+            res.status(403).json({ ok: false, error: 'APPROVED_CANNOT_DELETE' });
+            return;
+          }
+          if (sub.status === 'pending' || sub.status === 'rejected') {
+            submissionsById.delete(subId);
+          }
+        }
+      }
+      userDzikir.delete(targetId);
       res.json({ ok: true });
       return;
     }
@@ -1066,6 +1204,286 @@ async function startServer() {
     });
 
     res.json({ ok: true });
+  });
+
+  app.get('/api/submissions/mine', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    res.json({
+      ok: true,
+      submissions: listSortedSubmissions(auth.user.id),
+    });
+  });
+
+  app.post('/api/submissions', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const title = String(body.title || '').trim().slice(0, 120);
+    if (!title) {
+      res.status(400).json({ ok: false, error: 'TITLE_REQUIRED' });
+      return;
+    }
+    const kind: 'doa' | 'dzikir' = body.kind === 'dzikir' ? 'dzikir' : 'doa';
+    const sourceItemId = String(body.sourceItemId || `custom_${kind}_${Date.now()}`).trim().slice(0, 100);
+    const category = String(body.category || (kind === 'dzikir' ? 'Dzikir & Wirid' : 'Doa Harian'))
+      .trim()
+      .slice(0, 60);
+    const arab = String(body.arab || '').trim().slice(0, 2000);
+    const latin = String(body.latin || '').trim().slice(0, 2000);
+    const arti = String(body.arti || '').trim().slice(0, 2000);
+    const target = kind === 'doa' ? 1 : Math.max(1, Math.min(10000, Math.floor(Number(body.target || 33))));
+    const now = Date.now();
+
+    let existing: StoredSubmission | undefined;
+    for (const sub of submissionsById.values()) {
+      if (sub.authorId === auth.user.id && sub.sourceItemId === sourceItemId && sub.status !== 'deleted') {
+        existing = sub;
+        break;
+      }
+    }
+    if (existing && (existing.status === 'approved' || existing.status === 'delete_requested')) {
+      res.status(409).json({ ok: false, error: 'ALREADY_APPROVED' });
+      return;
+    }
+
+    const submission: StoredSubmission = existing
+      ? {
+          ...existing,
+          kind,
+          category,
+          title,
+          arab,
+          latin,
+          arti,
+          target,
+          authorName: auth.user.name,
+          authorEmail: auth.user.email,
+          status: 'pending',
+          adminNote: '',
+          deleteReason: '',
+          updatedAt: now,
+        }
+      : {
+          id: `sub_${crypto.randomUUID()}`,
+          sourceItemId,
+          kind,
+          category,
+          title,
+          arab,
+          latin,
+          arti,
+          target,
+          authorId: auth.user.id,
+          authorName: auth.user.name,
+          authorEmail: auth.user.email,
+          status: 'pending',
+          adminNote: '',
+          deleteReason: '',
+          approvedDoaId: '',
+          createdAt: now,
+          updatedAt: now,
+        };
+
+    submissionsById.set(submission.id, submission);
+    res.json({ ok: true, submission });
+  });
+
+  app.post('/api/submissions/delete', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const id = String(body.id || '').trim();
+    const sub = submissionsById.get(id);
+    if (!sub || sub.authorId !== auth.user.id) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    if (sub.status === 'approved' || sub.status === 'delete_requested') {
+      res.status(403).json({ ok: false, error: 'APPROVED_CANNOT_DELETE' });
+      return;
+    }
+    submissionsById.delete(id);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/submissions/request-delete', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const id = String(body.id || '').trim();
+    const reason = String(body.reason || '').trim().slice(0, 300);
+    const sub = submissionsById.get(id);
+    if (!sub || sub.authorId !== auth.user.id) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    if (sub.status !== 'approved' && sub.status !== 'delete_requested') {
+      res.status(400).json({ ok: false, error: 'NOT_APPROVED' });
+      return;
+    }
+    sub.status = 'delete_requested';
+    sub.deleteReason = reason;
+    sub.updatedAt = Date.now();
+    submissionsById.set(sub.id, sub);
+    res.json({ ok: true, submission: sub });
+  });
+
+  app.post('/api/submissions/cancel-delete', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const id = String(body.id || '').trim();
+    const sub = submissionsById.get(id);
+    if (!sub || sub.authorId !== auth.user.id) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    if (sub.status !== 'delete_requested') {
+      res.status(400).json({ ok: false, error: 'INVALID_STATUS' });
+      return;
+    }
+    sub.status = 'approved';
+    sub.deleteReason = '';
+    sub.updatedAt = Date.now();
+    submissionsById.set(sub.id, sub);
+    res.json({ ok: true, submission: sub });
+  });
+
+  app.post('/api/admin/submissions/review', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    if (!isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const id = String(body.id || '').trim();
+    const action = String(body.action || '').trim();
+    const adminNote = String(body.adminNote || '').trim().slice(0, 300);
+    const sub = submissionsById.get(id);
+    if (!sub) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+
+    const now = Date.now();
+    const currentDoaList = sanitizeDoaList(appSettings.get('doaList'));
+
+    if (action === 'approve') {
+      const ov = (body.override && typeof body.override === 'object'
+        ? body.override
+        : {}) as Record<string, unknown>;
+      const finalKind: 'doa' | 'dzikir' =
+        ov.kind === 'dzikir' || ov.kind === 'doa' ? ov.kind : sub.kind;
+      const finalTitle = String(ov.title ?? sub.title).trim().slice(0, 120) || sub.title;
+      const finalCategory =
+        String(ov.category ?? sub.category).trim().slice(0, 60) ||
+        (finalKind === 'dzikir' ? 'Dzikir & Wirid' : 'Doa Harian');
+      const finalArab = String(ov.arab ?? sub.arab).trim().slice(0, 2000);
+      const finalLatin = String(ov.latin ?? sub.latin).trim().slice(0, 2000);
+      const finalArti = String(ov.arti ?? sub.arti).trim().slice(0, 2000);
+      const finalTarget =
+        finalKind === 'doa'
+          ? 1
+          : Math.max(1, Math.min(10000, Math.floor(Number(ov.target ?? sub.target ?? 33))));
+
+      const doaId = sub.approvedDoaId || `community_${finalKind}_${sub.id.slice(4, 16)}`;
+      const entry: AppDoaItem = {
+        id: doaId,
+        title: finalTitle,
+        category: finalCategory,
+        kind: finalKind,
+        arab: finalArab,
+        latin: finalLatin,
+        arti: finalArti,
+        target: finalTarget,
+        createdAt: sub.createdAt,
+        source: 'community',
+        authorId: sub.authorId,
+        authorName: sub.authorName,
+        authorEmail: sub.authorEmail,
+        submissionId: sub.id,
+      };
+      const existingIdx = currentDoaList.findIndex(
+        (d) => d.id === doaId || d.submissionId === sub.id
+      );
+      if (existingIdx >= 0) {
+        currentDoaList[existingIdx] = entry;
+      } else {
+        currentDoaList.unshift(entry);
+      }
+      appSettings.set('doaList', currentDoaList.slice(0, 250));
+
+      sub.kind = finalKind;
+      sub.title = finalTitle;
+      sub.category = finalCategory;
+      sub.arab = finalArab;
+      sub.latin = finalLatin;
+      sub.arti = finalArti;
+      sub.target = finalTarget;
+      sub.status = 'approved';
+      sub.approvedDoaId = doaId;
+      sub.adminNote = adminNote;
+      sub.deleteReason = '';
+      sub.updatedAt = now;
+      submissionsById.set(sub.id, sub);
+
+      recordAutoChangelogEntries([
+        {
+          title: `${finalKind === 'dzikir' ? 'Dzikir' : 'Doa'} Komunitas Disetujui`,
+          desc: `"${finalTitle}" kini tersedia permanen untuk seluruh pengguna.`,
+        },
+      ]);
+    } else if (action === 'reject') {
+      sub.status = 'rejected';
+      sub.adminNote = adminNote;
+      sub.updatedAt = now;
+      submissionsById.set(sub.id, sub);
+    } else if (action === 'approve_delete') {
+      const nextList = currentDoaList.filter(
+        (d) => d.id !== sub.approvedDoaId && d.submissionId !== sub.id
+      );
+      appSettings.set('doaList', nextList);
+      sub.status = 'deleted';
+      sub.adminNote = adminNote;
+      sub.updatedAt = now;
+      submissionsById.set(sub.id, sub);
+    } else if (action === 'reject_delete') {
+      sub.status = 'approved';
+      sub.deleteReason = '';
+      sub.adminNote = adminNote;
+      sub.updatedAt = now;
+      submissionsById.set(sub.id, sub);
+    } else {
+      res.status(400).json({ ok: false, error: 'INVALID_ACTION' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      submissions: listSortedSubmissions(),
+      ...getAppConfig(),
+    });
   });
 
   app.get('/api/admin/overview', (req: Request, res: Response) => {
@@ -1102,6 +1520,7 @@ async function startServer() {
       globalStats: getGlobalStats(),
       totalCustomDzikir: countAllCustomDzikir(),
       users,
+      submissions: listSortedSubmissions(),
       ...getAppConfig(),
     });
   });

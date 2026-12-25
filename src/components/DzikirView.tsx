@@ -1,17 +1,39 @@
 import { useMemo, useRef, useState } from 'react';
-import { CircleDot, Copy, Heart, Pencil, Plus, Search, Share2, Sparkles, Trash2 } from 'lucide-react';
+import {
+  CheckCircle2,
+  CircleDot,
+  Clock,
+  Copy,
+  Heart,
+  Pencil,
+  Plus,
+  Search,
+  Send,
+  Share2,
+  Sparkles,
+  Trash2,
+  Undo2,
+  Users,
+  XCircle,
+} from 'lucide-react';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
-import type { DzikirItem } from '../types';
+import type { DzikirItem, DzikirSubmission } from '../types';
 
-type FilterTab = 'all' | 'builtin' | 'admin' | 'custom';
+type FilterTab = 'all' | 'builtin' | 'admin' | 'community' | 'custom';
 
 interface DzikirViewProps {
   mode: 'doa' | 'dzikir';
   items: DzikirItem[];
   adminDoaMeta?: Record<string, string>;
+  mySubmissions?: DzikirSubmission[];
+  currentUserId?: string;
+  isLoggedIn?: boolean;
   onAddCustom: (item: Omit<DzikirItem, 'id' | 'isCustom'>) => void;
   onUpdateCustom: (id: string, item: Omit<DzikirItem, 'id' | 'isCustom'>) => void;
   onDeleteCustom: (id: string) => void;
+  onShareSubmission?: (item: DzikirItem) => Promise<void>;
+  onRequestDeleteSubmission?: (submissionId: string, reason: string) => Promise<void>;
+  onCancelDeleteRequest?: (submissionId: string) => Promise<void>;
   onOpenInTasbih?: (id: string) => void;
   onOpenTasbihPage?: () => void;
   onSwitchMode: (mode: 'doa' | 'dzikir') => void;
@@ -22,9 +44,15 @@ export function DzikirView({
   mode,
   items,
   adminDoaMeta,
+  mySubmissions = [],
+  currentUserId,
+  isLoggedIn = false,
   onAddCustom,
   onUpdateCustom,
   onDeleteCustom,
+  onShareSubmission,
+  onRequestDeleteSubmission,
+  onCancelDeleteRequest,
   onOpenInTasbih,
   onOpenTasbihPage,
   onSwitchMode,
@@ -36,6 +64,9 @@ export function DzikirView({
   const [quoteTarget, setQuoteTarget] = useState<QuoteCardData | null>(null);
   const [filter, setFilter] = useState<FilterTab>('all');
   const [search, setSearch] = useState('');
+  const [busySubId, setBusySubId] = useState<string | null>(null);
+  const [deleteReqTargetId, setDeleteReqTargetId] = useState<string | null>(null);
+  const [deleteReqReason, setDeleteReqReason] = useState('');
   const formRef = useRef<HTMLFormElement | null>(null);
 
   const [title, setTitle] = useState('');
@@ -47,30 +78,56 @@ export function DzikirView({
   const labelSingular = isDoa ? 'Doa' : 'Dzikir';
   const labelLower = isDoa ? 'doa' : 'dzikir';
 
+  const { subBySourceId, subById } = useMemo(() => {
+    const bySource = new Map<string, DzikirSubmission>();
+    const byId = new Map<string, DzikirSubmission>();
+    for (const s of mySubmissions) {
+      if (s.status === 'deleted') continue;
+      byId.set(s.id, s);
+      bySource.set(s.sourceItemId, s);
+    }
+    return { subBySourceId: bySource, subById: byId };
+  }, [mySubmissions]);
+
   const counts = useMemo(() => {
     let builtin = 0;
     let admin = 0;
+    let community = 0;
     let custom = 0;
     for (const item of items) {
       if (item.isCustom) custom += 1;
+      else if (item.source === 'community') community += 1;
+      else if (item.source === 'builtin') builtin += 1;
       else if (adminDoaMeta?.[item.id]) admin += 1;
       else builtin += 1;
     }
-    return { all: items.length, builtin, admin, custom };
+    return { all: items.length, builtin, admin, community, custom };
   }, [items, adminDoaMeta]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
       if (filter === 'custom' && !item.isCustom) return false;
-      if (filter === 'admin' && !adminDoaMeta?.[item.id]) return false;
-      if (filter === 'builtin' && (item.isCustom || adminDoaMeta?.[item.id])) return false;
+      if (filter === 'community' && item.source !== 'community') return false;
+      if (
+        filter === 'admin' &&
+        (item.isCustom || item.source === 'community' || item.source === 'builtin' || !adminDoaMeta?.[item.id])
+      ) {
+        return false;
+      }
+      if (
+        filter === 'builtin' &&
+        (item.isCustom || item.source === 'community' || (item.source !== 'builtin' && adminDoaMeta?.[item.id]))
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
         item.latin.toLowerCase().includes(q) ||
         item.arti.toLowerCase().includes(q) ||
-        item.arab.includes(q)
+        item.arab.includes(q) ||
+        (item.authorName || '').toLowerCase().includes(q)
       );
     });
   }, [items, filter, search, adminDoaMeta]);
@@ -141,6 +198,9 @@ export function DzikirView({
     { id: 'builtin', label: 'Bawaan', count: counts.builtin },
     ...(counts.admin > 0
       ? [{ id: 'admin' as FilterTab, label: 'Pilihan Admin', count: counts.admin }]
+      : []),
+    ...(counts.community > 0
+      ? [{ id: 'community' as FilterTab, label: 'Komunitas', count: counts.community }]
       : []),
     { id: 'custom', label: `${labelSingular} Kustom`, count: counts.custom },
   ];
@@ -376,56 +436,111 @@ export function DzikirView({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {filteredItems.map((item) => (
-              <article
-                key={item.id}
-                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-4 flex flex-col justify-between gap-3"
-                style={{ boxShadow: 'var(--shadow-soft)' }}
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div className="min-w-0">
-                      <h3 className="text-[14.5px] font-bold text-[var(--ink)]">
-                        {item.title}
-                      </h3>
-                      <p className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums mt-0.5">
-                        {item.isCustom
-                          ? `${labelSingular} Kustom`
-                          : adminDoaMeta?.[item.id]
-                            ? `${adminDoaMeta[item.id]} · Pilihan Admin`
-                            : 'Bawaan'}
-                        {!isDoa ? ` · Target ${item.target}x` : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(item)}
-                        className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] cursor-pointer transition"
-                        aria-label={`Salin ${item.title}`}
-                        title="Salin bacaan"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setQuoteTarget({
-                            source: item.title,
-                            arabic: item.arab,
-                            latin: item.latin,
-                            translation: item.arti,
-                            kind: isDoa ? 'doa' : 'dzikir',
-                          })
-                        }
-                        className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--gold)] hover:bg-[var(--gold-soft)] cursor-pointer transition"
-                        aria-label={`Bagikan gambar ${item.title}`}
-                        title="Simpan & bagikan gambar"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                      </button>
-                      {item.isCustom && (
-                        <>
+            {filteredItems.map((item) => {
+              const linkedSub = item.isCustom
+                ? subBySourceId.get(item.id)
+                : item.submissionId
+                  ? subById.get(item.submissionId)
+                  : undefined;
+              const isApprovedCommunity = item.source === 'community';
+              const isOwnApproved =
+                isApprovedCommunity &&
+                ((currentUserId && item.authorId === currentUserId) || Boolean(linkedSub));
+              const canDirectDelete =
+                item.isCustom &&
+                (!linkedSub ||
+                  linkedSub.status === 'pending' ||
+                  linkedSub.status === 'rejected');
+
+              return (
+                <article
+                  key={item.id}
+                  className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-4 flex flex-col justify-between gap-3"
+                  style={{ boxShadow: 'var(--shadow-soft)' }}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2 mb-2">
+                      <div className="min-w-0">
+                        <h3 className="text-[14.5px] font-bold text-[var(--ink)]">
+                          {item.title}
+                        </h3>
+                        <p className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums mt-0.5 flex flex-wrap items-center gap-1.5">
+                          <span>
+                            {item.isCustom
+                              ? `${labelSingular} Kustom`
+                              : isApprovedCommunity
+                                ? isOwnApproved
+                                  ? 'Karya Anda · Permanen'
+                                  : `Komunitas${item.authorName ? ` · ${item.authorName}` : ''}`
+                                : item.source === 'builtin'
+                                  ? 'Bawaan'
+                                  : adminDoaMeta?.[item.id]
+                                    ? `${adminDoaMeta[item.id]} · Pilihan Admin`
+                                    : 'Bawaan'}
+                            {!isDoa ? ` · Target ${item.target}x` : ''}
+                          </span>
+                        </p>
+
+                        {/* Submission Status Badges */}
+                        {linkedSub?.status === 'pending' && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-400/15 border border-amber-400/30 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300">
+                            <Clock className="w-3 h-3" />
+                            Menunggu persetujuan Admin
+                          </span>
+                        )}
+                        {linkedSub?.status === 'rejected' && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-300">
+                            <XCircle className="w-3 h-3" />
+                            Ditolak Admin{linkedSub.adminNote ? `: ${linkedSub.adminNote}` : ''}
+                          </span>
+                        )}
+                        {isOwnApproved && linkedSub?.status === 'delete_requested' && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-400/15 border border-amber-400/30 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300">
+                            <Clock className="w-3 h-3" />
+                            Permintaan hapus menunggu Admin
+                          </span>
+                        )}
+                        {isApprovedCommunity && !isOwnApproved && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-teal-500/15 border border-teal-500/25 px-2 py-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-300">
+                            <Users className="w-3 h-3" />
+                            Disetujui Admin
+                          </span>
+                        )}
+                        {isOwnApproved && linkedSub?.status === 'approved' && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-teal-500/15 border border-teal-500/25 px-2 py-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-300">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Publik &amp; Permanen
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(item)}
+                          className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] cursor-pointer transition"
+                          aria-label={`Salin ${item.title}`}
+                          title="Salin bacaan"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQuoteTarget({
+                              source: item.title,
+                              arabic: item.arab,
+                              latin: item.latin,
+                              translation: item.arti,
+                              kind: isDoa ? 'doa' : 'dzikir',
+                            })
+                          }
+                          className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--gold)] hover:bg-[var(--gold-soft)] cursor-pointer transition"
+                          aria-label={`Bagikan gambar ${item.title}`}
+                          title="Simpan & bagikan gambar"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                        </button>
+                        {item.isCustom && (
                           <button
                             type="button"
                             onClick={() => handleStartEdit(item)}
@@ -435,6 +550,8 @@ export function DzikirView({
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
+                        )}
+                        {canDirectDelete && (
                           <button
                             type="button"
                             onClick={() => {
@@ -447,42 +564,160 @@ export function DzikirView({
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
-                        </>
-                      )}
+                        )}
+                      </div>
                     </div>
+
+                    {item.arab && (
+                      <p
+                        dir="rtl"
+                        className="font-arabic text-[24px] leading-[1.95] text-[var(--arab-ink)] text-right my-2"
+                      >
+                        {item.arab}
+                      </p>
+                    )}
+                    {item.latin && (
+                      <p className="text-[12px] font-semibold italic text-[var(--primary-ink)] mb-1 leading-relaxed">
+                        {item.latin}
+                      </p>
+                    )}
+                    {item.arti && (
+                      <p className="text-[12px] leading-relaxed text-[var(--arti-ink)]">
+                        &ldquo;{item.arti}&rdquo;
+                      </p>
+                    )}
                   </div>
 
-                  {item.arab && (
-                    <p
-                      dir="rtl"
-                      className="font-arabic text-[24px] leading-[1.95] text-[var(--arab-ink)] text-right my-2"
-                    >
-                      {item.arab}
-                    </p>
-                  )}
-                  {item.latin && (
-                    <p className="text-[12px] font-semibold italic text-[var(--primary-ink)] mb-1 leading-relaxed">
-                      {item.latin}
-                    </p>
-                  )}
-                  {item.arti && (
-                    <p className="text-[12px] leading-relaxed text-[var(--arti-ink)]">
-                      &ldquo;{item.arti}&rdquo;
-                    </p>
-                  )}
-                </div>
+                  {/* Inline Delete Request Box for Own Approved Item */}
+                  {isOwnApproved &&
+                    linkedSub &&
+                    deleteReqTargetId === linkedSub.id &&
+                    onRequestDeleteSubmission && (
+                      <div className="rounded-xl border border-amber-400/30 bg-[var(--surface)] p-3 space-y-2">
+                        <p className="text-[11px] font-bold text-[var(--ink)]">
+                          Ajukan penghapusan ke Admin
+                        </p>
+                        <input
+                          type="text"
+                          maxLength={300}
+                          value={deleteReqReason}
+                          onChange={(e) => setDeleteReqReason(e.target.value)}
+                          placeholder="Alasan permintaan hapus (opsional)"
+                          className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-1.5 text-[11.5px] text-[var(--ink)] outline-none focus:border-amber-400/60"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteReqTargetId(null);
+                              setDeleteReqReason('');
+                            }}
+                            className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-bold text-[var(--ink-muted)] cursor-pointer"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busySubId === linkedSub.id}
+                            onClick={async () => {
+                              setBusySubId(linkedSub.id);
+                              try {
+                                await onRequestDeleteSubmission(
+                                  linkedSub.id,
+                                  deleteReqReason.trim()
+                                );
+                                setDeleteReqTargetId(null);
+                                setDeleteReqReason('');
+                              } finally {
+                                setBusySubId(null);
+                              }
+                            }}
+                            className="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                          >
+                            {busySubId === linkedSub.id ? 'Mengirim...' : 'Kirim Permintaan'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
-                {!isDoa && onOpenInTasbih && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenInTasbih(item.id)}
-                    className="w-full rounded-xl bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary-ink)] hover:text-white py-2 text-[12px] font-bold cursor-pointer transition-colors"
-                  >
-                    Hitung di Tasbih
-                  </button>
-                )}
-              </article>
-            ))}
+                  <div className="space-y-2">
+                    {/* Community Share / Request Delete Action Row */}
+                    {item.isCustom &&
+                      onShareSubmission &&
+                      (!linkedSub || linkedSub.status === 'rejected') && (
+                        <button
+                          type="button"
+                          disabled={busySubId === item.id}
+                          onClick={async () => {
+                            setBusySubId(item.id);
+                            try {
+                              await onShareSubmission(item);
+                            } finally {
+                              setBusySubId(null);
+                            }
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-500/30 bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 py-2 text-[11.5px] font-bold cursor-pointer transition disabled:opacity-60"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          {busySubId === item.id
+                            ? 'Mengajukan...'
+                            : linkedSub?.status === 'rejected'
+                              ? 'Ajukan Ulang ke Admin'
+                              : isLoggedIn
+                                ? 'Bagikan ke Publik (Perlu Persetujuan Admin)'
+                                : 'Masuk & Bagikan ke Publik'}
+                        </button>
+                      )}
+
+                    {isOwnApproved && linkedSub && linkedSub.status === 'approved' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteReqTargetId(linkedSub.id);
+                          setDeleteReqReason('');
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 hover:bg-amber-400/20 text-amber-700 dark:text-amber-300 py-2 text-[11.5px] font-bold cursor-pointer transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Ajukan Hapus ke Admin
+                      </button>
+                    )}
+
+                    {isOwnApproved &&
+                      linkedSub &&
+                      linkedSub.status === 'delete_requested' &&
+                      onCancelDeleteRequest && (
+                        <button
+                          type="button"
+                          disabled={busySubId === linkedSub.id}
+                          onClick={async () => {
+                            setBusySubId(linkedSub.id);
+                            try {
+                              await onCancelDeleteRequest(linkedSub.id);
+                            } finally {
+                              setBusySubId(null);
+                            }
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:bg-[var(--surface-soft)] text-[var(--ink-muted)] py-2 text-[11.5px] font-bold cursor-pointer transition disabled:opacity-60"
+                        >
+                          <Undo2 className="w-3.5 h-3.5" />
+                          Batalkan Permintaan Hapus
+                        </button>
+                      )}
+
+                    {!isDoa && onOpenInTasbih && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenInTasbih(item.id)}
+                        className="w-full rounded-xl bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary-ink)] hover:text-white py-2 text-[12px] font-bold cursor-pointer transition-colors"
+                      >
+                        Hitung di Tasbih
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </div>
