@@ -702,11 +702,21 @@ export const RUQYAH_CATEGORY_ORDER: RuqyahCategoryKey[] = [
 export const RQ_SILENT_WAV =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
+export const CHAT_AUTO_DELETE_OPTIONS = [
+  { value: 'off' as const, label: 'Nonaktif' },
+  { value: '24h' as const, label: '24 Jam' },
+  { value: '3d' as const, label: '3 Hari' },
+  { value: '7d' as const, label: '7 Hari' },
+  { value: '14d' as const, label: '14 Hari' },
+  { value: '30d' as const, label: '1 Bulan (30 Hari)' },
+];
+
 export const DEFAULT_COMMUNITY_CONFIG = {
   commentsEnabled: true,
   dmEnabled: true,
   allowUsernameChange: true,
   usernameChangeLimit: 2,
   usernameChangePeriod: 'month' as 'day' | 'month' | 'year',
+  chatAutoDelete: 'off' as 'off' | '24h' | '3d' | '7d' | '14d' | '30d',
 };
 

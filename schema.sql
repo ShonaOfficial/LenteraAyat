@@ -154,6 +154,12 @@ CREATE TABLE IF NOT EXISTS la_direct_messages (
 CREATE INDEX IF NOT EXISTS idx_la_dm_conv ON la_direct_messages(conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_la_dm_recipient ON la_direct_messages(recipient_id, read_at);
 
+CREATE TABLE IF NOT EXISTS la_conversation_settings (
+  conversation_id TEXT PRIMARY KEY,
+  auto_delete TEXT NOT NULL DEFAULT 'default',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS la_notifications (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
