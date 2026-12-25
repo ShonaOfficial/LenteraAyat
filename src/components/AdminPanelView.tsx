@@ -7,8 +7,12 @@ import {
   BookOpenText,
   Check,
   Clock,
+  Copy,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   Globe,
   GripVertical,
   Heart,
@@ -52,6 +56,15 @@ import type {
 } from '../types';
 import { fetchAdminOverview, saveAdminSettings } from '../utils/cloudSync';
 import { formatDurationCompact } from '../utils/helpers';
+import {
+  ADSENSE_ID_RE,
+  GOOGLE_HTML_FILE_RE,
+  buildAdsTxtContent,
+  extractAdsenseClientId,
+  extractGoogleVerification,
+  extractMetaVerificationCode,
+  extractPubIdFromAdsTxt,
+} from '../utils/seo';
 
 interface AdminPanelViewProps {
   cloudAuth: CloudAuth;
@@ -119,8 +132,6 @@ const DEFAULT_MEMORIAL_STATE: AppMemorialConfig = {
   loaderSeconds: MEMORIAL_INFO.loaderSeconds,
 };
 
-const ADSENSE_ID_RE = /^ca-pub-\d{10,20}$/;
-
 function formatDateShort(ms: number): string {
   if (!ms) return '—';
   try {
@@ -186,6 +197,13 @@ export function AdminPanelView({
 
   // Editable SEO & Google AdSense state
   const [seo, setSeo] = useState<AppSeoConfig>({ ...DEFAULT_SEO_CONFIG });
+  const [seoExtractNote, setSeoExtractNote] = useState<{
+    google?: string;
+    bing?: string;
+    yandex?: string;
+    adsense?: string;
+    adsTxt?: string;
+  }>({});
 
   // Editable Menu Order state
   const [menuOrder, setMenuOrder] = useState<AppMenuItemConfig[]>(() =>
@@ -369,10 +387,147 @@ export function AdminPanelView({
     }
   };
 
+  const handleGoogleVerificationInput = (raw: string) => {
+    const parsed = extractGoogleVerification(raw);
+    if (parsed.extractedFrom === 'html_content' || parsed.extractedFrom === 'html_file') {
+      setSeo((p) => ({
+        ...p,
+        googleHtmlVerificationFile: parsed.htmlFile,
+      }));
+      setSeoExtractNote((p) => ({
+        ...p,
+        google: `File verifikasi HTML otomatis terdeteksi: /${parsed.htmlFile}`,
+      }));
+      return;
+    }
+    setSeo((p) => ({ ...p, googleSiteVerification: parsed.code }));
+    if (parsed.extractedFrom === 'meta') {
+      setSeoExtractNote((p) => ({
+        ...p,
+        google: 'Kode verifikasi otomatis diekstrak dari tag <meta>.',
+      }));
+    } else if (parsed.extractedFrom === 'dns') {
+      setSeoExtractNote((p) => ({
+        ...p,
+        google: 'Kode verifikasi otomatis diekstrak dari format DNS TXT.',
+      }));
+    } else {
+      setSeoExtractNote((p) => ({ ...p, google: undefined }));
+    }
+  };
+
+  const handleBingVerificationInput = (raw: string) => {
+    const parsed = extractMetaVerificationCode(raw);
+    setSeo((p) => ({ ...p, bingSiteVerification: parsed.code }));
+    setSeoExtractNote((p) => ({
+      ...p,
+      bing: parsed.extracted ? 'Kode otomatis diekstrak dari tag <meta>.' : undefined,
+    }));
+  };
+
+  const handleYandexVerificationInput = (raw: string) => {
+    const parsed = extractMetaVerificationCode(raw);
+    setSeo((p) => ({ ...p, yandexVerification: parsed.code }));
+    setSeoExtractNote((p) => ({
+      ...p,
+      yandex: parsed.extracted ? 'Kode otomatis diekstrak dari tag <meta>.' : undefined,
+    }));
+  };
+
+  const handleAdsenseIdInput = (raw: string) => {
+    const parsed = extractAdsenseClientId(raw);
+    setSeo((p) => ({ ...p, adsenseClientId: parsed.clientId }));
+    setSeoExtractNote((p) => ({
+      ...p,
+      adsense: parsed.extracted
+        ? `Publisher ID otomatis diekstrak: ${parsed.clientId}`
+        : undefined,
+    }));
+  };
+
+  const handleAdsTxtInput = (raw: string) => {
+    const detectedCaPub = extractPubIdFromAdsTxt(raw);
+    if (detectedCaPub && !seo.adsenseClientId.trim()) {
+      setSeo((p) => ({
+        ...p,
+        adsTxtContent: raw,
+        adsenseClientId: detectedCaPub,
+      }));
+      setSeoExtractNote((p) => ({
+        ...p,
+        adsTxt: `Publisher ID otomatis terdeteksi dari ads.txt: ${detectedCaPub}`,
+      }));
+      return;
+    }
+    setSeo((p) => ({ ...p, adsTxtContent: raw }));
+    setSeoExtractNote((p) => ({ ...p, adsTxt: undefined }));
+  };
+
+  const handleAutofillAdsTxt = () => {
+    const extracted = extractAdsenseClientId(seo.adsenseClientId).clientId;
+    if (!ADSENSE_ID_RE.test(extracted)) {
+      onToast('Isi Publisher ID AdSense (ca-pub-...) terlebih dahulu');
+      return;
+    }
+    const pubId = extracted.replace(/^ca-/i, '');
+    const adsLine = `google.com, ${pubId}, DIRECT, f08c47fec0942fa0`;
+    setSeo((p) => {
+      const current = (p.adsTxtContent || '').trim();
+      if (new RegExp(`\\b${pubId}\\b`, 'i').test(current)) {
+        return { ...p, adsenseClientId: extracted };
+      }
+      return {
+        ...p,
+        adsenseClientId: extracted,
+        adsTxtContent: current ? `${current}\n${adsLine}` : adsLine,
+      };
+    });
+    onToast('Baris Google AdSense ditambahkan ke ads.txt');
+  };
+
+  const effectiveAdsTxt = useMemo(
+    () =>
+      buildAdsTxtContent({
+        adsenseEnabled: seo.adsenseEnabled,
+        adsenseClientId: seo.adsenseClientId,
+        adsTxtContent: seo.adsTxtContent,
+      }),
+    [seo.adsenseEnabled, seo.adsenseClientId, seo.adsTxtContent]
+  );
+
+  const handleCopyAdsTxt = async () => {
+    try {
+      await navigator.clipboard.writeText(effectiveAdsTxt);
+      onToast('Isi ads.txt berhasil disalin');
+    } catch {
+      onToast('Gagal menyalin isi ads.txt');
+    }
+  };
+
+  const handleDownloadAdsTxt = () => {
+    const blob = new Blob([effectiveAdsTxt], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ads.txt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    onToast('File ads.txt berhasil diunduh');
+  };
+
   const handleSaveSeo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cloudAuth.token) return;
-    const trimmedAdId = seo.adsenseClientId.trim();
+    const trimmedAdId = extractAdsenseClientId(seo.adsenseClientId).clientId.trim();
+    const cleanGoogle = extractGoogleVerification(seo.googleSiteVerification);
+    const cleanHtmlFile =
+      extractGoogleVerification(seo.googleHtmlVerificationFile || '').htmlFile ||
+      cleanGoogle.htmlFile;
+    const cleanBing = extractMetaVerificationCode(seo.bingSiteVerification).code;
+    const cleanYandex = extractMetaVerificationCode(seo.yandexVerification).code;
+
     if (seo.adsenseEnabled && !ADSENSE_ID_RE.test(trimmedAdId)) {
       onToast('Format Publisher ID AdSense harus seperti ca-pub-1234567890123456');
       return;
@@ -380,12 +535,21 @@ export function AdminPanelView({
     setSaving(true);
     try {
       const updated = await saveAdminSettings(cloudAuth.token, {
-        seo: { ...seo, adsenseClientId: trimmedAdId },
+        seo: {
+          ...seo,
+          googleSiteVerification: cleanGoogle.code,
+          googleHtmlVerificationFile: cleanHtmlFile,
+          bingSiteVerification: cleanBing,
+          yandexVerification: cleanYandex,
+          adsenseClientId: trimmedAdId,
+          adsTxtContent: (seo.adsTxtContent || '').trim(),
+        },
       });
       setSeo({ ...DEFAULT_SEO_CONFIG, ...updated.seo });
+      setSeoExtractNote({});
       setChangelog(updated.changelog);
       onConfigUpdated(updated);
-      onToast('Meta SEO & Google AdSense berhasil diterapkan ke header');
+      onToast('Meta SEO, ads.txt & Google AdSense berhasil disimpan');
     } catch {
       onToast('Gagal menyimpan pengaturan SEO & AdSense');
     } finally {
@@ -1867,48 +2031,118 @@ export function AdminPanelView({
 
             {/* Webmaster Verification & JSON-LD */}
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
-              <p className="text-xs font-bold text-[var(--primary-ink)]">3. Verifikasi Webmaster &amp; Schema.org (JSON-LD)</p>
+              <div>
+                <p className="text-xs font-bold text-[var(--primary-ink)]">3. Verifikasi Webmaster &amp; Schema.org (JSON-LD)</p>
+                <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                  Tempel <strong>kode saja</strong> atau <strong>kode HTML utuh</strong> (misalnya <code>&lt;meta name=&quot;google-site-verification&quot; content=&quot;...&quot; /&gt;</code>, format DNS TXT, atau nama file <code>googleXXXX.html</code>) — sistem otomatis mengekstrak kodenya.
+                </p>
+              </div>
               <div className="grid sm:grid-cols-3 gap-3">
                 <label className="block space-y-1">
                   <span className="text-xs font-bold text-[var(--ink)]">Google Search Console</span>
                   <input
                     type="text"
-                    maxLength={120}
                     value={seo.googleSiteVerification}
-                    onChange={(e) =>
-                      setSeo((p) => ({ ...p, googleSiteVerification: e.target.value }))
-                    }
-                    placeholder="Kode content verifikasi"
+                    onChange={(e) => handleGoogleVerificationInput(e.target.value)}
+                    placeholder='Tempel kode atau <meta name="google-site-verification" ...>'
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
                   />
+                  {seoExtractNote.google && (
+                    <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-1">
+                      <Check className="w-3 h-3 shrink-0" />
+                      {seoExtractNote.google}
+                    </p>
+                  )}
                 </label>
                 <label className="block space-y-1">
                   <span className="text-xs font-bold text-[var(--ink)]">Bing Webmaster (msvalidate.01)</span>
                   <input
                     type="text"
-                    maxLength={120}
                     value={seo.bingSiteVerification}
-                    onChange={(e) =>
-                      setSeo((p) => ({ ...p, bingSiteVerification: e.target.value }))
-                    }
-                    placeholder="Kode verifikasi Bing"
+                    onChange={(e) => handleBingVerificationInput(e.target.value)}
+                    placeholder='Tempel kode atau <meta name="msvalidate.01" ...>'
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
                   />
+                  {seoExtractNote.bing && (
+                    <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-1">
+                      <Check className="w-3 h-3 shrink-0" />
+                      {seoExtractNote.bing}
+                    </p>
+                  )}
                 </label>
                 <label className="block space-y-1">
                   <span className="text-xs font-bold text-[var(--ink)]">Yandex Verification</span>
                   <input
                     type="text"
-                    maxLength={120}
                     value={seo.yandexVerification}
-                    onChange={(e) =>
-                      setSeo((p) => ({ ...p, yandexVerification: e.target.value }))
-                    }
-                    placeholder="Kode verifikasi Yandex"
+                    onChange={(e) => handleYandexVerificationInput(e.target.value)}
+                    placeholder='Tempel kode atau <meta name="yandex-verification" ...>'
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-teal-300/60"
                   />
+                  {seoExtractNote.yandex && (
+                    <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-1">
+                      <Check className="w-3 h-3 shrink-0" />
+                      {seoExtractNote.yandex}
+                    </p>
+                  )}
                 </label>
               </div>
+
+              {/* Optional Google HTML File Verification */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
+                    <span className="text-xs font-bold text-[var(--ink)]">
+                      File Verifikasi HTML Google (Opsional)
+                    </span>
+                  </div>
+                  {seo.googleHtmlVerificationFile &&
+                    GOOGLE_HTML_FILE_RE.test(seo.googleHtmlVerificationFile) && (
+                      <a
+                        href={`/${seo.googleHtmlVerificationFile}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700 dark:text-teal-300 hover:underline"
+                      >
+                        Buka /{seo.googleHtmlVerificationFile}
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={seo.googleHtmlVerificationFile || ''}
+                    onChange={(e) => {
+                      const val = e.target.value.trim();
+                      const parsed = extractGoogleVerification(val);
+                      setSeo((p) => ({
+                        ...p,
+                        googleHtmlVerificationFile: parsed.htmlFile || val,
+                      }));
+                    }}
+                    placeholder="google1234567890abcdef.html"
+                    className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-mono text-[var(--ink)] outline-none focus:border-teal-300/60"
+                  />
+                  {seo.googleHtmlVerificationFile && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSeo((p) => ({ ...p, googleHtmlVerificationFile: '' }))
+                      }
+                      className="rounded-xl border border-[var(--border-subtle)] px-2.5 py-2 text-[var(--ink-muted)] hover:text-rose-500 cursor-pointer"
+                      aria-label="Hapus file verifikasi HTML Google"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  Tempel nama file (contoh: <code>googleabc123.html</code>) atau isi filenya — server akan otomatis melayani URL tersebut untuk verifikasi Search Console.
+                </p>
+              </div>
+
               <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3.5 py-2.5 cursor-pointer">
                 <div>
                   <p className="text-xs font-bold text-[var(--ink)]">Aktifkan Data Terstruktur Schema.org (JSON-LD)</p>
@@ -1925,13 +2159,13 @@ export function AdminPanelView({
               </label>
             </div>
 
-            {/* Google AdSense */}
-            <div className="rounded-2xl border border-amber-400/30 bg-[var(--surface)] p-4 space-y-3">
+            {/* Google AdSense & ads.txt */}
+            <div className="rounded-2xl border border-amber-400/30 bg-[var(--surface)] p-4 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-bold text-[var(--primary-ink)]">4. Google AdSense</p>
+                  <p className="text-xs font-bold text-[var(--primary-ink)]">4. Google AdSense &amp; File ads.txt</p>
                   <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
-                    Menyuntikkan meta <code>google-adsense-account</code> dan skrip resmi <code>adsbygoogle.js</code> ke dalam <code>&lt;head&gt;</code> secara aman.
+                    Menyuntikkan meta <code>google-adsense-account</code>, skrip <code>adsbygoogle.js</code>, dan melayani file <code>/ads.txt</code> secara otomatis.
                   </p>
                 </div>
                 <input
@@ -1942,24 +2176,117 @@ export function AdminPanelView({
                   className="w-4 h-4 accent-teal-600 cursor-pointer shrink-0"
                 />
               </div>
+
               <label className="block space-y-1">
                 <span className="text-xs font-bold text-[var(--ink)]">Publisher ID Google AdSense</span>
                 <input
                   type="text"
-                  maxLength={32}
                   value={seo.adsenseClientId}
-                  onChange={(e) => setSeo((p) => ({ ...p, adsenseClientId: e.target.value.trim() }))}
-                  placeholder="ca-pub-XXXXXXXXXXXXXXXX"
+                  onChange={(e) => handleAdsenseIdInput(e.target.value)}
+                  placeholder="ca-pub-XXXX atau tempel kode <script> AdSense / baris ads.txt utuh"
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-mono text-[var(--ink)] outline-none focus:border-teal-300/60"
                 />
+                {seoExtractNote.adsense && (
+                  <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-1">
+                    <Check className="w-3 h-3 shrink-0" />
+                    {seoExtractNote.adsense}
+                  </p>
+                )}
                 {seo.adsenseClientId && !ADSENSE_ID_RE.test(seo.adsenseClientId) && (
                   <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                    Format harus dimulai dengan <strong>ca-pub-</strong> diikuti 10–20 digit angka.
+                    Format harus dimulai dengan <strong>ca-pub-</strong> diikuti 10–20 digit angka (bisa tempel tag script utuh).
                   </p>
                 )}
               </label>
+
+              {/* Custom ads.txt Editor */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[var(--ink)] flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-amber-500" />
+                      Pengelolaan File ads.txt
+                    </p>
+                    <p className="text-[11px] text-[var(--ink-muted)]">
+                      Tempel seluruh baris <code>ads.txt</code> dari Google AdSense atau jaringan iklan resmi lainnya.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleAutofillAdsTxt}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-500/30 bg-teal-500/10 hover:bg-teal-500/20 px-2.5 py-1.5 text-[11px] font-bold text-teal-700 dark:text-teal-300 cursor-pointer transition"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      Isi Otomatis
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyAdsTxt}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] hover:bg-[var(--surface-soft)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--ink)] cursor-pointer transition"
+                    >
+                      <Copy className="w-3 h-3" />
+                      Salin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadAdsTxt}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] hover:bg-[var(--surface-soft)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--ink)] cursor-pointer transition"
+                    >
+                      <Download className="w-3 h-3" />
+                      Unduh
+                    </button>
+                    <a
+                      href="/ads.txt"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] hover:bg-[var(--surface-soft)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--primary-ink)] transition"
+                    >
+                      Buka /ads.txt
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+
+                <textarea
+                  rows={4}
+                  value={seo.adsTxtContent || ''}
+                  onChange={(e) => handleAdsTxtInput(e.target.value)}
+                  placeholder="google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-mono text-[var(--ink)] outline-none focus:border-teal-300/60"
+                />
+                {seoExtractNote.adsTxt && (
+                  <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-1">
+                    <Check className="w-3 h-3 shrink-0" />
+                    {seoExtractNote.adsTxt}
+                  </p>
+                )}
+
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                      Pratinjau Output /ads.txt
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold ${
+                        /google\.com\s*,\s*pub-\d{10,20}\s*,/i.test(effectiveAdsTxt)
+                          ? 'text-teal-700 dark:text-teal-300'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {/google\.com\s*,\s*pub-\d{10,20}\s*,/i.test(effectiveAdsTxt)
+                        ? 'AdSense valid'
+                        : 'Belum ada baris pub-ID'}
+                    </span>
+                  </div>
+                  <pre className="text-[11px] font-mono text-[var(--ink)] whitespace-pre-wrap break-all leading-relaxed">
+                    {effectiveAdsTxt.trim()}
+                  </pre>
+                </div>
+              </div>
+
               <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
-                Catatan: Pastikan domain sudah disetujui Google AdSense dan Anda memasang file <code>ads.txt</code> di root domain publik bila diperlukan oleh akun AdSense Anda.
+                Catatan: Setelah menekan <strong>Simpan SEO &amp; AdSense</strong>, endpoint <code>/ads.txt</code> langsung diperbarui otomatis (dan baris Publisher ID AdSense aktif otomatis ditambahkan bila belum tercantum).
               </p>
             </div>
 

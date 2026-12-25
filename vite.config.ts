@@ -71,6 +71,7 @@ export default defineConfig(() => {
             /^\/robots\.txt$/,
             /^\/sitemap\.xml$/,
             /^\/ads\.txt$/,
+            /^\/google[a-zA-Z0-9_-]{4,64}\.html$/,
           ],
           runtimeCaching: [
             {
