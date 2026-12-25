@@ -18,3 +18,8 @@ ALLOWED_ORIGINS = "https://*.vercel.app"
 binding = "DB"
 database_name = "lenteraayat-db"
 database_id = "7bb8f413-819d-4e68-803c-3258429fc76e"
+
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "lenteraayat-db"
+database_id = "7bb8f413-819d-4e68-803c-3258429fc76e"
