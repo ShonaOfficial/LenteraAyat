@@ -300,6 +300,8 @@ export default function App() {
   const [notifRefreshKey, setNotifRefreshKey] = useState(0);
   const [inboxPeerId, setInboxPeerId] = useState<string | null>(null);
   const [profileModalTarget, setProfileModalTarget] = useState<PublicUserProfile | null>(null);
+  const [socialRefreshKey, setSocialRefreshKey] = useState(0);
+  const [socialInitialSubTab, setSocialInitialSubTab] = useState<'stats' | 'friends' | 'blocked'>('stats');
   const [liveDmCounter, setLiveDmCounter] = useState(0);
   const [dmClearedCounter, setDmClearedCounter] = useState(0);
   const [lastIncomingDm, setLastIncomingDm] = useState<DirectMessage | null>(null);
@@ -2265,6 +2267,9 @@ export default function App() {
             }}
             communityConfig={appConfig.community}
             onProfileUpdated={handleProfileUpdated}
+            onOpenUserProfile={(profile) => setProfileModalTarget(profile)}
+            socialRefreshKey={socialRefreshKey}
+            socialInitialSubTab={socialInitialSubTab}
             onToast={showToast}
           />
         )}
@@ -2375,6 +2380,20 @@ export default function App() {
           }
           if (notif.targetKind === 'settings') {
             setActiveTab('settings');
+            return;
+          }
+          if (notif.targetKind === 'friends') {
+            setSocialInitialSubTab('friends');
+            setSocialRefreshKey((k) => k + 1);
+            setActiveTab('settings');
+            return;
+          }
+          if (notif.targetKind === 'profile' && notif.targetPeerId) {
+            setProfileModalTarget({
+              id: notif.targetPeerId,
+              name: notif.actorName || 'Pengguna',
+              picture: notif.actorPicture || '',
+            });
           }
         }}
         onToast={showToast}
@@ -2390,6 +2409,7 @@ export default function App() {
           setActiveTab('inbox');
         }}
         onRequireLogin={() => setLoginModalOpen(true)}
+        onRelationshipChanged={() => setSocialRefreshKey((k) => k + 1)}
         onToast={showToast}
       />
 

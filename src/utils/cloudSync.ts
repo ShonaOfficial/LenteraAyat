@@ -11,6 +11,7 @@ import type {
   AppNotification,
   AppSeoConfig,
   AppSupportConfig,
+  BlockedUserItem,
   BookmarkItem,
   ChatAutoDeleteOption,
   CloudUser,
@@ -19,6 +20,8 @@ import type {
   DirectMessage,
   DzikirItem,
   DzikirSubmission,
+  FriendStatus,
+  FriendsOverview,
   GlobalStats,
   LastRead,
   MurottalStats,
@@ -27,6 +30,7 @@ import type {
   SocialComment,
   SocialItemStats,
   TasbihState,
+  UserProfileDetail,
 } from '../types';
 import { fetchWithTimeout } from './helpers';
 
@@ -985,6 +989,138 @@ export async function reportUserProfile(
   );
   await parseJsonSafe(res);
   return true;
+}
+
+// Visited Profile Stats, User Blocks & Friendships
+export async function fetchUserProfileDetail(
+  token: string,
+  userId?: string
+): Promise<UserProfileDetail> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/profile${qs}`,
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
+    10000
+  );
+  const data = await parseJsonSafe<UserProfileDetail & { ok?: boolean }>(res);
+  if (!data?.profile || !data?.relationship) {
+    throw new Error('PROFILE_LOAD_FAILED');
+  }
+  return {
+    profile: data.profile,
+    stats: data.stats ?? null,
+    relationship: data.relationship,
+  };
+}
+
+export async function fetchBlockedUsers(token: string): Promise<BlockedUserItem[]> {
+  if (!token) return [];
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/blocked`,
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
+    8000
+  );
+  const data = await parseJsonSafe<{ ok?: boolean; blocked?: BlockedUserItem[] }>(res);
+  return Array.isArray(data?.blocked) ? data.blocked : [];
+}
+
+export async function setUserBlockStatus(
+  token: string,
+  userId: string,
+  action: 'block' | 'unblock'
+): Promise<{ blockedByMe: boolean }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/block`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ userId, action }),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{ ok?: boolean; blockedByMe?: boolean }>(res);
+  return { blockedByMe: Boolean(data?.blockedByMe) };
+}
+
+export async function fetchFriendsOverview(token: string): Promise<FriendsOverview> {
+  if (!token) {
+    return {
+      friends: [],
+      incomingRequests: [],
+      outgoingRequests: [],
+      counts: { friends: 0, incoming: 0, outgoing: 0 },
+    };
+  }
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/friends`,
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
+    8000
+  );
+  const data = await parseJsonSafe<Partial<FriendsOverview> & { ok?: boolean }>(res);
+  const friends = Array.isArray(data?.friends) ? data.friends : [];
+  const incomingRequests = Array.isArray(data?.incomingRequests) ? data.incomingRequests : [];
+  const outgoingRequests = Array.isArray(data?.outgoingRequests) ? data.outgoingRequests : [];
+  return {
+    friends,
+    incomingRequests,
+    outgoingRequests,
+    counts: data?.counts || {
+      friends: friends.length,
+      incoming: incomingRequests.length,
+      outgoing: outgoingRequests.length,
+    },
+  };
+}
+
+export async function sendFriendRequest(
+  token: string,
+  userId: string
+): Promise<{ friendStatus: FriendStatus }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/friends/request`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ userId }),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{ ok?: boolean; friendStatus?: FriendStatus }>(res);
+  return { friendStatus: data?.friendStatus || 'outgoing_pending' };
+}
+
+export async function respondFriendRequest(
+  token: string,
+  userId: string,
+  action: 'accept' | 'decline' | 'cancel' | 'remove'
+): Promise<{ friendStatus: FriendStatus }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/friends/respond`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ userId, action }),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{ ok?: boolean; friendStatus?: FriendStatus }>(res);
+  return { friendStatus: data?.friendStatus || 'none' };
 }
 
 // Direct Messages

@@ -818,6 +818,24 @@ async function ensureSchema(db) {
       auto_delete TEXT NOT NULL DEFAULT 'default',
       updated_at INTEGER NOT NULL DEFAULT 0
     )`,
+    `CREATE TABLE IF NOT EXISTS la_user_blocks (
+      blocker_id TEXT NOT NULL,
+      blocked_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (blocker_id, blocked_id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_user_blocks_blocked ON la_user_blocks(blocked_id)`,
+    `CREATE TABLE IF NOT EXISTS la_friendships (
+      id TEXT PRIMARY KEY,
+      requester_id TEXT NOT NULL,
+      addressee_id TEXT NOT NULL,
+      pair_key TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_friendships_requester ON la_friendships(requester_id, status)`,
+    `CREATE INDEX IF NOT EXISTS idx_la_friendships_addressee ON la_friendships(addressee_id, status)`,
   ];
   await db.batch(statements.map((sql) => db.prepare(sql)));
   schemaInitialized = true;
@@ -2202,6 +2220,24 @@ async function handleApi(request, env, path) {
     });
   }
 
+  const getPairKey = (a, b) => (a < b ? `${a}__${b}` : `${b}__${a}`);
+
+  const getBlockFlagsDb = async (me, other) => {
+    const rows = await env.DB.prepare(
+      `SELECT blocker_id, blocked_id FROM la_user_blocks
+       WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)`
+    )
+      .bind(me, other, other, me)
+      .all();
+    let blockedByMe = false;
+    let blockedMe = false;
+    for (const r of rows.results || []) {
+      if (String(r.blocker_id) === me && String(r.blocked_id) === other) blockedByMe = true;
+      if (String(r.blocker_id) === other && String(r.blocked_id) === me) blockedMe = true;
+    }
+    return { blockedByMe, blockedMe };
+  };
+
   if (path === '/api/users/search' && request.method === 'GET') {
     const session = await requireSession(request, env.DB);
     if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
@@ -2209,11 +2245,17 @@ async function handleApi(request, env, path) {
     const q = String(urlObj.searchParams.get('q') || '').trim().toLowerCase();
     const res = q
       ? await env.DB.prepare(
-          `SELECT id, name, picture, email FROM la_users WHERE id != ? AND LOWER(name) LIKE ? ORDER BY updated_at DESC LIMIT 30`
-        ).bind(session.user_id, `%${q}%`).all()
+          `SELECT id, name, picture, email FROM la_users
+           WHERE id != ? AND LOWER(name) LIKE ?
+             AND id NOT IN (SELECT blocker_id FROM la_user_blocks WHERE blocked_id = ?)
+           ORDER BY updated_at DESC LIMIT 30`
+        ).bind(session.user_id, `%${q}%`, session.user_id).all()
       : await env.DB.prepare(
-          `SELECT id, name, picture, email FROM la_users WHERE id != ? ORDER BY updated_at DESC LIMIT 30`
-        ).bind(session.user_id).all();
+          `SELECT id, name, picture, email FROM la_users
+           WHERE id != ?
+             AND id NOT IN (SELECT blocker_id FROM la_user_blocks WHERE blocked_id = ?)
+           ORDER BY updated_at DESC LIMIT 30`
+        ).bind(session.user_id, session.user_id).all();
     const users = (res.results || []).map((u) => ({
       id: String(u.id),
       name: String(u.name || ''),
@@ -2221,6 +2263,321 @@ async function handleApi(request, env, path) {
       isAdmin: isAdminEmail(String(u.email || ''), env),
     }));
     return jsonResponse(request, { ok: true, users });
+  }
+
+  if (path === '/api/users/profile' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const urlObj = new URL(request.url);
+    const targetId = String(urlObj.searchParams.get('userId') || '').trim() || session.user_id;
+    const target = await env.DB.prepare(
+      'SELECT id, name, email, picture, created_at FROM la_users WHERE id = ? LIMIT 1'
+    )
+      .bind(targetId)
+      .first();
+    if (!target) return jsonResponse(request, { ok: false, error: 'USER_NOT_FOUND' }, 404);
+    const isSelf = String(target.id) === session.user_id;
+    const isAdmin = isAdminEmail(session.email, env);
+    let blockedByMe = false;
+    let blockedMe = false;
+    let friendStatus = 'none';
+    if (!isSelf) {
+      const pairKey = getPairKey(session.user_id, targetId);
+      const [flags, frRow] = await Promise.all([
+        getBlockFlagsDb(session.user_id, targetId),
+        env.DB.prepare('SELECT requester_id, addressee_id, status FROM la_friendships WHERE pair_key = ? LIMIT 1')
+          .bind(pairKey)
+          .first(),
+      ]);
+      blockedByMe = flags.blockedByMe;
+      blockedMe = flags.blockedMe;
+      if (frRow) {
+        if (String(frRow.status) === 'accepted') friendStatus = 'friends';
+        else friendStatus = String(frRow.requester_id) === session.user_id ? 'outgoing_pending' : 'incoming_pending';
+      }
+    }
+
+    let stats = null;
+    if (!blockedMe || isAdmin) {
+      const [progRow, friendsRow, commentsRow, itemLikesRow, commentLikesRow, customDzikirRow] =
+        await Promise.all([
+          env.DB.prepare(
+            'SELECT bookmarks_json, last_read_json, tasbih_json, murotal_json, murotal_seconds FROM la_user_progress WHERE user_id = ? LIMIT 1'
+          ).bind(targetId).first(),
+          env.DB.prepare(
+            `SELECT COUNT(*) AS cnt FROM la_friendships WHERE status = 'accepted' AND (requester_id = ? OR addressee_id = ?)`
+          ).bind(targetId, targetId).first(),
+          env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_social_comments WHERE author_id = ?').bind(targetId).first(),
+          env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_social_likes WHERE user_id = ?').bind(targetId).first(),
+          env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_social_comment_likes WHERE user_id = ?').bind(targetId).first(),
+          env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_custom_dzikir WHERE user_id = ?').bind(targetId).first(),
+        ]);
+
+      let bookmarksArr = [];
+      let tasbihObj = {};
+      let murotalObj = {};
+      let lastReadRaw = null;
+      try {
+        bookmarksArr = progRow?.bookmarks_json ? JSON.parse(String(progRow.bookmarks_json)) : [];
+      } catch {
+        bookmarksArr = [];
+      }
+      try {
+        tasbihObj = progRow?.tasbih_json ? JSON.parse(String(progRow.tasbih_json)) : {};
+      } catch {
+        tasbihObj = {};
+      }
+      try {
+        murotalObj = progRow?.murotal_json ? JSON.parse(String(progRow.murotal_json)) : {};
+      } catch {
+        murotalObj = {};
+      }
+      try {
+        lastReadRaw = progRow?.last_read_json ? JSON.parse(String(progRow.last_read_json)) : null;
+      } catch {
+        lastReadRaw = null;
+      }
+      const lastRead =
+        lastReadRaw && Number(lastReadRaw.surahNo || lastReadRaw.surah || 0) > 0
+          ? {
+              surahNo: Number(lastReadRaw.surahNo || lastReadRaw.surah || 0),
+              surahName: String(lastReadRaw.surahName || ''),
+              ayatNo: Number(lastReadRaw.ayatNo || lastReadRaw.ayat || 1),
+            }
+          : null;
+
+      stats = {
+        totalDzikir: Math.max(0, Number(tasbihObj?.lifetimeTotal || 0)),
+        murotalSeconds: Math.max(
+          0,
+          Number(progRow?.murotal_seconds || murotalObj?.totalSeconds || murotalObj?.totalSec || 0)
+        ),
+        bookmarkCount: Array.isArray(bookmarksArr) ? bookmarksArr.length : 0,
+        lastRead,
+        friendsCount: Number(friendsRow?.cnt || 0),
+        commentsGivenCount: Number(commentsRow?.cnt || 0),
+        likesGivenCount: Number(itemLikesRow?.cnt || 0) + Number(commentLikesRow?.cnt || 0),
+        customDzikirCount: Number(customDzikirRow?.cnt || 0),
+      };
+    }
+
+    return jsonResponse(request, {
+      ok: true,
+      profile: {
+        id: String(target.id),
+        name: String(target.name || ''),
+        picture: String(target.picture || ''),
+        isAdmin: isAdminEmail(String(target.email || ''), env),
+        createdAt: Number(target.created_at || 0),
+      },
+      stats,
+      relationship: { isSelf, friendStatus, blockedByMe, blockedMe },
+    });
+  }
+
+  if (path === '/api/users/blocked' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const res = await env.DB.prepare(
+      `SELECT u.id, u.name, u.picture, u.email, b.created_at AS blocked_at
+       FROM la_user_blocks b
+       INNER JOIN la_users u ON u.id = b.blocked_id
+       WHERE b.blocker_id = ?
+       ORDER BY b.created_at DESC`
+    )
+      .bind(session.user_id)
+      .all();
+    const blocked = (res.results || []).map((r) => ({
+      id: String(r.id),
+      name: String(r.name || ''),
+      picture: String(r.picture || ''),
+      isAdmin: isAdminEmail(String(r.email || ''), env),
+      blockedAt: Number(r.blocked_at || 0),
+    }));
+    return jsonResponse(request, { ok: true, blocked });
+  }
+
+  if (path === '/api/users/block' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const targetId = String(body.userId || '').trim();
+    const action = String(body.action || 'block').trim();
+    if (!targetId || targetId === session.user_id) {
+      return jsonResponse(request, { ok: false, error: 'CANNOT_BLOCK_SELF', detail: 'Tidak dapat memblokir diri sendiri.' }, 400);
+    }
+    if (action !== 'block' && action !== 'unblock') {
+      return jsonResponse(request, { ok: false, error: 'INVALID_ACTION' }, 400);
+    }
+    const target = await env.DB.prepare('SELECT id FROM la_users WHERE id = ? LIMIT 1').bind(targetId).first();
+    if (!target) return jsonResponse(request, { ok: false, error: 'USER_NOT_FOUND' }, 404);
+    if (action === 'block') {
+      const pairKey = getPairKey(session.user_id, targetId);
+      await env.DB.batch([
+        env.DB.prepare(
+          'INSERT OR REPLACE INTO la_user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)'
+        ).bind(session.user_id, targetId, Date.now()),
+        env.DB.prepare('DELETE FROM la_friendships WHERE pair_key = ?').bind(pairKey),
+      ]);
+      return jsonResponse(request, { ok: true, blockedByMe: true });
+    }
+    await env.DB.prepare('DELETE FROM la_user_blocks WHERE blocker_id = ? AND blocked_id = ?')
+      .bind(session.user_id, targetId)
+      .run();
+    return jsonResponse(request, { ok: true, blockedByMe: false });
+  }
+
+  if (path === '/api/friends' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const me = session.user_id;
+    const res = await env.DB.prepare(
+      `SELECT f.requester_id, f.addressee_id, f.status, f.created_at, f.updated_at,
+              u.id, u.name, u.picture, u.email
+       FROM la_friendships f
+       INNER JOIN la_users u ON u.id = CASE WHEN f.requester_id = ? THEN f.addressee_id ELSE f.requester_id END
+       WHERE f.requester_id = ? OR f.addressee_id = ?
+       ORDER BY f.updated_at DESC`
+    )
+      .bind(me, me, me)
+      .all();
+    const friends = [];
+    const incomingRequests = [];
+    const outgoingRequests = [];
+    for (const r of res.results || []) {
+      const row = {
+        id: String(r.id),
+        name: String(r.name || ''),
+        picture: String(r.picture || ''),
+        isAdmin: isAdminEmail(String(r.email || ''), env),
+        since: String(r.status) === 'accepted' ? Number(r.updated_at || 0) : Number(r.created_at || 0),
+      };
+      if (String(r.status) === 'accepted') friends.push(row);
+      else if (String(r.addressee_id) === me) incomingRequests.push(row);
+      else outgoingRequests.push(row);
+    }
+    return jsonResponse(request, {
+      ok: true,
+      friends,
+      incomingRequests,
+      outgoingRequests,
+      counts: {
+        friends: friends.length,
+        incoming: incomingRequests.length,
+        outgoing: outgoingRequests.length,
+      },
+    });
+  }
+
+  if (path === '/api/friends/request' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const targetId = String(body.userId || '').trim();
+    if (!targetId || targetId === session.user_id) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_TARGET' }, 400);
+    }
+    const target = await env.DB.prepare('SELECT id FROM la_users WHERE id = ? LIMIT 1').bind(targetId).first();
+    if (!target) return jsonResponse(request, { ok: false, error: 'USER_NOT_FOUND' }, 404);
+    const flags = await getBlockFlagsDb(session.user_id, targetId);
+    if (flags.blockedByMe || flags.blockedMe) {
+      return jsonResponse(request, {
+        ok: false,
+        error: 'USER_BLOCKED',
+        detail: 'Tidak dapat mengirim permintaan pertemanan karena salah satu akun sedang diblokir.',
+      }, 403);
+    }
+    const pairKey = getPairKey(session.user_id, targetId);
+    const existing = await env.DB.prepare(
+      'SELECT id, requester_id, addressee_id, status FROM la_friendships WHERE pair_key = ? LIMIT 1'
+    ).bind(pairKey).first();
+    const now = Date.now();
+    const actorName = String(session.name || String(session.email || '').split('@')[0] || 'Pengguna').slice(0, 100);
+    if (existing) {
+      if (String(existing.status) === 'accepted') {
+        return jsonResponse(request, { ok: true, friendStatus: 'friends' });
+      }
+      if (String(existing.addressee_id) === session.user_id) {
+        await env.DB.prepare(
+          `UPDATE la_friendships SET status = 'accepted', updated_at = ? WHERE pair_key = ?`
+        ).bind(now, pairKey).run();
+        await pushNotificationDb(env.DB, targetId, {
+          type: 'friend_accepted',
+          actorId: session.user_id,
+          actorName,
+          actorPicture: String(session.picture || ''),
+          title: `${actorName} menerima permintaan pertemanan Anda`,
+          body: 'Sekarang kalian berteman di Lentera Ayat.',
+          targetKind: 'profile',
+          targetPeerId: session.user_id,
+        });
+        return jsonResponse(request, { ok: true, friendStatus: 'friends' });
+      }
+      return jsonResponse(request, { ok: true, friendStatus: 'outgoing_pending' });
+    }
+    await env.DB.prepare(
+      `INSERT INTO la_friendships (id, requester_id, addressee_id, pair_key, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'pending', ?, ?)`
+    )
+      .bind(`fr_${now}_${crypto.randomUUID().slice(0, 8)}`, session.user_id, targetId, pairKey, now, now)
+      .run();
+    await pushNotificationDb(env.DB, targetId, {
+      type: 'friend_request',
+      actorId: session.user_id,
+      actorName,
+      actorPicture: String(session.picture || ''),
+      title: `${actorName} mengirim permintaan pertemanan`,
+      body: 'Ketuk untuk melihat profil atau menerima permintaan.',
+      targetKind: 'friends',
+      targetPeerId: session.user_id,
+    });
+    return jsonResponse(request, { ok: true, friendStatus: 'outgoing_pending' });
+  }
+
+  if (path === '/api/friends/respond' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const targetId = String(body.userId || '').trim();
+    const action = String(body.action || '').trim();
+    if (!targetId || targetId === session.user_id) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_TARGET' }, 400);
+    }
+    const pairKey = getPairKey(session.user_id, targetId);
+    const existing = await env.DB.prepare(
+      'SELECT requester_id, addressee_id, status FROM la_friendships WHERE pair_key = ? LIMIT 1'
+    ).bind(pairKey).first();
+    if (!existing) return jsonResponse(request, { ok: true, friendStatus: 'none' });
+    if (action === 'accept') {
+      if (String(existing.status) !== 'pending' || String(existing.addressee_id) !== session.user_id) {
+        return jsonResponse(request, { ok: false, error: 'INVALID_REQUEST' }, 400);
+      }
+      const flags = await getBlockFlagsDb(session.user_id, targetId);
+      if (flags.blockedByMe || flags.blockedMe) {
+        return jsonResponse(request, { ok: false, error: 'USER_BLOCKED' }, 403);
+      }
+      const now = Date.now();
+      await env.DB.prepare(
+        `UPDATE la_friendships SET status = 'accepted', updated_at = ? WHERE pair_key = ?`
+      ).bind(now, pairKey).run();
+      const actorName = String(session.name || String(session.email || '').split('@')[0] || 'Pengguna').slice(0, 100);
+      await pushNotificationDb(env.DB, targetId, {
+        type: 'friend_accepted',
+        actorId: session.user_id,
+        actorName,
+        actorPicture: String(session.picture || ''),
+        title: `${actorName} menerima permintaan pertemanan Anda`,
+        body: 'Sekarang kalian berteman di Lentera Ayat.',
+        targetKind: 'profile',
+        targetPeerId: session.user_id,
+      });
+      return jsonResponse(request, { ok: true, friendStatus: 'friends' });
+    }
+    if (action === 'decline' || action === 'cancel' || action === 'remove') {
+      await env.DB.prepare('DELETE FROM la_friendships WHERE pair_key = ?').bind(pairKey).run();
+      return jsonResponse(request, { ok: true, friendStatus: 'none' });
+    }
+    return jsonResponse(request, { ok: false, error: 'INVALID_ACTION' }, 400);
   }
 
   if (path === '/api/users/report' && request.method === 'POST') {
@@ -2462,6 +2819,14 @@ async function handleApi(request, env, path) {
     if (!content) return jsonResponse(request, { ok: false, error: 'EMPTY_MESSAGE' }, 400);
     const recipient = await env.DB.prepare('SELECT id FROM la_users WHERE id = ? LIMIT 1').bind(recipientId).first();
     if (!recipient) return jsonResponse(request, { ok: false, error: 'USER_NOT_FOUND' }, 404);
+    const dmBlockFlags = await getBlockFlagsDb(session.user_id, recipientId);
+    if (dmBlockFlags.blockedByMe || dmBlockFlags.blockedMe) {
+      return jsonResponse(request, {
+        ok: false,
+        error: 'USER_BLOCKED',
+        detail: 'Tidak dapat mengirim pesan karena salah satu akun sedang diblokir.',
+      }, 403);
+    }
     const convId = getConversationId(session.user_id, recipientId);
     await pruneExpiredDirectMessagesDb(env.DB, community, convId);
     const now = Date.now();

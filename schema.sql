@@ -214,4 +214,24 @@ CREATE TABLE IF NOT EXISTS la_profile_reports (
 
 CREATE INDEX IF NOT EXISTS idx_la_profile_reports_status ON la_profile_reports(status, created_at);
 
+CREATE TABLE IF NOT EXISTS la_user_blocks (
+  blocker_id TEXT NOT NULL,
+  blocked_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (blocker_id, blocked_id)
+);
 
+CREATE INDEX IF NOT EXISTS idx_la_user_blocks_blocked ON la_user_blocks(blocked_id);
+
+CREATE TABLE IF NOT EXISTS la_friendships (
+  id TEXT PRIMARY KEY,
+  requester_id TEXT NOT NULL,
+  addressee_id TEXT NOT NULL,
+  pair_key TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_friendships_requester ON la_friendships(requester_id, status);
+CREATE INDEX IF NOT EXISTS idx_la_friendships_addressee ON la_friendships(addressee_id, status);

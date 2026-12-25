@@ -363,17 +363,26 @@ interface StoredDirectMessage {
 interface StoredNotification {
   id: string;
   userId: string;
-  type: 'comment_reply' | 'comment_like' | 'dm' | 'moderation';
+  type: 'comment_reply' | 'comment_like' | 'dm' | 'moderation' | 'friend_request' | 'friend_accepted';
   actorId: string;
   actorName: string;
   actorPicture: string;
   title: string;
   body: string;
-  targetKind?: 'doa' | 'dzikir' | 'dm' | 'settings';
+  targetKind?: 'doa' | 'dzikir' | 'dm' | 'settings' | 'profile' | 'friends';
   targetItemId?: string;
   targetPeerId?: string;
   isRead: boolean;
   createdAt: number;
+}
+interface StoredFriendship {
+  id: string;
+  requesterId: string;
+  addresseeId: string;
+  pairKey: string;
+  status: 'pending' | 'accepted';
+  createdAt: number;
+  updatedAt: number;
 }
 interface StoredUserModeration {
   commentBanUntil: number;
@@ -441,6 +450,8 @@ const socialCommentsById = new Map<string, StoredSocialComment>();
 const commentLikesById = new Map<string, Set<string>>();
 const commentReportsById = new Map<string, StoredCommentReport>();
 const profileReportsById = new Map<string, StoredProfileReport>();
+const userBlocksByBlocker = new Map<string, Map<string, number>>();
+const friendshipsByPairKey = new Map<string, StoredFriendship>();
 const directMessagesByConv = new Map<string, StoredDirectMessage[]>();
 const conversationAutoDeleteByConv = new Map<string, ChatAutoDeleteOption>();
 const notificationsByUser = new Map<string, StoredNotification[]>();
@@ -2490,6 +2501,86 @@ async function startServer() {
     });
   });
 
+  function getPairKey(a: string, b: string): string {
+    return a < b ? `${a}__${b}` : `${b}__${a}`;
+  }
+
+  function isBlockedBy(blockerId: string, blockedId: string): boolean {
+    return Boolean(userBlocksByBlocker.get(blockerId)?.has(blockedId));
+  }
+
+  function isMutuallyBlocked(a: string, b: string): boolean {
+    return isBlockedBy(a, b) || isBlockedBy(b, a);
+  }
+
+  function getFriendStatusForPair(
+    me: string,
+    other: string
+  ): 'none' | 'friends' | 'outgoing_pending' | 'incoming_pending' {
+    const f = friendshipsByPairKey.get(getPairKey(me, other));
+    if (!f) return 'none';
+    if (f.status === 'accepted') return 'friends';
+    return f.requesterId === me ? 'outgoing_pending' : 'incoming_pending';
+  }
+
+  function countUserFriends(userId: string): number {
+    let count = 0;
+    for (const f of friendshipsByPairKey.values()) {
+      if (f.status === 'accepted' && (f.requesterId === userId || f.addresseeId === userId)) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  function computeUserPublicStats(userId: string) {
+    const progress = progressByUserId.get(userId);
+    const tasbihObj = (progress?.tasbih || {}) as Record<string, unknown>;
+    const murotalObj = (progress?.murotal || {}) as Record<string, unknown>;
+    const bookmarksArr = Array.isArray(progress?.bookmarks) ? progress.bookmarks : [];
+    const lastReadRaw =
+      progress?.lastRead && typeof progress.lastRead === 'object'
+        ? (progress.lastRead as Record<string, unknown>)
+        : null;
+    const lastRead =
+      lastReadRaw && Number(lastReadRaw.surahNo || lastReadRaw.surah || 0) > 0
+        ? {
+            surahNo: Number(lastReadRaw.surahNo || lastReadRaw.surah || 0),
+            surahName: String(lastReadRaw.surahName || ''),
+            ayatNo: Number(lastReadRaw.ayatNo || lastReadRaw.ayat || 1),
+          }
+        : null;
+
+    let commentsGivenCount = 0;
+    for (const c of socialCommentsById.values()) {
+      if (c.authorId === userId) commentsGivenCount += 1;
+    }
+
+    let likesGivenCount = 0;
+    for (const set of socialLikesByItem.values()) {
+      if (set.has(userId)) likesGivenCount += 1;
+    }
+    for (const set of commentLikesById.values()) {
+      if (set.has(userId)) likesGivenCount += 1;
+    }
+
+    const customDzikirCount = dzikirByUserId.get(userId)?.size || 0;
+
+    return {
+      totalDzikir: Math.max(0, Number(tasbihObj.lifetimeTotal || 0)),
+      murotalSeconds: Math.max(
+        0,
+        Number(progress?.murotalSeconds || murotalObj.totalSeconds || murotalObj.totalSec || 0)
+      ),
+      bookmarkCount: bookmarksArr.length,
+      lastRead,
+      friendsCount: countUserFriends(userId),
+      commentsGivenCount,
+      likesGivenCount,
+      customDzikirCount,
+    };
+  }
+
   app.get('/api/users/search', (req: Request, res: Response) => {
     const auth = requireSession(req);
     if (!auth) {
@@ -2499,6 +2590,7 @@ async function startServer() {
     const q = String(req.query.q || '').trim().toLowerCase();
     const list = Array.from(usersById.values())
       .filter((u) => u.id !== auth.user.id)
+      .filter((u) => !isBlockedBy(u.id, auth.user.id))
       .filter((u) => !q || u.name.toLowerCase().includes(q))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, 30)
@@ -2509,6 +2601,285 @@ async function startServer() {
         isAdmin: isAdminEmail(u.email),
       }));
     res.json({ ok: true, users: list });
+  });
+
+  app.get('/api/users/profile', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const targetId = String(req.query.userId || '').trim() || auth.user.id;
+    const target = usersById.get(targetId);
+    if (!target) {
+      res.status(404).json({ ok: false, error: 'USER_NOT_FOUND' });
+      return;
+    }
+    const isSelf = target.id === auth.user.id;
+    const blockedByMe = !isSelf && isBlockedBy(auth.user.id, target.id);
+    const blockedMe = !isSelf && isBlockedBy(target.id, auth.user.id);
+    const admin = isAdminEmail(auth.user.email);
+    const hideStats = blockedMe && !admin;
+
+    res.json({
+      ok: true,
+      profile: {
+        id: target.id,
+        name: target.name,
+        picture: target.picture,
+        isAdmin: isAdminEmail(target.email),
+        createdAt: target.createdAt,
+      },
+      stats: hideStats ? null : computeUserPublicStats(target.id),
+      relationship: {
+        isSelf,
+        friendStatus: isSelf ? 'none' : getFriendStatusForPair(auth.user.id, target.id),
+        blockedByMe,
+        blockedMe,
+      },
+    });
+  });
+
+  app.get('/api/users/blocked', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const blockedMap = userBlocksByBlocker.get(auth.user.id) || new Map<string, number>();
+    const blocked = Array.from(blockedMap.entries())
+      .map(([uid, blockedAt]) => {
+        const u = usersById.get(uid);
+        if (!u) return null;
+        return {
+          id: u.id,
+          name: u.name,
+          picture: u.picture,
+          isAdmin: isAdminEmail(u.email),
+          blockedAt,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .sort((a, b) => b.blockedAt - a.blockedAt);
+    res.json({ ok: true, blocked });
+  });
+
+  app.post('/api/users/block', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const targetId = String(body.userId || '').trim();
+    const action = String(body.action || 'block').trim();
+    if (!targetId || targetId === auth.user.id) {
+      res.status(400).json({ ok: false, error: 'CANNOT_BLOCK_SELF', detail: 'Tidak dapat memblokir diri sendiri.' });
+      return;
+    }
+    if (action !== 'block' && action !== 'unblock') {
+      res.status(400).json({ ok: false, error: 'INVALID_ACTION' });
+      return;
+    }
+    const target = usersById.get(targetId);
+    if (!target) {
+      res.status(404).json({ ok: false, error: 'USER_NOT_FOUND' });
+      return;
+    }
+    let set = userBlocksByBlocker.get(auth.user.id);
+    if (!set) {
+      set = new Map<string, number>();
+      userBlocksByBlocker.set(auth.user.id, set);
+    }
+    if (action === 'block') {
+      set.set(targetId, Date.now());
+      friendshipsByPairKey.delete(getPairKey(auth.user.id, targetId));
+      res.json({ ok: true, blockedByMe: true });
+      return;
+    }
+    set.delete(targetId);
+    res.json({ ok: true, blockedByMe: false });
+  });
+
+  app.get('/api/friends', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const me = auth.user.id;
+    const friends: Array<{ id: string; name: string; picture: string; isAdmin: boolean; since: number }> = [];
+    const incomingRequests: Array<{ id: string; name: string; picture: string; isAdmin: boolean; since: number }> = [];
+    const outgoingRequests: Array<{ id: string; name: string; picture: string; isAdmin: boolean; since: number }> = [];
+
+    for (const f of friendshipsByPairKey.values()) {
+      if (f.requesterId !== me && f.addresseeId !== me) continue;
+      const otherId = f.requesterId === me ? f.addresseeId : f.requesterId;
+      const u = usersById.get(otherId);
+      if (!u) continue;
+      const row = {
+        id: u.id,
+        name: u.name,
+        picture: u.picture,
+        isAdmin: isAdminEmail(u.email),
+        since: f.status === 'accepted' ? f.updatedAt : f.createdAt,
+      };
+      if (f.status === 'accepted') {
+        friends.push(row);
+      } else if (f.addresseeId === me) {
+        incomingRequests.push(row);
+      } else {
+        outgoingRequests.push(row);
+      }
+    }
+
+    friends.sort((a, b) => b.since - a.since);
+    incomingRequests.sort((a, b) => b.since - a.since);
+    outgoingRequests.sort((a, b) => b.since - a.since);
+
+    res.json({
+      ok: true,
+      friends,
+      incomingRequests,
+      outgoingRequests,
+      counts: {
+        friends: friends.length,
+        incoming: incomingRequests.length,
+        outgoing: outgoingRequests.length,
+      },
+    });
+  });
+
+  app.post('/api/friends/request', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const targetId = String(body.userId || '').trim();
+    if (!targetId || targetId === auth.user.id) {
+      res.status(400).json({ ok: false, error: 'INVALID_TARGET' });
+      return;
+    }
+    const target = usersById.get(targetId);
+    if (!target) {
+      res.status(404).json({ ok: false, error: 'USER_NOT_FOUND' });
+      return;
+    }
+    if (isMutuallyBlocked(auth.user.id, targetId)) {
+      res.status(403).json({
+        ok: false,
+        error: 'USER_BLOCKED',
+        detail: 'Tidak dapat mengirim permintaan pertemanan karena salah satu akun sedang diblokir.',
+      });
+      return;
+    }
+
+    const pairKey = getPairKey(auth.user.id, targetId);
+    const existing = friendshipsByPairKey.get(pairKey);
+    const now = Date.now();
+    const actorName = auth.user.name || auth.user.email.split('@')[0] || 'Pengguna';
+
+    if (existing) {
+      if (existing.status === 'accepted') {
+        res.json({ ok: true, friendStatus: 'friends' });
+        return;
+      }
+      if (existing.addresseeId === auth.user.id) {
+        existing.status = 'accepted';
+        existing.updatedAt = now;
+        pushNotification(targetId, {
+          type: 'friend_accepted',
+          actorId: auth.user.id,
+          actorName,
+          actorPicture: auth.user.picture || '',
+          title: `${actorName} menerima permintaan pertemanan Anda`,
+          body: 'Sekarang kalian berteman di Lentera Ayat.',
+          targetKind: 'profile',
+          targetPeerId: auth.user.id,
+        });
+        res.json({ ok: true, friendStatus: 'friends' });
+        return;
+      }
+      res.json({ ok: true, friendStatus: 'outgoing_pending' });
+      return;
+    }
+
+    friendshipsByPairKey.set(pairKey, {
+      id: `fr_${now}_${crypto.randomBytes(4).toString('hex')}`,
+      requesterId: auth.user.id,
+      addresseeId: targetId,
+      pairKey,
+      status: 'pending',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    pushNotification(targetId, {
+      type: 'friend_request',
+      actorId: auth.user.id,
+      actorName,
+      actorPicture: auth.user.picture || '',
+      title: `${actorName} mengirim permintaan pertemanan`,
+      body: 'Ketuk untuk melihat profil atau menerima permintaan.',
+      targetKind: 'friends',
+      targetPeerId: auth.user.id,
+    });
+
+    res.json({ ok: true, friendStatus: 'outgoing_pending' });
+  });
+
+  app.post('/api/friends/respond', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const targetId = String(body.userId || '').trim();
+    const action = String(body.action || '').trim();
+    if (!targetId || targetId === auth.user.id) {
+      res.status(400).json({ ok: false, error: 'INVALID_TARGET' });
+      return;
+    }
+    const pairKey = getPairKey(auth.user.id, targetId);
+    const existing = friendshipsByPairKey.get(pairKey);
+    if (!existing) {
+      res.json({ ok: true, friendStatus: 'none' });
+      return;
+    }
+    if (action === 'accept') {
+      if (existing.status !== 'pending' || existing.addresseeId !== auth.user.id) {
+        res.status(400).json({ ok: false, error: 'INVALID_REQUEST' });
+        return;
+      }
+      if (isMutuallyBlocked(auth.user.id, targetId)) {
+        res.status(403).json({ ok: false, error: 'USER_BLOCKED' });
+        return;
+      }
+      existing.status = 'accepted';
+      existing.updatedAt = Date.now();
+      const actorName = auth.user.name || auth.user.email.split('@')[0] || 'Pengguna';
+      pushNotification(targetId, {
+        type: 'friend_accepted',
+        actorId: auth.user.id,
+        actorName,
+        actorPicture: auth.user.picture || '',
+        title: `${actorName} menerima permintaan pertemanan Anda`,
+        body: 'Sekarang kalian berteman di Lentera Ayat.',
+        targetKind: 'profile',
+        targetPeerId: auth.user.id,
+      });
+      res.json({ ok: true, friendStatus: 'friends' });
+      return;
+    }
+    if (action === 'decline' || action === 'cancel' || action === 'remove') {
+      friendshipsByPairKey.delete(pairKey);
+      res.json({ ok: true, friendStatus: 'none' });
+      return;
+    }
+    res.status(400).json({ ok: false, error: 'INVALID_ACTION' });
   });
 
   app.post('/api/users/report', (req: Request, res: Response) => {
@@ -2777,6 +3148,14 @@ async function startServer() {
     const recipient = usersById.get(recipientId);
     if (!recipient) {
       res.status(404).json({ ok: false, error: 'USER_NOT_FOUND' });
+      return;
+    }
+    if (isMutuallyBlocked(auth.user.id, recipientId)) {
+      res.status(403).json({
+        ok: false,
+        error: 'USER_BLOCKED',
+        detail: 'Tidak dapat mengirim pesan karena salah satu akun sedang diblokir.',
+      });
       return;
     }
     const convId = getConversationId(auth.user.id, recipientId);

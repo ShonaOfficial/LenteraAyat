@@ -515,6 +515,59 @@ export interface PublicUserProfile {
   createdAt?: number;
 }
 
+export type FriendStatus = 'none' | 'friends' | 'outgoing_pending' | 'incoming_pending';
+
+export interface UserProfileStats {
+  totalDzikir: number;
+  murotalSeconds: number;
+  bookmarkCount: number;
+  lastRead: { surahNo: number; surahName: string; ayatNo: number } | null;
+  friendsCount: number;
+  commentsGivenCount: number;
+  likesGivenCount: number;
+  customDzikirCount: number;
+}
+
+export interface UserProfileRelationship {
+  isSelf: boolean;
+  friendStatus: FriendStatus;
+  blockedByMe: boolean;
+  blockedMe: boolean;
+}
+
+export interface UserProfileDetail {
+  profile: PublicUserProfile;
+  stats: UserProfileStats | null;
+  relationship: UserProfileRelationship;
+}
+
+export interface BlockedUserItem {
+  id: string;
+  name: string;
+  picture: string;
+  isAdmin?: boolean;
+  blockedAt: number;
+}
+
+export interface FriendListItem {
+  id: string;
+  name: string;
+  picture: string;
+  isAdmin?: boolean;
+  since: number;
+}
+
+export interface FriendsOverview {
+  friends: FriendListItem[];
+  incomingRequests: FriendListItem[];
+  outgoingRequests: FriendListItem[];
+  counts: {
+    friends: number;
+    incoming: number;
+    outgoing: number;
+  };
+}
+
 export interface DirectMessage {
   id: string;
   conversationId: string;
@@ -538,7 +591,13 @@ export interface ConversationSummary {
   unreadCount: number;
 }
 
-export type AppNotificationType = 'comment_reply' | 'comment_like' | 'dm' | 'moderation';
+export type AppNotificationType =
+  | 'comment_reply'
+  | 'comment_like'
+  | 'dm'
+  | 'moderation'
+  | 'friend_request'
+  | 'friend_accepted';
 
 export interface AppNotification {
   id: string;
@@ -548,7 +607,7 @@ export interface AppNotification {
   actorPicture: string;
   title: string;
   body: string;
-  targetKind?: 'doa' | 'dzikir' | 'dm' | 'settings';
+  targetKind?: 'doa' | 'dzikir' | 'dm' | 'settings' | 'profile' | 'friends';
   targetItemId?: string;
   targetPeerId?: string;
   isRead: boolean;

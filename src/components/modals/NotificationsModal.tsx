@@ -7,6 +7,8 @@ import {
   MessageSquare,
   Reply,
   ShieldAlert,
+  UserCheck,
+  UserPlus,
   X,
 } from 'lucide-react';
 import type { AppNotification, CloudAuth } from '../../types';
@@ -42,6 +44,20 @@ function NotifIcon({ type }: { type: AppNotification['type'] }) {
     return (
       <span className="w-7 h-7 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0">
         <MessageSquare className="w-3.5 h-3.5" />
+      </span>
+    );
+  }
+  if (type === 'friend_request') {
+    return (
+      <span className="w-7 h-7 rounded-xl bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0">
+        <UserPlus className="w-3.5 h-3.5" />
+      </span>
+    );
+  }
+  if (type === 'friend_accepted') {
+    return (
+      <span className="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+        <UserCheck className="w-3.5 h-3.5" />
       </span>
     );
   }

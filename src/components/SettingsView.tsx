@@ -21,6 +21,7 @@ import {
   MEMORIAL_INFO,
 } from '../data/constants';
 import { BrandLogo } from './BrandLogo';
+import { UserSocialPanel } from './UserSocialPanel';
 import type {
   AppCommunityConfig,
   AppMemorialConfig,
@@ -28,6 +29,7 @@ import type {
   CloudUser,
   GlobalStats,
   MurottalStats,
+  PublicUserProfile,
   TasbihState,
   ThemeMode,
 } from '../types';
@@ -84,6 +86,9 @@ interface SettingsViewProps {
   memorialConfig?: AppMemorialConfig;
   communityConfig?: AppCommunityConfig;
   onProfileUpdated?: (user: CloudUser) => void;
+  onOpenUserProfile?: (profile: PublicUserProfile) => void;
+  socialRefreshKey?: number;
+  socialInitialSubTab?: 'stats' | 'friends' | 'blocked';
   onToast?: (msg: string) => void;
   onRefreshGlobalStats: () => void;
   onReopenCover: () => void;
@@ -118,6 +123,9 @@ export function SettingsView({
   memorialConfig,
   communityConfig,
   onProfileUpdated,
+  onOpenUserProfile,
+  socialRefreshKey = 0,
+  socialInitialSubTab = 'stats',
   onToast,
   onRefreshGlobalStats,
   onReopenCover,
@@ -715,6 +723,17 @@ export function SettingsView({
             </div>
           )}
         </section>
+
+        {/* User Panel: Own Stats, Friends & Requests, and Blocked Users */}
+        {cloudAuth.user && onOpenUserProfile && (
+          <UserSocialPanel
+            cloudAuth={cloudAuth}
+            refreshKey={socialRefreshKey}
+            initialSubTab={socialInitialSubTab}
+            onOpenUserProfile={onOpenUserProfile}
+            onToast={(m) => onToast?.(m)}
+          />
+        )}
 
         {/* Compact link to dedicated Statistik & Khatam tab */}
         <section
