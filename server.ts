@@ -1795,13 +1795,21 @@ async function startServer() {
   }
 
   function propagateUserIdentity(userId: string, newName: string, newPicture: string) {
+    const affectedItems = new Set<string>();
+    const authoredCommentIds = new Set<string>();
     for (const c of socialCommentsById.values()) {
       if (c.authorId === userId) {
         c.authorName = newName;
         c.authorPicture = newPicture;
+        authoredCommentIds.add(c.id);
+        affectedItems.add(c.itemId);
       }
-      if (c.replyToUserId === userId) {
+    }
+    for (const c of socialCommentsById.values()) {
+      if (c.replyToUserId === userId || (!c.replyToUserId && c.parentId && authoredCommentIds.has(c.parentId))) {
+        c.replyToUserId = userId;
         c.replyToName = newName;
+        affectedItems.add(c.itemId);
       }
     }
     for (const r of commentReportsById.values()) {
@@ -1822,6 +1830,13 @@ async function startServer() {
         }
       }
     }
+    for (const itemId of affectedItems) {
+      broadcastSocialEvent(itemId, 'sync:item', {
+        itemId,
+        comments: listSortedCommentsForItem(itemId),
+        stats: getSocialStatsForItem(itemId),
+      });
+    }
   }
 
   function getSocialStatsForItem(itemId: string, viewerUserId?: string) {
@@ -1840,8 +1855,16 @@ async function startServer() {
 
   function decorateComment(c: StoredSocialComment, viewerUserId?: string) {
     const likes = commentLikesById.get(c.id);
+    const liveAuthor = c.authorId ? usersById.get(c.authorId) : undefined;
+    const parentComment = c.parentId ? socialCommentsById.get(c.parentId) : undefined;
+    const effectiveReplyToUserId = c.replyToUserId || parentComment?.authorId || '';
+    const liveReplyUser = effectiveReplyToUserId ? usersById.get(effectiveReplyToUserId) : undefined;
     return {
       ...c,
+      authorName: liveAuthor?.name || c.authorName,
+      authorPicture: liveAuthor ? liveAuthor.picture : c.authorPicture,
+      replyToUserId: effectiveReplyToUserId,
+      replyToName: liveReplyUser?.name || c.replyToName,
       likeCount: likes ? likes.size : 0,
       likedByMe: Boolean(viewerUserId && likes?.has(viewerUserId)),
     };
@@ -2083,7 +2106,8 @@ async function startServer() {
       parentId = parent.id;
       rootId = parent.rootId || parent.id;
       replyToUserId = parent.authorId;
-      replyToName = parent.authorName;
+      const liveParentAuthor = parent.authorId ? usersById.get(parent.authorId) : undefined;
+      replyToName = liveParentAuthor?.name || parent.authorName;
     }
 
     const authorName = auth.user.name || auth.user.email.split('@')[0] || 'Pengguna';

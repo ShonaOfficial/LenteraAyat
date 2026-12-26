@@ -2168,6 +2168,7 @@ export default function App() {
             token={cloudAuth.token}
             currentUserId={cloudAuth.user?.id}
             currentUserName={cloudAuth.user?.name}
+            currentUserPicture={cloudAuth.user?.picture}
             isAdmin={isAdmin}
             isLoggedIn={Boolean(cloudAuth.token)}
             selectedItemId={selectedSocialItemId}

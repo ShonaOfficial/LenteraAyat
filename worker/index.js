@@ -1045,18 +1045,31 @@ async function pushNotificationDb(db, userId, payload) {
 
 async function propagateUserIdentityDb(db, userId, newName, newPicture) {
   const notifPic = String(newPicture || '').length <= 500 ? String(newPicture || '') : '';
-  await db.batch([
+  const updates = [
     db.prepare('UPDATE la_social_comments SET author_name = ?, author_picture = ? WHERE author_id = ?')
       .bind(newName, newPicture, userId),
-    db.prepare('UPDATE la_social_comments SET reply_to_name = ? WHERE reply_to_user_id = ?')
-      .bind(newName, userId),
+    db.prepare(
+      `UPDATE la_social_comments
+       SET reply_to_name = ?, reply_to_user_id = CASE WHEN reply_to_user_id = '' THEN ? ELSE reply_to_user_id END
+       WHERE reply_to_user_id = ?
+          OR (reply_to_user_id = '' AND parent_id IN (SELECT id FROM la_social_comments WHERE author_id = ?))`
+    )
+      .bind(newName, userId, userId, userId),
     db.prepare('UPDATE la_comment_reports SET comment_author_name = ? WHERE comment_author_id = ?')
       .bind(newName, userId),
     db.prepare('UPDATE la_profile_reports SET reported_user_name = ?, reported_user_picture = ? WHERE reported_user_id = ?')
       .bind(newName, newPicture, userId),
     db.prepare('UPDATE la_notifications SET actor_name = ?, actor_picture = ? WHERE actor_id = ?')
       .bind(newName, notifPic, userId),
-  ]);
+  ];
+  // Run each update independently so a single auxiliary table failure never blocks comment identity sync
+  for (const stmt of updates) {
+    try {
+      await stmt.run();
+    } catch {
+      // Continue propagating to remaining tables
+    }
+  }
 }
 
 function mapProfileReportRow(r) {
@@ -1089,17 +1102,26 @@ async function listProfileReportsDb(db) {
 const SOCIAL_ITEM_ID_RE = /^[A-Za-z0-9_.\-:]{1,120}$/;
 
 function mapSocialCommentRow(r) {
+  const hasLiveAuthor =
+    r.live_author_exists !== undefined &&
+    r.live_author_exists !== null &&
+    String(r.live_author_exists) !== '';
+  const liveAuthorName = String(r.live_author_name || '').trim();
+  const liveAuthorPicture = hasLiveAuthor
+    ? String(r.live_author_picture || '')
+    : String(r.author_picture || '');
+  const liveReplyToName = String(r.live_reply_to_name || '').trim();
   return {
     id: String(r.id),
     itemId: String(r.item_id),
     itemKind: r.item_kind === 'dzikir' ? 'dzikir' : 'doa',
     parentId: String(r.parent_id || ''),
     rootId: String(r.root_id || ''),
-    replyToUserId: String(r.reply_to_user_id || ''),
-    replyToName: String(r.reply_to_name || ''),
+    replyToUserId: String(r.live_reply_to_user_id || r.reply_to_user_id || ''),
+    replyToName: liveReplyToName || String(r.reply_to_name || ''),
     authorId: String(r.author_id || ''),
-    authorName: String(r.author_name || ''),
-    authorPicture: String(r.author_picture || ''),
+    authorName: liveAuthorName || String(r.author_name || ''),
+    authorPicture: liveAuthorPicture,
     content: String(r.content || ''),
     createdAt: Number(r.created_at || 0),
   };
@@ -1163,7 +1185,21 @@ async function readSocialSummary(db, viewerUserId) {
 
 async function listCommentsForItemDb(db, itemId, viewerUserId = null) {
   const res = await db
-    .prepare('SELECT * FROM la_social_comments WHERE item_id = ? ORDER BY created_at ASC')
+    .prepare(
+      `SELECT c.*,
+              au.id AS live_author_exists,
+              au.name AS live_author_name,
+              au.picture AS live_author_picture,
+              COALESCE(NULLIF(c.reply_to_user_id, ''), pc.author_id, '') AS live_reply_to_user_id,
+              COALESCE(NULLIF(ru.name, ''), NULLIF(pru.name, ''), c.reply_to_name) AS live_reply_to_name
+       FROM la_social_comments c
+       LEFT JOIN la_users au ON au.id = c.author_id
+       LEFT JOIN la_users ru ON ru.id = c.reply_to_user_id
+       LEFT JOIN la_social_comments pc ON pc.id = c.parent_id
+       LEFT JOIN la_users pru ON pru.id = pc.author_id
+       WHERE c.item_id = ?
+       ORDER BY c.created_at ASC`
+    )
     .bind(itemId)
     .all();
   const rows = res.results || [];
@@ -1970,7 +2006,10 @@ async function handleApi(request, env, path) {
     let replyToName = '';
     if (parentIdRaw) {
       const parent = await env.DB.prepare(
-        'SELECT * FROM la_social_comments WHERE id = ? AND item_id = ? LIMIT 1'
+        `SELECT c.*, COALESCE(NULLIF(u.name, ''), c.author_name) AS live_author_name
+         FROM la_social_comments c
+         LEFT JOIN la_users u ON u.id = c.author_id
+         WHERE c.id = ? AND c.item_id = ? LIMIT 1`
       )
         .bind(parentIdRaw, itemId)
         .first();
@@ -1978,13 +2017,13 @@ async function handleApi(request, env, path) {
       parentId = String(parent.id);
       rootId = String(parent.root_id || parent.id);
       replyToUserId = String(parent.author_id || '');
-      replyToName = String(parent.author_name || '');
+      replyToName = String(parent.live_author_name || parent.author_name || '');
     }
 
     const now = Date.now();
     const id = `cmt_${now}_${crypto.randomUUID().slice(0, 8)}`;
     const authorName = String(session.name || String(session.email || '').split('@')[0] || 'Pengguna').slice(0, 100);
-    const authorPicture = String(session.picture || '').slice(0, 500);
+    const authorPicture = isSafeAvatarUrl(session.picture || '');
 
     await env.DB.prepare(
       `INSERT INTO la_social_comments

@@ -60,6 +60,7 @@ interface DoaDetailViewProps {
   token?: string | null;
   currentUserId?: string;
   currentUserName?: string;
+  currentUserPicture?: string;
   isAdmin: boolean;
   scrollToComments?: boolean;
   onBack: () => void;
@@ -116,6 +117,7 @@ export function DoaDetailView({
   token,
   currentUserId,
   currentUserName,
+  currentUserPicture,
   isAdmin,
   scrollToComments = false,
   onBack,
@@ -268,11 +270,13 @@ export function DoaDetailView({
   }, [replyingTo]);
 
   // Build recursive reply map, descendant counts, and apply sorting
-  const { sortedTopLevelComments, childrenByParent, descendantCountById } = useMemo(() => {
+  const { sortedTopLevelComments, childrenByParent, descendantCountById, commentById } = useMemo(() => {
     const map = new Map<string, SocialComment[]>();
+    const byId = new Map<string, SocialComment>();
     const roots: SocialComment[] = [];
     const ids = new Set(comments.map((c) => c.id));
     for (const c of comments) {
+      byId.set(c.id, c);
       if (!c.parentId || !ids.has(c.parentId)) {
         roots.push(c);
       } else {
@@ -305,6 +309,7 @@ export function DoaDetailView({
       sortedTopLevelComments: sortedRoots,
       childrenByParent: map,
       descendantCountById: descCount,
+      commentById: byId,
     };
   }, [comments, sortMode]);
 
@@ -546,12 +551,28 @@ export function DoaDetailView({
     // Cap visual indentation at depth 3 so mobile stays comfortable, while preserving @mention clarity
     const indentClass = depth > 0 && depth <= 3 ? 'ml-4 sm:ml-7 pl-3 sm:pl-4 border-l-2 border-[var(--border-subtle)]' : depth > 3 ? 'mt-2' : '';
 
+    const isOwnComment = Boolean(currentUserId && comment.authorId === currentUserId);
+    const displayAuthorName =
+      (isOwnComment && currentUserName ? currentUserName : comment.authorName) || 'Pengguna';
+    const displayAuthorPicture =
+      isOwnComment && currentUserPicture !== undefined
+        ? currentUserPicture
+        : comment.authorPicture || '';
+    const parentAuthorId =
+      comment.replyToUserId || (comment.parentId ? commentById.get(comment.parentId)?.authorId || '' : '');
+    const isReplyingToSelf = Boolean(currentUserId && parentAuthorId === currentUserId);
+    const displayReplyToName =
+      isReplyingToSelf && currentUserName
+        ? currentUserName
+        : comment.replyToName ||
+          (comment.parentId ? commentById.get(comment.parentId)?.authorName || '' : '');
+
     const openAuthorProfile = () => {
       if (!onOpenUserProfile || !comment.authorId) return;
       onOpenUserProfile({
         id: comment.authorId,
-        name: comment.authorName || 'Pengguna',
-        picture: comment.authorPicture || '',
+        name: displayAuthorName,
+        picture: displayAuthorPicture,
       });
     };
 
@@ -567,7 +588,7 @@ export function DoaDetailView({
                 className="shrink-0 cursor-pointer disabled:cursor-default hover:opacity-90 transition"
                 title="Lihat profil pengguna"
               >
-                <AvatarBadge name={comment.authorName} picture={comment.authorPicture} />
+                <AvatarBadge name={displayAuthorName} picture={displayAuthorPicture} />
               </button>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -577,9 +598,9 @@ export function DoaDetailView({
                     disabled={!onOpenUserProfile || !comment.authorId}
                     className="text-xs font-extrabold text-[var(--ink)] hover:text-[var(--primary-ink)] hover:underline truncate cursor-pointer disabled:cursor-default disabled:no-underline"
                   >
-                    {comment.authorName || 'Pengguna'}
+                    {displayAuthorName}
                   </button>
-                  {comment.authorId === currentUserId && (
+                  {isOwnComment && (
                     <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-700 dark:text-teal-300">
                       Anda
                     </span>
@@ -588,10 +609,10 @@ export function DoaDetailView({
                     · {formatRelativeTime(comment.createdAt)}
                   </span>
                 </div>
-                {comment.replyToName && (
+                {displayReplyToName && (
                   <p className="text-[11px] font-semibold text-[var(--primary-ink)] flex items-center gap-1 mt-0.5">
                     <CornerDownRight className="w-3 h-3 shrink-0" />
-                    Membalas @{comment.replyToName}
+                    Membalas @{displayReplyToName}
                   </p>
                 )}
               </div>
@@ -639,9 +660,9 @@ export function DoaDetailView({
           </div>
 
           <p className="text-[13px] text-[var(--ink)] leading-relaxed whitespace-pre-wrap break-words pl-10">
-            {comment.replyToName && (
+            {displayReplyToName && (
               <span className="font-bold text-[var(--primary-ink)] mr-1">
-                @{comment.replyToName}
+                @{displayReplyToName}
               </span>
             )}
             {comment.content}
@@ -717,7 +738,7 @@ export function DoaDetailView({
               className="ml-10 pt-2 border-t border-[var(--border-subtle)] space-y-2"
             >
               <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--primary-ink)] font-semibold">
-                <span>Membalas @{comment.authorName}</span>
+                <span>Membalas @{displayAuthorName}</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -736,7 +757,7 @@ export function DoaDetailView({
                 maxLength={1000}
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
-                placeholder={`Tulis balasan untuk @${comment.authorName}...`}
+                placeholder={`Tulis balasan untuk @${displayAuthorName}...`}
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--primary)] resize-none"
               />
               <div className="flex justify-end gap-2">
@@ -768,7 +789,7 @@ export function DoaDetailView({
               className="ml-10 pt-2 border-t border-amber-500/25 space-y-2"
             >
               <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                Laporkan komentar @{comment.authorName} ke Admin
+                Laporkan komentar @{displayAuthorName} ke Admin
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {REPORT_PRESETS.map((preset) => (
@@ -1065,7 +1086,7 @@ export function DoaDetailView({
           {token ? (
             <form onSubmit={handlePostComment} className="space-y-2.5">
               <div className="flex items-start gap-2.5">
-                <AvatarBadge name={currentUserName || 'Anda'} />
+                <AvatarBadge name={currentUserName || 'Anda'} picture={currentUserPicture} />
                 <div className="flex-1 space-y-2">
                   <textarea
                     rows={2}

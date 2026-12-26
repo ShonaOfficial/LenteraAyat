@@ -40,6 +40,7 @@ interface DzikirViewProps {
   token?: string | null;
   currentUserId?: string;
   currentUserName?: string;
+  currentUserPicture?: string;
   isAdmin?: boolean;
   isLoggedIn?: boolean;
   selectedItemId?: string | null;
@@ -69,6 +70,7 @@ export function DzikirView({
   token,
   currentUserId,
   currentUserName,
+  currentUserPicture,
   isAdmin = false,
   isLoggedIn = false,
   selectedItemId,
@@ -375,6 +377,7 @@ export function DzikirView({
         token={token}
         currentUserId={currentUserId}
         currentUserName={currentUserName}
+        currentUserPicture={currentUserPicture}
         isAdmin={isAdmin}
         scrollToComments={scrollDetailComments}
         onBack={() => setActiveItemId(null)}
