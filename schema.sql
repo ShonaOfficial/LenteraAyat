@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS la_users (
   email TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   picture TEXT DEFAULT '',
+  picture_customized INTEGER NOT NULL DEFAULT 0,
+  name_customized INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL DEFAULT 0
 );

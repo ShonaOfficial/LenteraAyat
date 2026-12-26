@@ -69,9 +69,15 @@ export const DEFAULT_SUPPORT_CONFIG = {
 };
 
 export const DEFAULT_CHANGELOG: AppChangelog = {
-  version: '0.0.1',
+  version: '0.0.2',
   autoTrack: true,
   items: [
+    {
+      title: 'Ayat Harian, Doa Harian & Murottal',
+      desc: 'Tersedia kartu Ayat Harian (lengkap dengan warna Tajwid & sorotan Tartil per kata) dan Doa Harian di Beranda beserta murottal Qari pilihan, mode ulangi, navigasi harian/acak, berbagi gambar, tautan langsung ke Mushaf rujukan, serta pencatatan akurat ke statistik murottal.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
     {
       title: 'Statistik Murottal untuk Semua Audio',
       desc: 'Durasi mendengarkan audio Ruqyah, Kisah Nabi, Kisah Sahabat, dan Kuis Ayat kini ikut tercatat dalam statistik murottal harian dan total.',
@@ -409,6 +415,110 @@ export const DOA_PRESETS: DzikirItem[] = [
     latin: 'Bismillahi tawakkaltu ‘alallah, la haula wa la quwwata illa billah',
     arti: 'Dengan nama Allah, aku bertawakal kepada Allah; tiada daya dan kekuatan kecuali dengan pertolongan Allah.',
     target: 1,
+    kind: 'doa',
+  },
+  {
+    id: 'doa_ilmu',
+    title: 'Doa Memohon Tambahan Ilmu',
+    arab: 'رَّبِّ زِدْنِيْ عِلْمًا',
+    latin: 'Rabbi zidnī ‘ilmā',
+    arti: 'Ya Tuhanku, tambahkanlah ilmu kepadaku.',
+    target: 3,
+    kind: 'doa',
+  },
+  {
+    id: 'doa_keluarga_sakinah',
+    title: 'Doa Keluarga Penyejuk Hati',
+    arab: 'رَبَّنَا هَبْ لَنَا مِنْ اَزْوَاجِنَا وَذُرِّيّٰتِنَا قُرَّةَ اَعْيُنٍ وَّاجْعَلْنَا لِلْمُتَّقِيْنَ اِمَامًا',
+    latin:
+      'Rabbanā hab lanā min azwājinā wa żurriyyātinā qurrata a‘yuniw waj‘alnā lil-muttaqīna imāmā',
+    arti: 'Ya Tuhan kami, anugerahkanlah kepada kami pasangan kami dan keturunan kami sebagai penyenang hati (kami), dan jadikanlah kami pemimpin bagi orang-orang yang bertakwa.',
+    target: 3,
+    kind: 'doa',
+  },
+  {
+    id: 'doa_keteguhan_hati',
+    title: 'Doa Memohon Keteguhan Hati',
+    arab: 'رَبَّنَا لَا تُزِغْ قُلُوْبَنَا بَعْدَ اِذْ هَدَيْتَنَا وَهَبْ لَنَا مِنْ لَّدُنْكَ رَحْمَةً ۚاِنَّكَ اَنْتَ الْوَهَّابُ',
+    latin:
+      'Rabbanā lā tuzig qulūbanā ba‘da iż hadaitanā wa hab lanā mil ladunka raḥmah(tan), innaka antal-wahhāb(u)',
+    arti: 'Ya Tuhan kami, janganlah Engkau condongkan hati kami kepada kesesatan setelah Engkau berikan petunjuk kepada kami, dan karuniakanlah kepada kami rahmat dari sisi-Mu.',
+    target: 3,
+    kind: 'doa',
+  },
+  {
+    id: 'doa_nabi_yunus',
+    title: 'Doa Nabi Yunus Saat Gelisah',
+    arab: 'لَآ اِلٰهَ اِلَّآ اَنْتَ سُبْحٰنَكَ اِنِّيْ كُنْتُ مِنَ الظّٰلِمِيْنَ',
+    latin: 'Lā ilāha illā anta subḥānaka innī kuntu minaẓ-ẓālimīn(a)',
+    arti: 'Tidak ada tuhan selain Engkau, Mahasuci Engkau. Sungguh, aku termasuk orang-orang yang zalim.',
+    target: 3,
+    kind: 'doa',
+  },
+  {
+    id: 'doa_rahmat_kahfi',
+    title: 'Doa Rahmat & Petunjuk Lurus',
+    arab: 'رَبَّنَآ اٰتِنَا مِنْ لَّدُنْكَ رَحْمَةً وَّهَيِّئْ لَنَا مِنْ اَمْرِنَا رَشَدًا',
+    latin: "Rabbanā ātinā mil ladunka raḥmataw wa hayyi' lanā min amrinā rasyadā",
+    arti: 'Ya Tuhan kami, berikanlah rahmat kepada kami dari sisi-Mu dan sempurnakanlah petunjuk yang lurus bagi kami dalam urusan kami.',
+    target: 3,
+    kind: 'doa',
+  },
+  {
+    id: 'doa_rezeki_musa',
+    title: 'Doa Nabi Musa Memohon Kebaikan & Rezeki',
+    arab: 'رَبِّ اِنِّيْ لِمَآ اَنْزَلْتَ اِلَيَّ مِنْ خَيْرٍ فَقِيْرٌ',
+    latin: 'Rabbi innī limā anzalta ilayya min khairin faqīr(un)',
+    arti: 'Ya Tuhanku, sesungguhnya aku sangat memerlukan sesuatu kebaikan (rezeki) yang Engkau turunkan kepadaku.',
+    target: 3,
+    kind: 'doa',
+  },
+  {
+    id: 'doa_keturunan_sholeh',
+    title: 'Doa Agar Diri & Keturunan Menjaga Sholat',
+    arab: 'رَبِّ اجْعَلْنِيْ مُقِيْمَ الصَّلٰوةِ وَمِنْ ذُرِّيَّتِيْۖ رَبَّنَا وَتَقَبَّلْ دُعَاۤءِ',
+    latin: "Rabbij‘alnī muqīmaṣ-ṣalāti wa min żurriyyatī, rabbanā wa taqabbal du‘ā'",
+    arti: 'Ya Tuhanku, jadikanlah aku dan anak cucuku orang yang tetap melaksanakan sholat. Ya Tuhan kami, perkenankanlah doaku.',
+    target: 3,
+    kind: 'doa',
+  },
+  {
+    id: 'doa_ampunan_adam',
+    title: 'Doa Taubat & Memohon Ampunan',
+    arab: 'رَبَّنَا ظَلَمْنَآ اَنْفُسَنَا وَاِنْ لَّمْ تَغْفِرْ لَنَا وَتَرْحَمْنَا لَنَكُوْنَنَّ مِنَ الْخٰسِرِيْنَ',
+    latin:
+      'Rabbanā ẓalamnā anfusanā wa il lam tagfir lanā wa tarḥamnā lanakūnanna minal-khāsirīn(a)',
+    arti: 'Ya Tuhan kami, kami telah menzalimi diri kami sendiri. Jika Engkau tidak mengampuni kami dan memberi rahmat kepada kami, niscaya kami termasuk orang-orang yang rugi.',
+    target: 3,
+    kind: 'doa',
+  },
+  {
+    id: 'doa_syukur_nikmat',
+    title: 'Doa Agar Pandai Bersyukur & Beramal Shalih',
+    arab: 'رَبِّ اَوْزِعْنِيْٓ اَنْ اَشْكُرَ نِعْمَتَكَ الَّتِيْٓ اَنْعَمْتَ عَلَيَّ وَعَلٰى وَالِدَيَّ وَاَنْ اَعْمَلَ صَالِحًا تَرْضٰىهُ',
+    latin:
+      'Rabbi auzi‘nī an asykura ni‘matakal-latī an‘amta ‘alayya wa ‘alā wālidayya wa an a‘mala ṣāliḥan tarḍāh(u)',
+    arti: 'Ya Tuhanku, anugerahkanlah aku ilham untuk tetap mensyukuri nikmat-Mu yang telah Engkau anugerahkan kepadaku dan kepada kedua orang tuaku, serta untuk mengerjakan kebajikan yang Engkau ridhai.',
+    target: 3,
+    kind: 'doa',
+  },
+  {
+    id: 'doa_lindungan_setan',
+    title: 'Doa Perlindungan dari Bisikan Keburukan',
+    arab: 'رَبِّ اَعُوْذُ بِكَ مِنْ هَمَزٰتِ الشَّيٰطِيْنِ وَاَعُوْذُ بِكَ رَبِّ اَنْ يَّحْضُرُوْنِ',
+    latin:
+      'Rabbi a‘ūżu bika min hamazātisy-syayāṭīn(i), wa a‘ūżu bika rabbi ay yaḥḍurūn(i)',
+    arti: 'Ya Tuhanku, aku berlindung kepada-Mu dari bisikan-bisikan setan, dan aku berlindung kepada-Mu ya Tuhanku, agar mereka tidak mendekatiku.',
+    target: 3,
+    kind: 'doa',
+  },
+  {
+    id: 'doa_husnul_khatimah',
+    title: 'Doa Memohon Husnul Khatimah',
+    arab: 'تَوَفَّنِيْ مُسْلِمًا وَّاَلْحِقْنِيْ بِالصّٰلِحِيْنَ',
+    latin: 'Tawaffanī muslimaw wa alḥiqnī biṣ-ṣāliḥīn(a)',
+    arti: 'Wafatkanlah aku dalam keadaan muslim dan gabungkanlah aku dengan orang-orang yang shalih.',
+    target: 3,
     kind: 'doa',
   },
 ];

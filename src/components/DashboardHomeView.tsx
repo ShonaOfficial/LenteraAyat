@@ -43,6 +43,7 @@ import type {
 } from '../types';
 import { fetchWithTimeout, getTodayDateKey } from '../utils/helpers';
 import { BrandLogo } from './BrandLogo';
+import { DailyInspirationSection } from './DailyInspirationSection';
 
 interface PrayerTimings {
   Fajr: string;
@@ -97,6 +98,18 @@ interface DashboardHomeViewProps {
   onOpenAccount: () => void;
   onOpenLogin: () => void;
   onResumeLastRead?: (surahNo: number, ayatNo: number) => void;
+  qari?: string;
+  onChangeQari?: (qari: string) => void;
+  volume?: number;
+  onChangeVolume?: (volume: number) => void;
+  onOpenDoaDetail?: (doaPresetId?: string) => void;
+  onPauseMurottal?: () => void;
+  onMurottalTick?: (deltaSec: number) => void;
+  tajwidOn?: boolean;
+  onToggleTajwid?: () => void;
+  tartilSyncMode?: boolean;
+  onToggleTartilSync?: () => void;
+  onToast?: (msg: string) => void;
 }
 
 export function DashboardHomeView({
@@ -117,6 +130,18 @@ export function DashboardHomeView({
   onOpenAccount,
   onOpenLogin,
   onResumeLastRead,
+  qari = '05',
+  onChangeQari,
+  volume = 1,
+  onChangeVolume,
+  onOpenDoaDetail,
+  onPauseMurottal,
+  onMurottalTick,
+  tajwidOn = true,
+  onToggleTajwid,
+  tartilSyncMode = true,
+  onToggleTartilSync,
+  onToast,
 }: DashboardHomeViewProps) {
   const [calendarMode, setCalendarMode] = useState<'hijri' | 'masehi'>('hijri');
   const [methodId, setMethodId] = useState<number>(20);
@@ -689,6 +714,29 @@ export function DashboardHomeView({
             </section>
           );
         })()}
+
+        {/* Ayat Harian & Doa Harian + Murottal */}
+        <DailyInspirationSection
+          qari={qari}
+          onChangeQari={(next) => onChangeQari?.(next)}
+          volume={volume}
+          onChangeVolume={(next) => onChangeVolume?.(next)}
+          onOpenAyatInMushaf={(surahNo, ayatNo) => {
+            if (onResumeLastRead) onResumeLastRead(surahNo, ayatNo);
+            else onSelectTab('quran');
+          }}
+          onOpenDoaDetail={(doaPresetId) => {
+            if (onOpenDoaDetail) onOpenDoaDetail(doaPresetId);
+            else onSelectTab('doa');
+          }}
+          onPauseMurottal={onPauseMurottal}
+          onMurottalTick={onMurottalTick}
+          tajwidOn={tajwidOn}
+          onToggleTajwid={() => onToggleTajwid?.()}
+          tartilSyncMode={tartilSyncMode}
+          onToggleTartilSync={() => onToggleTartilSync?.()}
+          onToast={onToast}
+        />
 
         {/* Menu Ibadah & Belajar (Glass Neu Grid + Search) */}
         <section className="glass-panel rounded-[26px] p-5 sm:p-6">

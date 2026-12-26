@@ -1914,6 +1914,34 @@ export default function App() {
                 loadSurah(surahNo, ayatNo, false);
               })
             }
+            qari={prefs.ruqyahQari}
+            onChangeQari={(ruqyahQari) => setPrefs((p) => ({ ...p, ruqyahQari }))}
+            volume={prefs.volume ?? 1}
+            onChangeVolume={(volume) => setPrefs((p) => ({ ...p, volume }))}
+            onOpenDoaDetail={(doaPresetId) => {
+              guardMenuAccess('doa', () => {
+                setActiveTab('doa');
+                setSelectedSocialItemId(doaPresetId || null);
+                try {
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('tab', 'doa');
+                  if (doaPresetId) url.searchParams.set('item', doaPresetId);
+                  else url.searchParams.delete('item');
+                  window.history.replaceState({}, '', url.toString());
+                } catch {
+                  // Ignore history errors
+                }
+              });
+            }}
+            onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
+            onMurottalTick={handleMurottalTick}
+            tajwidOn={prefs.tajwidOn}
+            onToggleTajwid={() => setPrefs((p) => ({ ...p, tajwidOn: !p.tajwidOn }))}
+            tartilSyncMode={prefs.tartilSyncMode}
+            onToggleTartilSync={() =>
+              setPrefs((p) => ({ ...p, tartilSyncMode: !p.tartilSyncMode }))
+            }
+            onToast={showToast}
           />
         )}
 

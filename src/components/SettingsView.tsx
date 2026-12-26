@@ -223,6 +223,31 @@ export function SettingsView({
     }
   };
 
+  const handleRemoveAvatar = async () => {
+    setProfileErr('');
+    setProfileMsg('');
+    if (!cloudAuth.token || !cloudAuth.user || !cloudAuth.user.picture) {
+      setProfilePic('');
+      setProfileUrlInput('');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const updated = await updateMyProfile(cloudAuth.token, { picture: '' });
+      setProfilePic('');
+      setProfileUrlInput('');
+      onProfileUpdated?.(updated);
+      setProfileMsg('Foto profil dihapus permanen dari server.');
+      onToast?.('Foto profil dihapus permanen dari server.');
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, 'Gagal menghapus foto profil.');
+      setProfileErr(msg);
+      onToast?.(msg);
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
   const handleDownloadLogoPng = async (size: number) => {
     setDownloadingLogo(size);
     setLogoNotice('');
@@ -588,11 +613,9 @@ export function SettingsView({
                         {(profilePic || profileUrlInput) && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setProfilePic('');
-                              setProfileUrlInput('');
-                            }}
-                            className="inline-flex items-center gap-1 rounded-xl border border-rose-400/40 bg-rose-500/10 text-rose-600 dark:text-rose-300 px-3 py-1.5 text-[11.5px] font-bold cursor-pointer"
+                            disabled={profileSaving}
+                            onClick={handleRemoveAvatar}
+                            className="inline-flex items-center gap-1 rounded-xl border border-rose-400/40 bg-rose-500/10 text-rose-600 dark:text-rose-300 px-3 py-1.5 text-[11.5px] font-bold cursor-pointer disabled:opacity-60"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             Hapus Foto

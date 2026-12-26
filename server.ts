@@ -162,6 +162,8 @@ interface StoredUser {
   email: string;
   name: string;
   picture: string;
+  pictureCustomized?: boolean;
+  nameCustomized?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -201,9 +203,15 @@ const DEFAULT_ANNOUNCEMENT: AppAnnouncement = {
 };
 
 const DEFAULT_CHANGELOG: AppChangelog = {
-  version: '0.0.1',
+  version: '0.0.2',
   autoTrack: true,
   items: [
+    {
+      title: 'Ayat Harian, Doa Harian & Murottal',
+      desc: 'Tersedia kartu Ayat Harian (lengkap dengan warna Tajwid & sorotan Tartil per kata) dan Doa Harian di Beranda beserta murottal Qari pilihan, mode ulangi, navigasi harian/acak, berbagi gambar, tautan langsung ke Mushaf rujukan, serta pencatatan akurat ke statistik murottal.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
     {
       title: 'Statistik Murottal untuk Semua Audio',
       desc: 'Durasi mendengarkan audio Ruqyah, Kisah Nabi, Kisah Sahabat, dan Kuis Ayat kini ikut tercatat dalam statistik murottal harian dan total.',
@@ -1215,8 +1223,13 @@ async function startServer() {
       if (stored) {
         stored.googleSub = googleUser.sub;
         stored.email = googleUser.email;
-        stored.name = googleUser.name;
-        stored.picture = googleUser.picture;
+        const keepCustomPic =
+          Boolean(stored.pictureCustomized) || stored.picture.startsWith('data:image/');
+        const keepCustomName = Boolean(stored.nameCustomized) && stored.name.length >= 2;
+        if (!keepCustomName) stored.name = googleUser.name;
+        if (!keepCustomPic) stored.picture = googleUser.picture;
+        if (keepCustomPic) stored.pictureCustomized = true;
+        if (keepCustomName) stored.nameCustomized = true;
         stored.updatedAt = now;
       } else {
         stored = {
@@ -1225,6 +1238,8 @@ async function startServer() {
           email: googleUser.email,
           name: googleUser.name,
           picture: googleUser.picture,
+          pictureCustomized: false,
+          nameCustomized: false,
           createdAt: now,
           updatedAt: now,
         };
@@ -1796,6 +1811,15 @@ async function startServer() {
       if (r.reportedUserId === userId) {
         r.reportedUserName = newName;
         r.reportedUserPicture = newPicture;
+      }
+    }
+    const notifPic = newPicture.length <= 500 ? newPicture : '';
+    for (const list of notificationsByUser.values()) {
+      for (const n of list) {
+        if (n.actorId === userId) {
+          n.actorName = newName;
+          n.actorPicture = notifPic;
+        }
       }
     }
   }
@@ -2456,6 +2480,7 @@ async function startServer() {
         });
         userNameChangesById.set(auth.user.id, logs);
         auth.user.name = nextName;
+        auth.user.nameCustomized = true;
         auth.user.updatedAt = now;
         changed = true;
       }
@@ -2465,6 +2490,7 @@ async function startServer() {
       const rawPic = String(body.picture || '').trim();
       if (rawPic === '') {
         auth.user.picture = '';
+        auth.user.pictureCustomized = true;
         auth.user.updatedAt = now;
         changed = true;
       } else {
@@ -2478,6 +2504,7 @@ async function startServer() {
           return;
         }
         auth.user.picture = safePic;
+        auth.user.pictureCustomized = true;
         auth.user.updatedAt = now;
         changed = true;
       }
@@ -3264,10 +3291,12 @@ async function startServer() {
       logs.push({ oldName: user.name, newName: nextName, changedBy: 'admin', createdAt: now });
       userNameChangesById.set(userId, logs);
       user.name = nextName;
+      user.nameCustomized = true;
       user.updatedAt = now;
     }
     if (body.resetPicture === true) {
       user.picture = '';
+      user.pictureCustomized = true;
       user.updatedAt = now;
     }
     usersById.set(userId, user);

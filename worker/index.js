@@ -15,9 +15,15 @@ const DEFAULT_ANNOUNCEMENT = {
 };
 
 const DEFAULT_CHANGELOG = {
-  version: '0.0.1',
+  version: '0.0.2',
   autoTrack: true,
   items: [
+    {
+      title: 'Ayat Harian, Doa Harian & Murottal',
+      desc: 'Tersedia kartu Ayat Harian (lengkap dengan warna Tajwid & sorotan Tartil per kata) dan Doa Harian di Beranda beserta murottal Qari pilihan, mode ulangi, navigasi harian/acak, berbagi gambar, tautan langsung ke Mushaf rujukan, serta pencatatan akurat ke statistik murottal.',
+      date: '2026-12-25',
+      source: 'auto',
+    },
     {
       title: 'Statistik Murottal untuk Semua Audio',
       desc: 'Durasi mendengarkan audio Ruqyah, Kisah Nabi, Kisah Sahabat, dan Kuis Ayat kini ikut tercatat dalam statistik murottal harian dan total.',
@@ -635,6 +641,8 @@ async function ensureSchema(db) {
       email TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
       picture TEXT DEFAULT '',
+      picture_customized INTEGER NOT NULL DEFAULT 0,
+      name_customized INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL DEFAULT 0,
       updated_at INTEGER NOT NULL DEFAULT 0
     )`,
@@ -838,6 +846,17 @@ async function ensureSchema(db) {
     `CREATE INDEX IF NOT EXISTS idx_la_friendships_addressee ON la_friendships(addressee_id, status)`,
   ];
   await db.batch(statements.map((sql) => db.prepare(sql)));
+  // Safe additive migrations for existing D1 databases
+  try {
+    await db.prepare('ALTER TABLE la_users ADD COLUMN picture_customized INTEGER NOT NULL DEFAULT 0').run();
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db.prepare('ALTER TABLE la_users ADD COLUMN name_customized INTEGER NOT NULL DEFAULT 0').run();
+  } catch {
+    // Column already exists
+  }
   schemaInitialized = true;
 }
 
@@ -1013,7 +1032,7 @@ async function pushNotificationDb(db, userId, payload) {
       String(payload.type || 'moderation'),
       String(payload.actorId || ''),
       String(payload.actorName || '').slice(0, 100),
-      String(payload.actorPicture || '').slice(0, 500),
+      String(payload.actorPicture || '').length <= 500 ? String(payload.actorPicture || '') : '',
       String(payload.title || '').slice(0, 140),
       String(payload.body || '').slice(0, 240),
       String(payload.targetKind || ''),
@@ -1025,6 +1044,7 @@ async function pushNotificationDb(db, userId, payload) {
 }
 
 async function propagateUserIdentityDb(db, userId, newName, newPicture) {
+  const notifPic = String(newPicture || '').length <= 500 ? String(newPicture || '') : '';
   await db.batch([
     db.prepare('UPDATE la_social_comments SET author_name = ?, author_picture = ? WHERE author_id = ?')
       .bind(newName, newPicture, userId),
@@ -1034,6 +1054,8 @@ async function propagateUserIdentityDb(db, userId, newName, newPicture) {
       .bind(newName, userId),
     db.prepare('UPDATE la_profile_reports SET reported_user_name = ?, reported_user_picture = ? WHERE reported_user_id = ?')
       .bind(newName, newPicture, userId),
+    db.prepare('UPDATE la_notifications SET actor_name = ?, actor_picture = ? WHERE actor_id = ?')
+      .bind(newName, notifPic, userId),
   ]);
 }
 
@@ -1404,20 +1426,32 @@ async function handleApi(request, env, path) {
 
     const now = Date.now();
     let user = await env.DB.prepare(
-      'SELECT id, email, name, picture FROM la_users WHERE google_sub = ? OR email = ? LIMIT 1'
+      'SELECT id, email, name, picture, picture_customized, name_customized FROM la_users WHERE google_sub = ? OR email = ? LIMIT 1'
     )
       .bind(googleUser.sub, googleUser.email)
       .first();
 
     if (user) {
+      const existingPic = String(user.picture || '');
+      const existingName = String(user.name || '');
+      // Preserve custom uploaded photo (data:image/*), explicitly customized photo, or explicitly deleted photo ('')
+      const keepCustomPic =
+        Number(user.picture_customized || 0) === 1 || existingPic.startsWith('data:image/');
+      const keepCustomName = Number(user.name_customized || 0) === 1 && existingName.length >= 2;
+      const finalPic = keepCustomPic ? existingPic : googleUser.picture;
+      const finalName = keepCustomName ? existingName : googleUser.name;
+      const finalPicFlag = keepCustomPic ? 1 : 0;
+      const finalNameFlag = keepCustomName ? 1 : 0;
       await env.DB.prepare(
-        'UPDATE la_users SET google_sub = ?, email = ?, name = ?, picture = ?, updated_at = ? WHERE id = ?'
+        'UPDATE la_users SET google_sub = ?, email = ?, name = ?, picture = ?, picture_customized = ?, name_customized = ?, updated_at = ? WHERE id = ?'
       )
         .bind(
           googleUser.sub,
           googleUser.email,
-          googleUser.name,
-          googleUser.picture,
+          finalName,
+          finalPic,
+          finalPicFlag,
+          finalNameFlag,
           now,
           user.id
         )
@@ -1425,14 +1459,14 @@ async function handleApi(request, env, path) {
       user = {
         id: user.id,
         email: googleUser.email,
-        name: googleUser.name,
-        picture: googleUser.picture,
+        name: finalName,
+        picture: finalPic,
         isAdmin: isAdminEmail(googleUser.email, env),
       };
     } else {
       const newId = crypto.randomUUID();
       await env.DB.prepare(
-        'INSERT INTO la_users (id, google_sub, email, name, picture, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO la_users (id, google_sub, email, name, picture, picture_customized, name_customized, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?)'
       )
         .bind(
           newId,
@@ -2145,6 +2179,8 @@ async function handleApi(request, env, path) {
     let nextName = String(session.name || '');
     let nextPicture = String(session.picture || '');
     let changed = false;
+    let nameChanged = false;
+    let pictureChanged = false;
 
     if (body.name !== undefined) {
       const cleaned = sanitizeDisplayName(body.name);
@@ -2176,6 +2212,7 @@ async function handleApi(request, env, path) {
           .bind(`nch_${now}_${crypto.randomUUID().slice(0, 8)}`, session.user_id, nextName, cleaned, isAdmin ? 'admin' : 'user', now)
           .run();
         nextName = cleaned;
+        nameChanged = true;
         changed = true;
       }
     }
@@ -2184,6 +2221,7 @@ async function handleApi(request, env, path) {
       const rawPic = String(body.picture || '').trim();
       if (rawPic === '') {
         nextPicture = '';
+        pictureChanged = true;
         changed = true;
       } else {
         const safePic = isSafeAvatarUrl(rawPic);
@@ -2195,13 +2233,22 @@ async function handleApi(request, env, path) {
           }, 400);
         }
         nextPicture = safePic;
+        pictureChanged = true;
         changed = true;
       }
     }
 
     if (changed) {
-      await env.DB.prepare('UPDATE la_users SET name = ?, picture = ?, updated_at = ? WHERE id = ?')
-        .bind(nextName, nextPicture, now, session.user_id)
+      await env.DB.prepare(
+        `UPDATE la_users
+         SET name = ?,
+             picture = ?,
+             name_customized = CASE WHEN ? = 1 THEN 1 ELSE name_customized END,
+             picture_customized = CASE WHEN ? = 1 THEN 1 ELSE picture_customized END,
+             updated_at = ?
+         WHERE id = ?`
+      )
+        .bind(nextName, nextPicture, nameChanged ? 1 : 0, pictureChanged ? 1 : 0, now, session.user_id)
         .run();
       await propagateUserIdentityDb(env.DB, session.user_id, nextName, nextPicture);
     }
@@ -3066,6 +3113,8 @@ async function handleApi(request, env, path) {
       const now = Date.now();
       let nextName = String(target.name || '');
       let nextPicture = String(target.picture || '');
+      let adminNameChanged = false;
+      let adminPicReset = false;
       if (body.name !== undefined) {
         const cleaned = sanitizeDisplayName(body.name);
         if (cleaned.length < 2) return jsonResponse(request, { ok: false, error: 'INVALID_NAME' }, 400);
@@ -3073,10 +3122,22 @@ async function handleApi(request, env, path) {
           `INSERT INTO la_user_name_changes (id, user_id, old_name, new_name, changed_by, created_at) VALUES (?, ?, ?, ?, 'admin', ?)`
         ).bind(`nch_${now}_${crypto.randomUUID().slice(0, 8)}`, userId, nextName, cleaned, now).run();
         nextName = cleaned;
+        adminNameChanged = true;
       }
-      if (body.resetPicture === true) nextPicture = '';
-      await env.DB.prepare('UPDATE la_users SET name = ?, picture = ?, updated_at = ? WHERE id = ?')
-        .bind(nextName, nextPicture, now, userId)
+      if (body.resetPicture === true) {
+        nextPicture = '';
+        adminPicReset = true;
+      }
+      await env.DB.prepare(
+        `UPDATE la_users
+         SET name = ?,
+             picture = ?,
+             name_customized = CASE WHEN ? = 1 THEN 1 ELSE name_customized END,
+             picture_customized = CASE WHEN ? = 1 THEN 1 ELSE picture_customized END,
+             updated_at = ?
+         WHERE id = ?`
+      )
+        .bind(nextName, nextPicture, adminNameChanged ? 1 : 0, adminPicReset ? 1 : 0, now, userId)
         .run();
       await propagateUserIdentityDb(env.DB, userId, nextName, nextPicture);
       await pushNotificationDb(env.DB, userId, {
