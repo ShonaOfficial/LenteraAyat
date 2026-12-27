@@ -370,6 +370,14 @@ export function AdminPanelView({
     adManager?: string;
     adManagerUnit?: string;
   }>({});
+  const [verifyChecking, setVerifyChecking] = useState(false);
+  const [verifyCheckResult, setVerifyCheckResult] = useState<{
+    metaOk?: boolean;
+    metaFound?: string;
+    fileOk?: boolean;
+    fileUrl?: string;
+    error?: string;
+  } | null>(null);
 
   // Editable Menu Order state
   const [menuOrder, setMenuOrder] = useState<AppMenuItemConfig[]>(() =>
@@ -961,10 +969,58 @@ export function AdminPanelView({
     } else if (parsed.extractedFrom === 'dns') {
       setSeoExtractNote((p) => ({
         ...p,
-        google: 'Kode verifikasi otomatis diekstrak dari format DNS TXT.',
+        google:
+          'Token diekstrak dari format DNS TXT. Catatan: metode "Penyedia nama domain" (DNS TXT) tidak bisa diverifikasi lewat Admin Panel — gunakan properti "Awalan URL" lalu pilih Tag HTML atau File HTML.',
       }));
     } else {
       setSeoExtractNote((p) => ({ ...p, google: undefined }));
+    }
+  };
+
+  const handleCheckLiveVerification = async () => {
+    const cleanGoogle = extractGoogleVerification(seo.googleSiteVerification);
+    const cleanHtmlFile =
+      extractGoogleVerification(seo.googleHtmlVerificationFile || '').htmlFile ||
+      cleanGoogle.htmlFile;
+    if (!cleanGoogle.code && !cleanHtmlFile) {
+      onToast('Isi kode Tag HTML atau nama file googleXXXX.html terlebih dahulu.');
+      return;
+    }
+    setVerifyChecking(true);
+    setVerifyCheckResult(null);
+    const next: {
+      metaOk?: boolean;
+      metaFound?: string;
+      fileOk?: boolean;
+      fileUrl?: string;
+      error?: string;
+    } = {};
+    try {
+      if (cleanGoogle.code) {
+        const res = await fetch(`/?_vcheck=${Date.now()}`, { cache: 'no-store' });
+        const rawHtml = await res.text();
+        const match = rawHtml.match(
+          /<meta[^>]*name=["']google-site-verification["'][^>]*content=["']([^"']+)["'][^>]*>/i
+        ) || rawHtml.match(
+          /<meta[^>]*content=["']([^"']+)["'][^>]*name=["']google-site-verification["'][^>]*>/i
+        );
+        const found = (match?.[1] || '').trim();
+        next.metaFound = found;
+        next.metaOk = Boolean(found && found === cleanGoogle.code);
+      }
+      if (cleanHtmlFile && GOOGLE_HTML_FILE_RE.test(cleanHtmlFile)) {
+        next.fileUrl = `/${cleanHtmlFile}`;
+        const fRes = await fetch(`/${cleanHtmlFile}?_vcheck=${Date.now()}`, {
+          cache: 'no-store',
+        });
+        const fText = fRes.ok ? (await fRes.text()).trim().toLowerCase() : '';
+        next.fileOk = fRes.ok && fText.includes(`google-site-verification: ${cleanHtmlFile.toLowerCase()}`);
+      }
+      setVerifyCheckResult(next);
+    } catch {
+      setVerifyCheckResult({ error: 'Tidak dapat mengecek status live dari browser.' });
+    } finally {
+      setVerifyChecking(false);
     }
   };
 
@@ -4069,12 +4125,80 @@ export function AdminPanelView({
 
             {/* Webmaster Verification & JSON-LD */}
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
-              <div>
-                <p className="text-xs font-bold text-[var(--primary-ink)]">3. Verifikasi Webmaster &amp; Schema.org (JSON-LD)</p>
-                <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
-                  Tempel <strong>kode saja</strong> atau <strong>kode HTML utuh</strong> (misalnya <code>&lt;meta name=&quot;google-site-verification&quot; content=&quot;...&quot; /&gt;</code>, format DNS TXT, atau nama file <code>googleXXXX.html</code>) — sistem otomatis mengekstrak kodenya.
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-[var(--primary-ink)]">3. Verifikasi Webmaster &amp; Schema.org (JSON-LD)</p>
+                  <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                    Tempel <strong>kode saja</strong> atau tag HTML utuh (<code>&lt;meta name=&quot;google-site-verification&quot; content=&quot;...&quot; /&gt;</code>) atau nama file <code>googleXXXX.html</code> — sistem otomatis mengekstrak kodenya.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={verifyChecking}
+                  onClick={handleCheckLiveVerification}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-teal-300/60 px-3 py-1.5 text-[11px] font-bold text-[var(--ink)] cursor-pointer disabled:opacity-60 transition shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${verifyChecking ? 'animate-spin' : ''}`} />
+                  {verifyChecking ? 'Mengecek...' : 'Cek Status Live'}
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-[11px] leading-relaxed text-amber-100 [html.theme-sepia_&]:text-amber-950 [html.theme-liquid_&]:text-amber-950 [html.theme-blush_&]:text-amber-950 [html.theme-sage_&]:text-amber-950 space-y-1">
+                <p className="font-bold flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                  Penting: Metode &ldquo;Penyedia nama domain&rdquo; (DNS TXT) tidak bisa lewat Admin Panel
+                </p>
+                <p className="opacity-95">
+                  DNS TXT hanya bisa dipasang langsung di panel DNS penyedia domain milik sendiri (subdomain <code>*.vercel.app</code> tidak mendukung DNS TXT). Di Google Search Console, pilih properti <strong>Awalan URL</strong> (mis. <code>https://lentera-ayat.vercel.app/</code>), lalu verifikasi memakai metode <strong>Tag HTML</strong> atau <strong>File HTML</strong> di bawah ini, kemudian klik <strong>Simpan SEO</strong>.
                 </p>
               </div>
+
+              {verifyCheckResult && (
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3 space-y-1.5 text-[11px]">
+                  {verifyCheckResult.error && (
+                    <p className="font-semibold text-rose-500">{verifyCheckResult.error}</p>
+                  )}
+                  {verifyCheckResult.metaOk !== undefined && (
+                    <p
+                      className={`font-semibold flex items-center gap-1.5 ${
+                        verifyCheckResult.metaOk
+                          ? 'text-emerald-600 dark:text-emerald-300'
+                          : 'text-amber-600 dark:text-amber-300'
+                      }`}
+                    >
+                      {verifyCheckResult.metaOk ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      {verifyCheckResult.metaOk
+                        ? 'Tag HTML <meta name="google-site-verification"> aktif di HTML mentah beranda!'
+                        : verifyCheckResult.metaFound
+                          ? `Tag HTML terdeteksi dengan kode berbeda (${verifyCheckResult.metaFound}). Klik Simpan SEO lalu deploy ulang.`
+                          : 'Tag HTML belum muncul di HTML mentah beranda. Pastikan sudah klik Simpan SEO, deploy ulang Vercel, dan env VITE_API_BASE di Vercel terisi.'}
+                    </p>
+                  )}
+                  {verifyCheckResult.fileOk !== undefined && (
+                    <p
+                      className={`font-semibold flex items-center gap-1.5 ${
+                        verifyCheckResult.fileOk
+                          ? 'text-emerald-600 dark:text-emerald-300'
+                          : 'text-amber-600 dark:text-amber-300'
+                      }`}
+                    >
+                      {verifyCheckResult.fileOk ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      {verifyCheckResult.fileOk
+                        ? `File ${verifyCheckResult.fileUrl} aktif dan siap diverifikasi Google!`
+                        : `File ${verifyCheckResult.fileUrl} belum mengembalikan isi verifikasi. Pastikan sudah Simpan SEO dan deploy ulang.`}
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="grid sm:grid-cols-3 gap-3">
                 <label className="block space-y-1">
                   <span className="text-xs font-bold text-[var(--ink)]">Google Search Console</span>

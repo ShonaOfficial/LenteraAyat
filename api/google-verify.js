@@ -54,5 +54,13 @@ export default async function handler(req, res) {
     }
   }
 
+  const envHtmlFile = String(process.env.GOOGLE_HTML_VERIFICATION_FILE || '')
+    .trim()
+    .toLowerCase();
+  if (envHtmlFile && envHtmlFile === requestedFile) {
+    res.status(200).send(`google-site-verification: ${envHtmlFile}`);
+    return;
+  }
+
   res.status(404).send('Not Found');
 }
