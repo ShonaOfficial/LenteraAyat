@@ -953,6 +953,7 @@ export const DEFAULT_QR_CONFIG = {
   enabled: true,
   apiBaseUrl: 'https://gariskode.my.id/api/qr',
   showLogo: true,
+  logoUrl: '',
   size: 240,
   fg: '06211F',
   bg: 'FFFFFF',

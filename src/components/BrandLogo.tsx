@@ -80,11 +80,15 @@ export function BrandLogo({ variant = 'badge', className = 'w-10 h-10' }: BrandL
   }
 
   return (
-    <img
-      src="/favicon.svg"
-      alt="Logo LenteraAyat"
-      className={`${className} object-contain shrink-0 select-none`}
-      draggable={false}
-    />
+    <span
+      className={`${className} inline-flex items-center justify-center overflow-hidden shrink-0 select-none bg-[#0a362b]`}
+    >
+      <img
+        src="/pwa-192x192.png"
+        alt="Logo LenteraAyat"
+        className="w-full h-full object-cover scale-[1.18] select-none"
+        draggable={false}
+      />
+    </span>
   );
 }

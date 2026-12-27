@@ -231,17 +231,32 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
     // Preload QR image (via server proxy so API key stays private & CORS is clean)
     let qrImg: HTMLImageElement | null = null;
     let logoImg: HTMLImageElement | null = null;
+    let usingDefaultLogo = false;
     if (qrCfg.enabled) {
       const qrEndpoint = `${CLOUDFLARE_API_BASE}/api/qr?data=${encodeURIComponent(fullShareUrl)}`;
-      const tasks: Array<Promise<HTMLImageElement | null>> = [
+      const customLogoUrl = (qrCfg.logoUrl || '').trim();
+      const loadLogoWithFallback = async (): Promise<HTMLImageElement | null> => {
+        if (customLogoUrl) {
+          const isExternalHttp = /^https?:\/\//i.test(customLogoUrl);
+          const customImg = await loadImageSafe(
+            customLogoUrl,
+            isExternalHttp ? 'anonymous' : undefined
+          );
+          if (customImg) {
+            usingDefaultLogo = false;
+            return customImg;
+          }
+        }
+        const defImg = await loadImageSafe('/pwa-192x192.png');
+        if (defImg) usingDefaultLogo = true;
+        return defImg;
+      };
+      const [loadedQr, loadedLogo] = await Promise.all([
         loadImageSafe(qrEndpoint, 'anonymous'),
-      ];
-      if (qrCfg.showLogo) {
-        tasks.push(loadImageSafe('/pwa-192x192.png'));
-      }
-      const results = await Promise.all(tasks);
-      qrImg = results[0] || null;
-      logoImg = results[1] || null;
+        qrCfg.showLogo ? loadLogoWithFallback() : Promise.resolve(null),
+      ]);
+      qrImg = loadedQr || null;
+      logoImg = loadedLogo || null;
     }
 
     if (seq !== renderSeqRef.current) return;
@@ -494,7 +509,13 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
           ctx.save();
           drawRoundedRect(ctx, bx, by, badgeSize, badgeSize, 6);
           ctx.clip();
-          ctx.drawImage(logoImg, bx, by, badgeSize, badgeSize);
+          const iw = logoImg.naturalWidth || badgeSize;
+          const ih = logoImg.naturalHeight || badgeSize;
+          const zoom = usingDefaultLogo ? 1.18 : 1;
+          const scale = Math.max(badgeSize / iw, badgeSize / ih) * zoom;
+          const dw = iw * scale;
+          const dh = ih * scale;
+          ctx.drawImage(logoImg, bx + (badgeSize - dw) / 2, by + (badgeSize - dh) / 2, dw, dh);
           ctx.restore();
         } else {
           drawRoundedRect(ctx, bx, by, badgeSize, badgeSize, 6);

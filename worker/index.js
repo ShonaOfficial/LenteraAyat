@@ -893,16 +893,30 @@ const VALID_CHAT_AUTO_DELETE = new Set(['off', '24h', '3d', '7d', '14d', '30d'])
 const CONTACT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const QR_HEX_RE = /^[0-9A-Fa-f]{6}$/;
 const QR_ECC_SET = new Set(['L', 'M', 'Q', 'H']);
+const MAX_QR_LOGO_DATA_URL_LEN = 250000;
 const DEFAULT_QR_CONFIG = {
   enabled: true,
   apiBaseUrl: 'https://gariskode.my.id/api/qr',
   showLogo: true,
+  logoUrl: '',
   size: 240,
   fg: '06211F',
   bg: 'FFFFFF',
   ecc: 'H',
   apiKey: '',
 };
+
+function sanitizeQrLogoUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('data:')) {
+    if (s.length <= MAX_QR_LOGO_DATA_URL_LEN && SAFE_QRIS_DATA_URL_RE.test(s)) {
+      return s;
+    }
+    return '';
+  }
+  return sanitizeSafeUrl(s);
+}
 
 function sanitizeQrHex(raw, fallback) {
   const cleaned = String(raw || '').replace(/^#/, '').trim().toUpperCase();
@@ -944,6 +958,7 @@ function sanitizeQrStoredConfig(raw, existing) {
     enabled: obj.enabled !== undefined ? Boolean(obj.enabled) : prev.enabled !== false,
     apiBaseUrl: sanitizeQrBaseUrl(obj.apiBaseUrl ?? prev.apiBaseUrl),
     showLogo: obj.showLogo !== undefined ? Boolean(obj.showLogo) : prev.showLogo !== false,
+    logoUrl: obj.logoUrl !== undefined ? sanitizeQrLogoUrl(obj.logoUrl) : sanitizeQrLogoUrl(prev.logoUrl),
     size,
     fg: sanitizeQrHex(obj.fg ?? prev.fg, DEFAULT_QR_CONFIG.fg),
     bg: sanitizeQrHex(obj.bg ?? prev.bg, DEFAULT_QR_CONFIG.bg),
@@ -959,6 +974,7 @@ function toPublicQrConfig(stored, envKey = '') {
     enabled: clean.enabled,
     apiBaseUrl: clean.apiBaseUrl,
     showLogo: clean.showLogo,
+    logoUrl: clean.logoUrl,
     size: clean.size,
     fg: clean.fg,
     bg: clean.bg,

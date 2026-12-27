@@ -459,6 +459,7 @@ export interface AppQrConfig {
   enabled: boolean;
   apiBaseUrl: string;
   showLogo: boolean;
+  logoUrl?: string;
   size: number;
   fg: string;
   bg: string;
@@ -471,6 +472,7 @@ export interface AppQrConfigInput {
   enabled?: boolean;
   apiBaseUrl?: string;
   showLogo?: boolean;
+  logoUrl?: string;
   size?: number;
   fg?: string;
   bg?: string;

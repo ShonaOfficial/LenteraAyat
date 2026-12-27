@@ -354,6 +354,8 @@ export function AdminPanelView({
   const [showQrApiKey, setShowQrApiKey] = useState(false);
   const [qrPreviewTick, setQrPreviewTick] = useState(0);
   const [qrPreviewError, setQrPreviewError] = useState(false);
+  const [qrLogoUploading, setQrLogoUploading] = useState(false);
+  const qrLogoFileInputRef = useRef<HTMLInputElement | null>(null);
   const [publisherPageTab, setPublisherPageTab] = useState<
     'about' | 'privacy' | 'terms' | 'tajwid' | 'sholat'
   >('about');
@@ -4548,6 +4550,19 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                 onToast('Format URL endpoint API QR tidak valid.');
                 return;
               }
+              const trimmedQrLogo = (qrConfig.logoUrl || '').trim();
+              if (trimmedQrLogo && !trimmedQrLogo.startsWith('data:')) {
+                try {
+                  const parsedLogo = new URL(trimmedQrLogo);
+                  if (parsedLogo.protocol !== 'https:') {
+                    onToast('URL logo QR harus diawali https://.');
+                    return;
+                  }
+                } catch {
+                  onToast('Format URL logo QR tidak valid.');
+                  return;
+                }
+              }
               const cleanFg = qrConfig.fg.replace(/^#/, '').trim().toUpperCase();
               const cleanBg = qrConfig.bg.replace(/^#/, '').trim().toUpperCase();
               const cleanSize = Math.min(500, Math.max(120, Math.round(Number(qrConfig.size) || DEFAULT_QR_CONFIG.size)));
@@ -4559,6 +4574,7 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                     enabled: qrConfig.enabled,
                     apiBaseUrl: trimmedQrUrl,
                     showLogo: qrConfig.showLogo,
+                    logoUrl: trimmedQrLogo,
                     size: cleanSize,
                     fg: /^[0-9A-F]{6}$/.test(cleanFg) ? cleanFg : DEFAULT_QR_CONFIG.fg,
                     bg: /^[0-9A-F]{6}$/.test(cleanBg) ? cleanBg : DEFAULT_QR_CONFIG.bg,
@@ -4945,6 +4961,152 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                 </button>
               </div>
 
+              {/* Upload Logo Tengah QR Code */}
+              <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-strong)] p-3.5 space-y-3">
+                <input
+                  ref={qrLogoFileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
+                      onToast('Pilih file logo berformat PNG, JPG, atau WebP.');
+                      return;
+                    }
+                    if (file.size > 3 * 1024 * 1024) {
+                      onToast('Ukuran file logo maksimal 3 MB.');
+                      return;
+                    }
+                    setQrLogoUploading(true);
+                    try {
+                      const dataUrl = await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onerror = () => reject(new Error('Gagal membaca file logo'));
+                        reader.onload = () => {
+                          const img = new Image();
+                          img.onerror = () => reject(new Error('File gambar tidak valid'));
+                          img.onload = () => {
+                            const maxSide = 256;
+                            const scale = Math.min(
+                              1,
+                              maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1)
+                            );
+                            const width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+                            const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+                            const canvas = document.createElement('canvas');
+                            canvas.width = width;
+                            canvas.height = height;
+                            const ctx = canvas.getContext('2d');
+                            if (!ctx) {
+                              reject(new Error('Canvas tidak tersedia'));
+                              return;
+                            }
+                            ctx.clearRect(0, 0, width, height);
+                            ctx.drawImage(img, 0, 0, width, height);
+
+                            const maxLen = 220_000;
+                            let out = canvas.toDataURL('image/png');
+                            if (out.length > maxLen) {
+                              out = canvas.toDataURL('image/webp', 0.9);
+                            }
+                            if (out.length > maxLen) {
+                              out = canvas.toDataURL('image/webp', 0.78);
+                            }
+                            if (out.length > 240_000) {
+                              reject(new Error('Ukuran logo masih terlalu besar setelah dikompres.'));
+                              return;
+                            }
+                            resolve(out);
+                          };
+                          img.src = String(reader.result || '');
+                        };
+                        reader.readAsDataURL(file);
+                      });
+                      setQrConfig((p) => ({
+                        ...p,
+                        logoUrl: dataUrl,
+                        showLogo: true,
+                        ecc: 'H',
+                      }));
+                      onToast('Logo QR berhasil dimuat. Klik Simpan Semua untuk menyimpan.');
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : 'Gagal memproses logo QR.');
+                    } finally {
+                      setQrLogoUploading(false);
+                    }
+                  }}
+                />
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-xl bg-white border border-[var(--border-subtle)] p-1 shrink-0 flex items-center justify-center overflow-hidden shadow-xs">
+                      <img
+                        src={(qrConfig.logoUrl || '').trim() || '/pwa-192x192.png'}
+                        alt="Pratinjau logo tengah QR"
+                        className={`w-full h-full rounded-lg ${
+                          (qrConfig.logoUrl || '').trim()
+                            ? 'object-contain'
+                            : 'object-cover scale-[1.18]'
+                        }`}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[var(--ink)]">Logo Tengah QR Code</p>
+                      <p className="text-[10.5px] text-[var(--ink-muted)] mt-0.5 leading-snug">
+                        {(qrConfig.logoUrl || '').trim()
+                          ? (qrConfig.logoUrl || '').startsWith('data:')
+                            ? 'Menggunakan logo unggahan (PNG/JPG/WebP, klik Simpan Semua).'
+                            : 'Menggunakan URL logo kustom.'
+                          : 'Menggunakan logo default LenteraAyat. Unggah PNG/JPG/WebP (maks. 3 MB) untuk mengganti.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={qrLogoUploading}
+                      onClick={() => qrLogoFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                    >
+                      <ImageUp className="w-3.5 h-3.5" />
+                      {qrLogoUploading
+                        ? 'Memproses...'
+                        : (qrConfig.logoUrl || '').trim()
+                          ? 'Ganti Logo'
+                          : 'Upload Logo'}
+                    </button>
+                    {(qrConfig.logoUrl || '').trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setQrConfig((p) => ({ ...p, logoUrl: '' }))}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-soft)] hover:bg-[var(--surface-muted)] px-3 py-2 text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer transition"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Default
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {!(qrConfig.logoUrl || '').startsWith('data:') && (
+                  <label className="block space-y-1 text-[11px]">
+                    <span className="font-semibold text-[var(--ink-muted)]">
+                      Atau tempel URL logo (<span className="font-mono">https://</span>, opsional)
+                    </span>
+                    <input
+                      type="url"
+                      value={qrConfig.logoUrl || ''}
+                      onChange={(e) => setQrConfig((p) => ({ ...p, logoUrl: e.target.value }))}
+                      placeholder="https://contoh.com/logo.png (kosongkan untuk logo default)"
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-soft)]/50 px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep font-mono"
+                    />
+                  </label>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="lg:col-span-2 space-y-3">
                   <label className="block space-y-1 text-xs">
@@ -5137,11 +5299,15 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                         />
                         {qrConfig.showLogo && (
                           <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                            <span className="w-7 h-7 rounded-md bg-white p-0.5 shadow-sm flex items-center justify-center">
+                            <span className="w-7 h-7 rounded-md bg-white p-0.5 shadow-sm flex items-center justify-center overflow-hidden">
                               <img
-                                src="/pwa-192x192.png"
+                                src={(qrConfig.logoUrl || '').trim() || '/pwa-192x192.png'}
                                 alt=""
-                                className="w-full h-full rounded object-cover"
+                                className={`w-full h-full rounded ${
+                                  (qrConfig.logoUrl || '').trim()
+                                    ? 'object-contain'
+                                    : 'object-cover scale-[1.18]'
+                                }`}
                               />
                             </span>
                           </span>
