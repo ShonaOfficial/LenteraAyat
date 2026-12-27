@@ -186,36 +186,36 @@ export function Sidebar({
 
   return (
     <>
-      {/* Mobile Top Bar */}
-      <header className="lg:hidden shrink-0 sticky top-0 z-40 px-3 pt-3 pb-1">
-        <div className="glass-panel rounded-2xl px-3.5 py-2.5 flex items-center justify-between">
+      {/* Floating Mobile Top Bar — only the nav panel itself floats over scrolling content */}
+      <header className="lg:hidden fixed top-0 inset-x-0 z-40 px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pointer-events-none">
+        <div className="pointer-events-auto la-floating-nav-bar rounded-2xl px-2.5 py-2 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => onSelectTab('home')}
-            className="flex items-center gap-2.5 text-left cursor-pointer"
+            className="flex items-center gap-2.5 min-w-0 text-left pl-0.5 cursor-pointer"
           >
-            <BrandLogo className="w-9 h-9 rounded-[25%] shadow-sm" />
-            <div>
-              <div className="font-bold text-sm text-[var(--ink)] leading-tight tracking-tight">
+            <BrandLogo className="w-9 h-9 rounded-[26%] shadow-sm shrink-0" />
+            <div className="min-w-0">
+              <div className="font-extrabold text-[14.5px] text-[var(--ink)] leading-none tracking-tight truncate">
                 Lentera<span className="text-[var(--primary-ink)]">Ayat</span>
               </div>
-              <div className="text-[9.5px] font-semibold text-[var(--ink-muted)] tracking-[0.14em] uppercase">
+              <div className="text-[9px] font-semibold text-[var(--ink-muted)] tracking-[0.13em] uppercase mt-1 truncate">
                 Dashboard Belajar
               </div>
             </div>
           </button>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             {onOpenInbox && (
               <button
                 type="button"
                 onClick={onOpenInbox}
                 aria-label="Pesan Langsung"
-                className="la-soft-btn relative p-2 rounded-xl text-[var(--primary-ink)] cursor-pointer"
+                className="la-soft-btn relative w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer"
               >
-                <MessageSquare className="w-5 h-5" />
+                <MessageSquare className="w-[18px] h-[18px]" />
                 {unreadDm > 0 && (
-                  <span className="animate-badge-pulse-amber absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9.5px] font-extrabold flex items-center justify-center shadow">
+                  <span className="animate-badge-pulse-amber absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9px] font-extrabold flex items-center justify-center shadow">
                     {unreadDm > 99 ? '99+' : unreadDm}
                   </span>
                 )}
@@ -226,11 +226,11 @@ export function Sidebar({
                 type="button"
                 onClick={onOpenNotifications}
                 aria-label="Notifikasi"
-                className="la-soft-btn relative p-2 rounded-xl text-[var(--primary-ink)] cursor-pointer"
+                className="la-soft-btn relative w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer"
               >
-                <Bell className="w-5 h-5" />
+                <Bell className="w-[18px] h-[18px]" />
                 {unreadNotif > 0 && (
-                  <span className="animate-badge-pulse-rose absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-extrabold flex items-center justify-center shadow">
+                  <span className="animate-badge-pulse-rose absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center shadow">
                     {unreadNotif > 99 ? '99+' : unreadNotif}
                   </span>
                 )}
@@ -240,9 +240,9 @@ export function Sidebar({
               type="button"
               onClick={onToggleMobile}
               aria-label="Buka Menu Sidebar"
-              className="la-soft-btn p-2 rounded-xl text-[var(--primary-ink)] cursor-pointer"
+              className="la-soft-btn w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer"
             >
-              {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              {mobileOpen ? <X className="w-[18px] h-[18px]" /> : <Menu className="w-[18px] h-[18px]" />}
             </button>
           </div>
         </div>
@@ -252,7 +252,7 @@ export function Sidebar({
       {mobileOpen && (
         <div
           onClick={onToggleMobile}
-          className="fixed inset-0 bg-black/60 z-40 lg:hidden backdrop-blur-sm"
+          className="fixed inset-0 bg-black/55 z-40 lg:hidden backdrop-blur-sm"
           aria-hidden="true"
         />
       )}
@@ -265,75 +265,77 @@ export function Sidebar({
       >
         {/* Top Brand & Scrollable Navigation */}
         <div className="flex flex-col flex-1 min-h-0">
-          {/* Brand Header (keeps exact BrandLogo unchanged) */}
-          <div className="flex items-center justify-between gap-2 px-1 pb-4 border-b border-[var(--border-subtle)]">
-            <button
-              type="button"
-              onClick={() => handlePick(() => onSelectTab('home'))}
-              className="flex items-center gap-3 text-left min-w-0 cursor-pointer"
-            >
-              <BrandLogo className="w-11 h-11 rounded-[25%] shadow-sm" />
-              <div className="min-w-0">
-                <div className="font-bold text-base text-[var(--ink)] tracking-tight leading-tight truncate">
-                  Lentera<span className="text-[var(--primary-ink)]">Ayat</span>
+          {/* Refined Sidebar Header */}
+          <div className="pb-3 border-b border-[var(--border-subtle)] space-y-3">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <button
+                type="button"
+                onClick={() => handlePick(() => onSelectTab('home'))}
+                className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
+              >
+                <BrandLogo className="w-10 h-10 rounded-[26%] shadow-sm shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-extrabold text-[15.5px] text-[var(--ink)] tracking-tight leading-none truncate">
+                    Lentera<span className="text-[var(--primary-ink)]">Ayat</span>
+                  </div>
+                  <p className="text-[9.5px] font-semibold text-[var(--ink-muted)] tracking-[0.13em] uppercase mt-1 truncate">
+                    Dashboard Belajar
+                  </p>
                 </div>
-                <p className="text-[10px] font-semibold text-[var(--ink-muted)] tracking-[0.14em] uppercase mt-0.5 truncate">
-                  Dashboard Belajar
-                </p>
+              </button>
+              <button
+                type="button"
+                onClick={onToggleMobile}
+                aria-label="Tutup Menu"
+                className="lg:hidden w-8 h-8 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-soft)]/50 flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer transition shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Quick Actions: Inbox & Notifications */}
+            {(onOpenInbox || onOpenNotifications) && (
+              <div className="grid grid-cols-2 gap-2">
+                {onOpenInbox && (
+                  <button
+                    type="button"
+                    onClick={() => handlePick(onOpenInbox)}
+                    className={`relative flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      activeTab === 'inbox'
+                        ? 'nav-item-active'
+                        : 'neu-inset text-[var(--ink)] hover:border-teal-300/35'
+                    }`}
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                    <span>Pesan</span>
+                    {unreadDm > 0 && (
+                      <span className="animate-badge-pulse-amber min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9px] font-extrabold flex items-center justify-center">
+                        {unreadDm > 99 ? '99+' : unreadDm}
+                      </span>
+                    )}
+                  </button>
+                )}
+                {onOpenNotifications && (
+                  <button
+                    type="button"
+                    onClick={() => handlePick(onOpenNotifications)}
+                    className="relative flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-bold neu-inset text-[var(--ink)] hover:border-amber-300/35 transition cursor-pointer"
+                  >
+                    <Bell className="w-3.5 h-3.5 shrink-0" />
+                    <span>Notif</span>
+                    {unreadNotif > 0 && (
+                      <span className="animate-badge-pulse-rose min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center">
+                        {unreadNotif > 99 ? '99+' : unreadNotif}
+                      </span>
+                    )}
+                  </button>
+                )}
               </div>
-            </button>
-            <button
-              type="button"
-              onClick={onToggleMobile}
-              aria-label="Tutup Menu"
-              className="lg:hidden p-1.5 rounded-xl text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-white/10 cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            )}
           </div>
 
-          {/* Desktop & Drawer Header Quick Actions: Inbox & Notifications */}
-          {(onOpenInbox || onOpenNotifications) && (
-            <div className="grid grid-cols-2 gap-2 pt-3 pb-1">
-              {onOpenInbox && (
-                <button
-                  type="button"
-                  onClick={() => handlePick(onOpenInbox)}
-                  className={`relative flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                    activeTab === 'inbox'
-                      ? 'nav-item-active'
-                      : 'neu-inset text-[var(--ink)] hover:border-teal-300/35'
-                  }`}
-                >
-                  <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                  <span>Pesan</span>
-                  {unreadDm > 0 && (
-                    <span className="animate-badge-pulse-amber min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9.5px] font-extrabold flex items-center justify-center">
-                      {unreadDm > 99 ? '99+' : unreadDm}
-                    </span>
-                  )}
-                </button>
-              )}
-              {onOpenNotifications && (
-                <button
-                  type="button"
-                  onClick={() => handlePick(onOpenNotifications)}
-                  className="relative flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-semibold neu-inset text-[var(--ink)] hover:border-amber-300/35 transition cursor-pointer"
-                >
-                  <Bell className="w-3.5 h-3.5 shrink-0" />
-                  <span>Notif</span>
-                  {unreadNotif > 0 && (
-                    <span className="animate-badge-pulse-rose min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-extrabold flex items-center justify-center">
-                      {unreadNotif > 99 ? '99+' : unreadNotif}
-                    </span>
-                  )}
-                </button>
-              )}
-            </div>
-          )}
-
           {/* Scrollable Navigation Links */}
-          <nav className="sidebar-scroll flex-1 overflow-y-auto pr-1 mt-4 space-y-5">
+          <nav className="sidebar-scroll flex-1 overflow-y-auto pr-1 mt-3 space-y-5">
             {/* UTAMA */}
             <div className="space-y-1.5">
               <div className="text-[10px] font-bold tracking-[0.14em] text-[var(--ink-muted)] opacity-80 px-3 mb-1.5 uppercase">

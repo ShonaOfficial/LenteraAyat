@@ -2020,7 +2020,11 @@ export default function App() {
 
       {/* Main Active View */}
       {!showCover && (
-      <main className="flex-1 min-w-0 min-h-0 overflow-hidden relative z-10">
+      <main
+        className={`flex-1 min-w-0 min-h-0 overflow-hidden relative z-10 ${
+          !isFullscreen ? 'la-main-with-mobile-nav' : ''
+        }`}
+      >
         {activeTab === 'home' && (
           <DashboardHomeView
             selectedCityId={selectedCityId}
