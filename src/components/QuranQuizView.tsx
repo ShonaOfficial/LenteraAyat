@@ -3,6 +3,7 @@ import { ArrowLeft, Play, RefreshCw, Square } from 'lucide-react';
 import { EQURAN_API } from '../data/constants';
 import type { Ayat, QuizMode, QuizQuestion, QuizScope, SurahDetail } from '../types';
 import { VolumeControl } from './VolumeControl';
+import { announceAudioPlay, subscribeOtherAudioPlay } from '../utils/audioHub';
 
 interface QuranQuizViewProps {
   currentSurah: SurahDetail | null;
@@ -67,9 +68,13 @@ export function QuranQuizView({
     setAudioPlaying(false);
   }, [flushStatTick]);
 
-  // Stop audio on unmount
+  // Stop audio on unmount or when another audio source starts playing
   useEffect(() => {
+    const unsub = subscribeOtherAudioPlay('quiz', () => {
+      stopAudio();
+    });
     return () => {
+      unsub();
       stopAudio();
     };
   }, [stopAudio]);
@@ -288,6 +293,7 @@ export function QuranQuizView({
       audioRef.current
         .play()
         .then(() => {
+          announceAudioPlay('quiz');
           setAudioPlaying(true);
           if (lastStatTickRef.current === 0) lastStatTickRef.current = Date.now();
         })

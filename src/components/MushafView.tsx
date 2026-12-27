@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { VolumeControl } from './VolumeControl';
+import { announceAudioPlay, subscribeOtherAudioPlay } from '../utils/audioHub';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
 import { ShareChoiceModal } from './modals/ShareChoiceModal';
 import {
@@ -273,8 +274,26 @@ export function MushafView({
       if (fallbackAudioRef.current && !fallbackAudioRef.current.paused) {
         fallbackAudioRef.current.pause();
       }
+      if (myAudioRef.current && !myAudioRef.current.paused) {
+        myAudioRef.current.pause();
+      }
     }
   }, [pauseSignal]);
+
+  // Pause Mushaf audio whenever another audio source starts playing
+  useEffect(() => {
+    return subscribeOtherAudioPlay('mushaf', () => {
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+      if (fallbackAudioRef.current && !fallbackAudioRef.current.paused) {
+        fallbackAudioRef.current.pause();
+      }
+      if (myAudioRef.current && !myAudioRef.current.paused) {
+        myAudioRef.current.pause();
+      }
+    });
+  }, []);
 
   // Pagination calculation
   const ayatPerPage = isMobile ? 5 : 4;
@@ -680,6 +699,7 @@ export function MushafView({
         fallbackAudioRef.current.pause();
         fallbackAudioRef.current.src = fallbackUrl;
         fallbackAudioRef.current.volume = clampedVolume;
+        announceAudioPlay('mushaf');
         fallbackAudioRef.current.play().catch(() => {});
         setActiveAyatNo(ayat.nomorAyat);
         onToast(`Memutar Ayat ${ayat.nomorAyat}`);
@@ -815,6 +835,7 @@ export function MushafView({
     if (!myAudioRef.current) myAudioRef.current = new Audio();
     myAudioRef.current.volume = clampedVolume;
     myAudioRef.current.src = url;
+    announceAudioPlay('mushaf');
     myAudioRef.current.play().catch(() => {});
   };
 
@@ -1285,6 +1306,7 @@ export function MushafView({
         preload="metadata"
         muted={clampedVolume === 0}
         onPlay={() => {
+          announceAudioPlay('mushaf');
           if (audioRef.current) audioRef.current.volume = clampedVolume;
           setIsPlaying(true);
           lastStatTickRef.current = Date.now();

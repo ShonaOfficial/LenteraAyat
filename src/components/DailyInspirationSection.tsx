@@ -38,6 +38,7 @@ import {
   splitArabicClusters,
 } from '../utils/helpers';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
+import { announceAudioPlay, subscribeOtherAudioPlay } from '../utils/audioHub';
 
 interface DailyInspirationSectionProps {
   qari: string;
@@ -632,6 +633,7 @@ export function DailyInspirationSection({
     };
 
     const handlePlaying = () => {
+      announceAudioPlay('daily');
       setAudioState((prev) =>
         prev.channel ? { ...prev, playing: true, buffering: false, error: null } : prev
       );
@@ -724,7 +726,15 @@ export function DailyInspirationSection({
     audio.addEventListener('ended', handleEnded);
     audio.addEventListener('error', handleError);
 
+    const unsubOtherAudio = subscribeOtherAudioPlay('daily', () => {
+      stopTartilLoop();
+      stopTickTimer(true);
+      audio.pause();
+      setAudioState((prev) => (prev.channel ? { ...prev, playing: false, buffering: false } : prev));
+    });
+
     return () => {
+      unsubOtherAudio();
       stopTartilLoop();
       stopTickTimer(true);
       audio.pause();

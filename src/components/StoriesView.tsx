@@ -32,6 +32,7 @@ import {
   writeJsonStorage,
 } from '../utils/helpers';
 import { VolumeControl } from './VolumeControl';
+import { announceAudioPlay, subscribeOtherAudioPlay } from '../utils/audioHub';
 
 interface StoriesViewProps {
   mode: 'nabi' | 'sahabat';
@@ -317,6 +318,12 @@ export function StoriesView({
     setAudioError(null);
     setMediaState('none');
   }, [setMediaState, stopSilenceAnchor]);
+
+  useEffect(() => {
+    return subscribeOtherAudioPlay('stories', () => {
+      stopAudio();
+    });
+  }, [stopAudio]);
 
   const pauseAudio = useCallback(() => {
     playGenRef.current += 1;
@@ -657,6 +664,7 @@ export function StoriesView({
         preload="auto"
         playsInline
         onPlay={() => {
+          announceAudioPlay('stories');
           setIsPlaying(true);
           setIsBuffering(false);
           setMediaState('playing');

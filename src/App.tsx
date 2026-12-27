@@ -20,7 +20,12 @@ import { MushafView } from './components/MushafView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { QiblaView } from './components/QiblaView';
 import { QuranQuizView } from './components/QuranQuizView';
+import { RuqyahMiniPlayer } from './components/RuqyahMiniPlayer';
 import { RuqyahView } from './components/RuqyahView';
+import {
+  INITIAL_RUQYAH_MINI_PLAYER_STATE,
+  type RuqyahMiniPlayerState,
+} from './utils/audioHub';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { SplashCover } from './components/SplashCover';
@@ -248,6 +253,32 @@ export default function App() {
   const [targetAyatJump, setTargetAyatJump] = useState<number | null>(null);
   const [autoPlayOnLoad, setAutoPlayOnLoad] = useState(false);
   const [pauseMurottalSignal, setPauseMurottalSignal] = useState(0);
+
+  // Persistent background Ruqyah player & floating mini media player
+  const [ruqyahMounted, setRuqyahMounted] = useState(false);
+  const [ruqyahPlayer, setRuqyahPlayer] = useState<RuqyahMiniPlayerState>(
+    INITIAL_RUQYAH_MINI_PLAYER_STATE
+  );
+  const [ruqyahToggleSig, setRuqyahToggleSig] = useState(0);
+  const [ruqyahStopSig, setRuqyahStopSig] = useState(0);
+  const [ruqyahPrevSig, setRuqyahPrevSig] = useState(0);
+  const [ruqyahNextSig, setRuqyahNextSig] = useState(0);
+  const [ruqyahSeekReq, setRuqyahSeekReq] = useState<{ id: number; time: number } | null>(null);
+  const ruqyahSeekSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (activeTab === 'ruqyah') {
+      setRuqyahMounted(true);
+    }
+  }, [activeTab]);
+
+  const showRuqyahMiniPlayer =
+    ruqyahPlayer.active && activeTab !== 'ruqyah' && !showCover;
+
+  const handleRuqyahSeek = useCallback((time: number) => {
+    ruqyahSeekSeqRef.current += 1;
+    setRuqyahSeekReq({ id: ruqyahSeekSeqRef.current, time });
+  }, []);
 
   // Bookmarks, Last Read, Khatam
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() =>
@@ -2023,7 +2054,7 @@ export default function App() {
       <main
         className={`flex-1 min-w-0 min-h-0 overflow-hidden relative z-10 ${
           !isFullscreen ? 'la-main-with-mobile-nav' : ''
-        }`}
+        } ${showRuqyahMiniPlayer ? 'la-has-mini-player' : ''}`}
       >
         {activeTab === 'home' && (
           <DashboardHomeView
@@ -2113,8 +2144,9 @@ export default function App() {
 
         {activeTab === 'iqra' && <IqraView onBack={() => setActiveTab('home')} />}
 
-        {activeTab === 'ruqyah' && (
+        {(ruqyahMounted || activeTab === 'ruqyah') && (
           <RuqyahView
+            visible={activeTab === 'ruqyah'}
             qari={prefs.ruqyahQari}
             onChangeQari={(ruqyahQari) => setPrefs((p) => ({ ...p, ruqyahQari }))}
             volume={prefs.volume ?? 1}
@@ -2128,6 +2160,12 @@ export default function App() {
             onBack={() => setActiveTab('home')}
             onPauseMurottal={() => setPauseMurottalSignal((n) => n + 1)}
             onMurottalTick={handleMurottalTick}
+            externalToggleSignal={ruqyahToggleSig}
+            externalStopSignal={ruqyahStopSig}
+            externalPrevSignal={ruqyahPrevSig}
+            externalNextSignal={ruqyahNextSig}
+            externalSeekRequest={ruqyahSeekReq}
+            onPlayerStateChange={setRuqyahPlayer}
           />
         )}
 
@@ -2546,6 +2584,19 @@ export default function App() {
           }))
         }
       />
+
+      {showRuqyahMiniPlayer && (
+        <RuqyahMiniPlayer
+          state={ruqyahPlayer}
+          withSidebar={!isFullscreen}
+          onOpenRuqyah={handleOpenRuqyah}
+          onTogglePlay={() => setRuqyahToggleSig((n) => n + 1)}
+          onPrev={() => setRuqyahPrevSig((n) => n + 1)}
+          onNext={() => setRuqyahNextSig((n) => n + 1)}
+          onSeek={handleRuqyahSeek}
+          onClose={() => setRuqyahStopSig((n) => n + 1)}
+        />
+      )}
 
       <TafsirModal
         open={tafsirModal.open}

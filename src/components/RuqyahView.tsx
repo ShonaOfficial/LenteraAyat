@@ -33,8 +33,18 @@ import {
   toArabicDigits,
 } from '../utils/helpers';
 import { VolumeControl } from './VolumeControl';
+import {
+  announceAudioPlay,
+  subscribeOtherAudioPlay,
+  type RuqyahMiniPlayerState,
+} from '../utils/audioHub';
+import {
+  ensureAyatSpectrum,
+  registerRuqyahLiveAudio,
+} from '../utils/audioSpectrum';
 
 interface RuqyahViewProps {
+  visible?: boolean;
   qari: string;
   onChangeQari: (q: string) => void;
   volume: number;
@@ -46,6 +56,12 @@ interface RuqyahViewProps {
   onBack: () => void;
   onPauseMurottal: () => void;
   onMurottalTick: (secondsDelta: number) => void;
+  externalToggleSignal?: number;
+  externalStopSignal?: number;
+  externalPrevSignal?: number;
+  externalNextSignal?: number;
+  externalSeekRequest?: { id: number; time: number } | null;
+  onPlayerStateChange?: (state: RuqyahMiniPlayerState) => void;
 }
 
 interface LoadedAyatState {
@@ -191,6 +207,7 @@ function getSafeVerseEndMs(
 }
 
 export function RuqyahView({
+  visible = true,
   qari,
   onChangeQari,
   volume,
@@ -202,6 +219,12 @@ export function RuqyahView({
   onBack,
   onPauseMurottal,
   onMurottalTick,
+  externalToggleSignal = 0,
+  externalStopSignal = 0,
+  externalPrevSignal = 0,
+  externalNextSignal = 0,
+  externalSeekRequest = null,
+  onPlayerStateChange,
 }: RuqyahViewProps) {
   const [catKey, setCatKey] = useState<RuqyahCategoryKey>('semua');
   const [trackIdx, setTrackIdx] = useState(0);
@@ -211,6 +234,7 @@ export function RuqyahView({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
+  const [hasActivatedAudio, setHasActivatedAudio] = useState(false);
   const [loading, setLoading] = useState(false);
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
 
@@ -290,6 +314,16 @@ export function RuqyahView({
   timingRef.current = activeTiming;
   const qariRef = useRef(qari);
   qariRef.current = qari;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const onPlayerStateChangeRef = useRef(onPlayerStateChange);
+  onPlayerStateChangeRef.current = onPlayerStateChange;
+
+  const lastExtToggleRef = useRef(externalToggleSignal);
+  const lastExtStopRef = useRef(externalStopSignal);
+  const lastExtPrevRef = useRef(externalPrevSignal);
+  const lastExtNextRef = useRef(externalNextSignal);
+  const lastExtSeekIdRef = useRef(externalSeekRequest?.id ?? 0);
 
   const syncReactCursor = useCallback((cur: PlaybackCursor) => {
     setCatKey(cur.catKey);
@@ -545,7 +579,9 @@ export function RuqyahView({
       if (!curTrack) return;
 
       onPauseMurottal();
+      announceAudioPlay('ruqyah');
       shouldPlayRef.current = true;
+      setHasActivatedAudio(true);
       setAudioNotice(null);
       setIsBuffering(true);
       setIsPlaying(true);
@@ -960,7 +996,7 @@ export function RuqyahView({
   // Smooth rAF loop for Tartil word/char/latin/arti highlight sync (pauses while screen off)
   const updateTartilFrame = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio || audio.paused || document.hidden) {
+    if (!audio || audio.paused || document.hidden || !visibleRef.current) {
       rafRef.current = null;
       return;
     }
@@ -1311,6 +1347,7 @@ export function RuqyahView({
       stopSilenceAnchor();
       setIsPlaying(false);
       setIsBuffering(false);
+      setHasActivatedAudio(false);
       setCurrentTime(0);
       setMediaPlaybackState('none');
       releaseWakeLock();
@@ -1679,6 +1716,181 @@ export function RuqyahView({
     }
   };
 
+  const stopAndDismiss = useCallback(() => {
+    flushStatTick();
+    playGenRef.current += 1;
+    shouldPlayRef.current = false;
+    clearTimers();
+    stopRaf();
+    clearTartilDomHighlights();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      try {
+        audioRef.current.currentTime = 0;
+      } catch {
+        // Ignore
+      }
+    }
+    stopSilenceAnchor();
+    setIsPlaying(false);
+    setIsBuffering(false);
+    setHasActivatedAudio(false);
+    setCurrentTime(0);
+    setMediaPlaybackState('none');
+    releaseWakeLock();
+  }, [
+    clearTartilDomHighlights,
+    clearTimers,
+    flushStatTick,
+    releaseWakeLock,
+    setMediaPlaybackState,
+    stopRaf,
+    stopSilenceAnchor,
+  ]);
+
+  // Stop & dismiss Ruqyah whenever any other audio source starts playing in the app
+  useEffect(() => {
+    return subscribeOtherAudioPlay('ruqyah', () => {
+      stopAndDismiss();
+    });
+  }, [stopAndDismiss]);
+
+  // Restart Tartil RAF cleanly when returning to the Ruqyah view while audio is playing
+  useEffect(() => {
+    if (visible && !document.hidden) {
+      const audio = audioRef.current;
+      if (audio && !audio.paused) {
+        stopRaf();
+        rafRef.current = requestAnimationFrame(updateTartilFrame);
+      }
+    } else if (!visible) {
+      stopRaf();
+    }
+  }, [visible, stopRaf, updateTartilFrame]);
+
+  // Keep refs to latest handlers so external mini-player signals never use stale closures
+  const togglePlayRef = useRef(togglePlay);
+  togglePlayRef.current = togglePlay;
+  const handleSeekRef = useRef(handleSeek);
+  handleSeekRef.current = handleSeek;
+  const handleSkipPrevRef = useRef(handleSkipPrev);
+  handleSkipPrevRef.current = handleSkipPrev;
+  const handleSkipNextRef = useRef(handleSkipNext);
+  handleSkipNextRef.current = handleSkipNext;
+  const stopAndDismissRef = useRef(stopAndDismiss);
+  stopAndDismissRef.current = stopAndDismiss;
+
+  useEffect(() => {
+    if (externalToggleSignal !== lastExtToggleRef.current) {
+      lastExtToggleRef.current = externalToggleSignal;
+      togglePlayRef.current();
+    }
+  }, [externalToggleSignal]);
+
+  useEffect(() => {
+    if (externalStopSignal !== lastExtStopRef.current) {
+      lastExtStopRef.current = externalStopSignal;
+      stopAndDismissRef.current();
+    }
+  }, [externalStopSignal]);
+
+  useEffect(() => {
+    if (externalPrevSignal !== lastExtPrevRef.current) {
+      lastExtPrevRef.current = externalPrevSignal;
+      handleSkipPrevRef.current();
+    }
+  }, [externalPrevSignal]);
+
+  useEffect(() => {
+    if (externalNextSignal !== lastExtNextRef.current) {
+      lastExtNextRef.current = externalNextSignal;
+      handleSkipNextRef.current();
+    }
+  }, [externalNextSignal]);
+
+  useEffect(() => {
+    if (externalSeekRequest && externalSeekRequest.id !== lastExtSeekIdRef.current) {
+      lastExtSeekIdRef.current = externalSeekRequest.id;
+      handleSeekRef.current(externalSeekRequest.time);
+    }
+  }, [externalSeekRequest]);
+
+  // Publish live Ruqyah mini-player state to App shell
+  const qariDisplayName = useMemo(
+    () => RUQYAH_QARI_OPTIONS.find((opt) => opt.id === qari)?.name || 'Qari Ruqyah',
+    [qari]
+  );
+
+  useEffect(() => {
+    if (!onPlayerStateChangeRef.current) return;
+    const shortQari = qariDisplayName.replace(/^Syaikh\s+/i, '');
+    const surahNum = track?.surah || 1;
+    onPlayerStateChangeRef.current({
+      active: hasActivatedAudio || isPlaying || isBuffering,
+      isPlaying,
+      isBuffering,
+      title: track?.label || 'Audio Ruqyah',
+      subtitle: `${shortQari} • QS. ${surahNum}:${targetAyatNo}`,
+      surahNumber: surahNum,
+      ayatNumber: targetAyatNo,
+      currentTime,
+      duration,
+    });
+  }, [
+    hasActivatedAudio,
+    isPlaying,
+    isBuffering,
+    track,
+    qariDisplayName,
+    targetAyatNo,
+    currentTime,
+    duration,
+  ]);
+
+  // Prefetch real vocal frequency spectrum for the active ayat (isolated CORS fetch, never touches main <audio>)
+  useEffect(() => {
+    if (!track || (!hasActivatedAudio && !isPlaying)) return;
+    ensureAyatSpectrum(qari, track.surah, targetAyatNo);
+  }, [qari, track, targetAyatNo, hasActivatedAudio, isPlaying]);
+
+  // Expose lightweight live clock to RuqyahMiniPlayer for 60fps audio-reactive equalizer bars
+  useEffect(() => {
+    const surahNum = track?.surah || 1;
+    registerRuqyahLiveAudio({
+      isPlaying,
+      isBuffering,
+      qari,
+      surah: surahNum,
+      ayat: targetAyatNo,
+      volume: clampedVolume,
+      getRelativeTimeSec: () => {
+        const audio = audioRef.current;
+        if (!audio) return 0;
+        const mode = activeModeRef.current;
+        const tm = timingRef.current;
+        if (mode?.kind === 'chapter' && tm) {
+          return Math.max(0, audio.currentTime - tm.timestampFrom / 1000);
+        }
+        return Math.max(0, audio.currentTime || 0);
+      },
+      getAyatDurationSec: () => {
+        const audio = audioRef.current;
+        const mode = activeModeRef.current;
+        const tm = timingRef.current;
+        if (mode?.kind === 'chapter' && tm) {
+          return Math.max(0.1, (tm.timestampTo - tm.timestampFrom) / 1000);
+        }
+        return audio && Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : 0.1;
+      },
+      getTiming: () => timingRef.current,
+    });
+    return () => {
+      registerRuqyahLiveAudio(null);
+    };
+  }, [isPlaying, isBuffering, qari, track, targetAyatNo, clampedVolume]);
+
   const handleSelectCategory = (key: RuqyahCategoryKey) => {
     if (key === catKey) return;
     const next: PlaybackCursor = { catKey: key, trackIdx: 0, ayatOffset: 0, repeatCount: 0 };
@@ -1834,19 +2046,21 @@ export function RuqyahView({
   };
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className={visible ? 'h-full overflow-y-auto' : 'hidden'} aria-hidden={!visible}>
       {/* Main recitation audio element — continuous stream, never calls .load() on swap */}
       <audio
         ref={audioRef}
         preload="auto"
         playsInline
         onPlay={() => {
+          announceAudioPlay('ruqyah');
+          setHasActivatedAudio(true);
           setIsPlaying(true);
           setIsBuffering(false);
           setMediaPlaybackState('playing');
           startSilenceAnchor();
           if (lastStatTickRef.current === 0) lastStatTickRef.current = Date.now();
-          if (!document.hidden) {
+          if (!document.hidden && visibleRef.current) {
             stopRaf();
             rafRef.current = requestAnimationFrame(updateTartilFrame);
           }
@@ -1860,7 +2074,7 @@ export function RuqyahView({
             time: audioRef.current?.currentTime || 0,
             at: Date.now(),
           };
-          if (!document.hidden) {
+          if (!document.hidden && visibleRef.current) {
             stopRaf();
             rafRef.current = requestAnimationFrame(updateTartilFrame);
           }
