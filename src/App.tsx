@@ -11,6 +11,7 @@ import { BookmarksModal } from './components/modals/BookmarksModal';
 import { IOSInstallModal } from './components/modals/IOSInstallModal';
 import { LoginModal } from './components/modals/LoginModal';
 import { NotificationsModal } from './components/modals/NotificationsModal';
+import { PublisherPageModal } from './components/modals/PublisherPageModal';
 import { SearchModal } from './components/modals/SearchModal';
 import { ShareToProfileModal } from './components/modals/ShareToProfileModal';
 import { SurahModal } from './components/modals/SurahModal';
@@ -36,6 +37,7 @@ import {
   DEFAULT_MENU_BADGES,
   DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
+  DEFAULT_PUBLISHER_CONFIG,
   DEFAULT_SEO_CONFIG,
   DEFAULT_SUPPORT_CONFIG,
   DOA_PRESETS,
@@ -63,6 +65,7 @@ import type {
   MenuBadge,
   MurottalStats,
   PublicUserProfile,
+  PublisherPageId,
   QuizMode,
   ShareToProfilePayload,
   SurahDetail,
@@ -324,7 +327,9 @@ export default function App() {
     menuOrder: DEFAULT_MENU_ORDER.map((item) => ({ ...item })),
     seo: { ...DEFAULT_SEO_CONFIG },
     community: { ...DEFAULT_COMMUNITY_CONFIG },
+    publisher: { ...DEFAULT_PUBLISHER_CONFIG },
   });
+  const [publisherModalPage, setPublisherModalPage] = useState<PublisherPageId | null>(null);
   const isAdmin = Boolean(cloudAuth.user?.isAdmin);
   const [mySubmissions, setMySubmissions] = useState<DzikirSubmission[]>([]);
   const [unreadDm, setUnreadDm] = useState(0);
@@ -465,8 +470,23 @@ export default function App() {
       !notificationsOpen &&
       !infoModal.open &&
       adSafeTabs.has(activeTab);
-    applySeoToHead(appConfig.seo, { allowAds });
-  }, [appConfig.seo, activeTab, showCover, loginModalOpen, notificationsOpen, infoModal.open]);
+    applySeoToHead(appConfig.seo, {
+      allowAds,
+      publisherName: appConfig.publisher?.siteName,
+      publisherUrl: appConfig.publisher?.siteUrl,
+      contactEmail: appConfig.publisher?.contactEmail,
+    });
+  }, [
+    appConfig.seo,
+    appConfig.publisher?.siteName,
+    appConfig.publisher?.siteUrl,
+    appConfig.publisher?.contactEmail,
+    activeTab,
+    showCover,
+    loginModalOpen,
+    notificationsOpen,
+    infoModal.open,
+  ]);
 
   const [tafsirModal, setTafsirModal] = useState<{
     open: boolean;
@@ -2051,6 +2071,8 @@ export default function App() {
               setPrefs((p) => ({ ...p, tartilSyncMode: !p.tartilSyncMode }))
             }
             onShareToProfile={(payload) => setShareToProfilePayload(payload)}
+            publisher={appConfig.publisher}
+            onOpenPublisherPage={(page) => setPublisherModalPage(page)}
             onToast={showToast}
           />
         )}
@@ -2556,6 +2578,14 @@ export default function App() {
       <IOSInstallModal
         open={pwaInstall.showIOSGuide}
         onClose={() => pwaInstall.setShowIOSGuide(false)}
+      />
+
+      <PublisherPageModal
+        open={publisherModalPage !== null}
+        pageId={publisherModalPage || 'tentang'}
+        publisher={appConfig.publisher}
+        onSelectPage={(page) => setPublisherModalPage(page)}
+        onClose={() => setPublisherModalPage(null)}
       />
 
       <NotificationsModal

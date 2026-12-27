@@ -830,3 +830,123 @@ export const DEFAULT_COMMUNITY_CONFIG = {
   chatAutoDelete: 'off' as 'off' | '24h' | '3d' | '7d' | '14d' | '30d',
 };
 
+export const DEFAULT_PUBLISHER_CONFIG = {
+  siteName: 'Lentera Ayat',
+  siteUrl: 'https://lentera-ayat.vercel.app',
+  contactEmail: '',
+  contactNote: 'Kami berupaya membalas pesan yang masuk dalam waktu 1–3 hari kerja.',
+  footerText:
+    "© 2026 LenteraAyat • Mushaf Al-Qur'an Digital & Edukasi Ibadah Berbahasa Indonesia",
+  supportBannerTitle: 'Gratis Tanpa Biaya Langganan',
+  supportBannerBody:
+    'Seluruh fitur utama LenteraAyat dapat diakses gratis tanpa biaya langganan. Jika Anda ingin mendukung operasional server dan pengembangan konten edukasi, silakan kunjungi menu Support.',
+  showGuidesSection: true,
+  showPolicyFooter: true,
+  aboutTitle: 'Tentang Lentera Ayat',
+  aboutBody: `Lentera Ayat adalah aplikasi web edukasi Islam dan Mushaf Al-Qur'an digital berbahasa Indonesia yang dibangun agar setiap Muslim dapat membaca Al-Qur'an, memahami kaidah tajwid, menjaga dzikir harian, dan mempelajari sejarah para Nabi serta Sahabat dengan antarmuka yang tenang, cepat, dan mudah digunakan di berbagai perangkat.
+
+Visi & Misi Kami
+• Menyediakan akses gratis ke Mushaf Al-Qur'an 30 Juz lengkap dengan teks Arab Utsmani, transliterasi Latin, terjemahan bahasa Indonesia, dan tafsir ringkas.
+• Membantu pembelajar pemula maupun menengah mengenali hukum bacaan Tajwid secara visual dan mengikuti irama bacaan Tartil dari qari pilihan.
+• Menghadirkan pendamping ibadah harian yang praktis: jadwal sholat kota di Indonesia, arah kiblat, kumpulan doa dan dzikir, tasbih digital, serta panduan ibadah.
+• Membangun komunitas belajar yang santun dan aman untuk saling berbagi doa, dzikir, dan ayat Al-Qur'an yang bermanfaat.
+
+Sumber Referensi & Akurasi Konten
+• Teks & Terjemahan Al-Qur'an: API publik eQuran.id yang merujuk pada terjemahan dan tafsir resmi berbahasa Indonesia.
+• Sinkronisasi Audio & Tartil Per Kata: Layanan audio Quran.com dan qari internasional bersanad.
+• Jadwal Sholat & Arah Kiblat: Perhitungan astronomis melalui layanan AlAdhan API serta rumus geodesi koordinat Ka'bah di Makkah.
+• Doa, Dzikir & Kisah Teladan: Disusun berdasarkan literatur Al-Qur'an, hadits sahih, dan sirah nabawiyah.
+
+Komitmen Kualitas & Iklan yang Bertanggung Jawab
+Lentera Ayat dapat diakses secara gratis oleh seluruh pengguna. Untuk mendukung biaya operasional server dan pengembangan konten edukasi berkelanjutan, kami dapat menampilkan iklan secara wajar hanya pada halaman yang berisi konten edukatif dan tidak mengganggu kekhusyukan membaca.`,
+  privacyTitle: 'Kebijakan Privasi',
+  privacyBody: `Privasi pengunjung merupakan prioritas utama bagi Lentera Ayat. Dokumen ini menjelaskan jenis informasi yang kami kumpulkan, bagaimana informasi tersebut digunakan, serta pilihan privasi Anda saat mengakses layanan kami.
+
+1. Informasi yang Kami Kumpulkan
+• Tanpa Login: Sebagian besar fitur dapat digunakan tanpa membuat akun. Preferensi bacaan (tema, ukuran huruf, penanda ayat, pilihan kota) disimpan secara lokal di perangkat Anda melalui localStorage.
+• Dengan Login Google (Opsional): Jika Anda masuk menggunakan akun Google untuk sinkronisasi cloud dan fitur komunitas, kami menerima nama, alamat email, serta foto profil dasar dari Google.
+• Data Komunitas: Doa/dzikir kustom yang Anda bagikan, komentar, tanda suka, permintaan pertemanan, dan kiriman profil disimpan di database layanan untuk mendukung interaksi antar pengguna.
+
+2. Penggunaan Cookie & Google AdSense
+• Vendor pihak ketiga, termasuk Google, menggunakan cookie untuk menayangkan iklan berdasarkan kunjungan Anda sebelumnya ke situs ini maupun situs lain di internet.
+• Anda dapat menonaktifkan iklan yang dipersonalisasi kapan saja melalui Pengaturan Iklan Google (adssettings.google.com) atau situs www.aboutads.info.
+• Iklan tidak ditampilkan pada halaman privat seperti kotak masuk pesan pribadi, pengaturan akun, atau panel pengelola.
+
+3. Keamanan & Penghapusan Data
+Kami menerapkan komunikasi terenkripsi (HTTPS) dan autentikasi sesi aman untuk melindungi data akun Anda. Anda dapat menghapus foto profil, kiriman profil, komentar, maupun meminta penghapusan akun melalui halaman Kontak apabila email pengelola resmi telah tersedia.
+
+4. Persetujuan & Perubahan Kebijakan
+Dengan menggunakan Lentera Ayat, Anda menyetujui Kebijakan Privasi ini. Pembaruan kebijakan dapat dilakukan sewaktu-waktu seiring pengembangan fitur dan kepatuhan regulasi.`,
+  termsTitle: 'Syarat & Ketentuan serta Disclaimer',
+  termsBody: `Dengan mengakses dan menggunakan situs Lentera Ayat, Anda memahami dan menyetujui syarat penggunaan berikut demi kenyamanan bersama.
+
+1. Tujuan Edukasi & Referensi Ibadah
+Seluruh materi pada Lentera Ayat disajikan sebagai sarana bantu belajar dan pengingat ibadah harian. Aplikasi ini tidak menggantikan bimbingan langsung dari guru Al-Qur'an, ustadz, atau ulama terpercaya, terutama untuk penguasaan makharijul huruf, fiqih lanjutan, dan hukum ibadah khusus.
+
+2. Pedoman Komunitas & Konten Pengguna
+• Dilarang mengunggah spam, promosi komersial tanpa izin, atau tautan berbahaya.
+• Dilarang menyebarkan ujaran kebencian, pelecehan, fitnah, atau bahasa kasar.
+• Dilarang mengubah atau menyebarkan teks ayat/doa yang menyesatkan atau bertentangan dengan ajaran yang sahih.
+Pengelola berhak memoderasi atau menghapus konten yang melanggar pedoman komunitas serta membatasi akses bagi akun yang melakukan pelanggaran berulang.
+
+3. Hak Kekayaan Intelektual & Ketersediaan Layanan
+Tampilan, struktur kode, dan artikel panduan original Lentera Ayat dilindungi hak cipta. Teks Al-Qur'an, terjemahan, audio murottal, dan jadwal sholat bersumber dari penyedia API publik tepercaya. Kami tidak bertanggung jawab atas gangguan sementara akibat pemeliharaan server, koneksi internet pengguna, atau layanan API pihak ketiga.`,
+  tajwidTitle: 'Panduan Lengkap Ilmu Tajwid Dasar untuk Pemula',
+  tajwidBody: `Secara bahasa, tajwid berarti memperindah atau memperbaiki. Secara istilah, ilmu tajwid adalah ilmu yang mempelajari cara melafalkan setiap huruf hijaiyah dari tempat keluarnya (makhraj) beserta sifat-sifat aslinya sehingga bacaan Al-Qur'an terdengar tertib, indah, dan sesuai tuntunan.
+
+1. Hukum Nun Sukun (نْ) dan Tanwin (ـً ـٍ ـٌ)
+• Izhar Halqi: Bertemu huruf tenggorokan (ء ه ع ح غ خ), dibaca jelas tanpa dengung tambahan. Contoh: مِنْ خَوْفٍ.
+• Idgham Bighunnah: Bertemu huruf ي ن م و dalam dua kata terpisah, dilebur disertai dengung 2 harakat. Contoh: مِنْ يَقُولُ.
+• Idgham Bilaghunnah: Bertemu huruf ل atau ر, dilebur tanpa dengung. Contoh: مِنْ رَبِّهِمْ.
+• Iqlab: Bertemu huruf ب, bunyi nun diganti mim samar disertai dengung 2 harakat. Contoh: مِنْ بَعْدِ.
+• Ikhfa Haqiqi: Bertemu 15 huruf ikhfa, disamarkan di antara izhar dan idgham disertai dengung 2 harakat. Contoh: مِنْ شَرِّ.
+
+2. Hukum Ghunnah (Dengung)
+Huruf nun bertasydid (نّ) dan mim bertasydid (مّ) wajib dibaca berdengung selama kurang lebih 2 harakat. Contoh: إِنَّ dan ثُمَّ.
+
+3. Hukum Mim Sukun (مْ)
+• Ikhfa Syafawi: Bertemu ب, dibaca samar dengan dengung.
+• Idgham Mimi: Bertemu م, dilebur menjadi satu mim bertasydid disertai dengung.
+• Izhar Syafawi: Bertemu 26 huruf lainnya, dibaca jelas.
+
+4. Hukum Qalqalah (Pantulan)
+Lima huruf qalqalah: ب ج د ط ق. Saat sukun di tengah kata disebut Qalqalah Sughra (pantulan ringan), dan saat waqaf di akhir kata disebut Qalqalah Kubra (pantulan kuat).
+
+5. Hukum Mad (Bacaan Panjang)
+• Mad Thabi'i (Asli): 2 harakat.
+• Mad Wajib Muttashil & Mad Jaiz Munfashil: 4–5 harakat.
+• Mad Aridh Lissukun: 2, 4, atau 6 harakat secara konsisten saat waqaf.
+• Mad Lazim: 6 harakat.
+
+Mulailah berlatih satu halaman per hari dengan fitur penanda warna Tajwid dan audio Tartil di Lentera Ayat, lalu sempatkan talaqqi kepada guru Al-Qur'an.`,
+  sholatTitle: 'Panduan Sholat Fardhu, Wudhu & Dzikir Sesudah Sholat',
+  sholatBody: `Sholat lima waktu merupakan tiang agama dan ibadah wajib utama. Memahami urutan wudhu, waktu sholat, rukun sholat, dan dzikir setelah salam membantu menjaga kekhusyukan ibadah harian.
+
+1. Urutan Wudhu yang Benar
+• Niat wudhu di dalam hati dan membaca bismillah.
+• Membasuh telapak tangan hingga pergelangan 3 kali.
+• Berkumur dan membersihkan lubang hidung (istinsyaq) 3 kali.
+• Membasuh seluruh wajah 3 kali.
+• Membasuh kedua tangan hingga siku 3 kali (dahulukan kanan).
+• Mengusap sebagian atau seluruh kepala lalu kedua telinga.
+• Membasuh kedua kaki hingga mata kaki 3 kali secara menyeluruh.
+• Membaca doa setelah wudhu dengan tenang dan tertib.
+
+2. Waktu & Jumlah Rakaat Sholat Fardhu
+• Subuh: 2 rakaat (fajar shadiq hingga terbit matahari).
+• Dzuhur: 4 rakaat (matahari tergelincir hingga Ashar).
+• Ashar: 4 rakaat (hingga matahari terbenam).
+• Maghrib: 3 rakaat (matahari terbenam hingga hilangnya mega merah).
+• Isya: 4 rakaat (hilangnya mega merah hingga terbit fajar).
+
+3. Ringkasan Rukun Sholat
+Niat, berdiri bagi yang mampu, takbiratul ihram, membaca Surah Al-Fatihah di tiap rakaat, ruku', i'tidal, sujud dua kali, duduk di antara dua sujud, duduk tasyahud akhir beserta shalawat atas Nabi SAW, dan mengucapkan salam ke kanan dan kiri dengan tertib serta thuma'ninah.
+
+4. Dzikir Singkat Sesudah Sholat
+• Astaghfirullāhal-'azhīm (3 kali).
+• Subhānallāh (33x), Alhamdulillāh (33x), dan Allāhu Akbar (33x).
+• Dilanjutkan kalimat tauhid dan Ayat Kursi (QS. Al-Baqarah: 255).`,
+  updatedAt: '',
+};
+
+

@@ -424,6 +424,37 @@ export interface AppCommunityConfig {
   chatAutoDelete?: ChatAutoDeleteOption;
 }
 
+export type PublisherPageId =
+  | 'tentang'
+  | 'kebijakan-privasi'
+  | 'syarat-ketentuan'
+  | 'kontak'
+  | 'panduan-tajwid'
+  | 'panduan-sholat';
+
+export interface AppPublisherConfig {
+  siteName: string;
+  siteUrl: string;
+  contactEmail: string;
+  contactNote: string;
+  footerText: string;
+  supportBannerTitle: string;
+  supportBannerBody: string;
+  showGuidesSection: boolean;
+  showPolicyFooter: boolean;
+  aboutTitle: string;
+  aboutBody: string;
+  privacyTitle: string;
+  privacyBody: string;
+  termsTitle: string;
+  termsBody: string;
+  tajwidTitle: string;
+  tajwidBody: string;
+  sholatTitle: string;
+  sholatBody: string;
+  updatedAt?: string;
+}
+
 export interface AppConfig {
   announcement: AppAnnouncement;
   changelog: AppChangelog;
@@ -433,6 +464,7 @@ export interface AppConfig {
   menuOrder: AppMenuItemConfig[];
   seo: AppSeoConfig;
   community?: AppCommunityConfig;
+  publisher?: AppPublisherConfig;
 }
 
 export interface AdminUserRow {
@@ -673,6 +705,7 @@ export interface AdminOverviewData {
   menuOrder: AppMenuItemConfig[];
   seo: AppSeoConfig;
   community?: AppCommunityConfig;
+  publisher?: AppPublisherConfig;
   submissions?: DzikirSubmission[];
   commentReports?: CommentReport[];
   profileReports?: ProfileReport[];

@@ -240,7 +240,12 @@ function setCanonicalLink(url: string): void {
  */
 export function applySeoToHead(
   seo: AppSeoConfig,
-  options?: { allowAds?: boolean }
+  options?: {
+    allowAds?: boolean;
+    publisherName?: string;
+    publisherUrl?: string;
+    contactEmail?: string;
+  }
 ): void {
   if (typeof document === 'undefined' || !seo) return;
   const allowAds = options?.allowAds !== false;
@@ -303,16 +308,28 @@ export function applySeoToHead(
   // Schema.org JSON-LD (safe textContent serialization)
   const existingJsonLd = document.head.querySelector('#la-jsonld');
   if (seo.enableJsonLd !== false) {
+    const pubEmail = (options?.contactEmail || '').trim();
+    const validPubEmail = Boolean(pubEmail && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(pubEmail));
+    const pubUrl =
+      options?.publisherUrl && isSafeHttpUrl(options.publisherUrl)
+        ? options.publisherUrl.trim()
+        : canonical;
     const schema = {
       '@context': 'https://schema.org',
       '@type': 'WebApplication',
       name: seo.ogSiteName || title || 'Lentera Ayat',
-      applicationCategory: 'LifestyleApplication',
+      applicationCategory: 'EducationalApplication',
       operatingSystem: 'All',
       inLanguage: lang || 'id',
       url: canonical,
       description: desc,
       ...(ogImg ? { image: ogImg } : {}),
+      publisher: {
+        '@type': 'Organization',
+        name: (options?.publisherName || seo.ogSiteName || 'Lentera Ayat').trim(),
+        url: pubUrl,
+        ...(validPubEmail ? { email: pubEmail } : {}),
+      },
       offers: {
         '@type': 'Offer',
         price: '0',

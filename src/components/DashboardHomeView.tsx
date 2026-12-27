@@ -35,10 +35,12 @@ import { DEFAULT_MENU_BADGES } from '../data/constants';
 import type {
   AppAnnouncement,
   AppMenuItemConfig,
+  AppPublisherConfig,
   CloudAuth,
   KhatamState,
   LastRead,
   MenuBadge,
+  PublisherPageId,
   ShareToProfilePayload,
   TabId,
 } from '../types';
@@ -111,6 +113,8 @@ interface DashboardHomeViewProps {
   tartilSyncMode?: boolean;
   onToggleTartilSync?: () => void;
   onShareToProfile?: (payload: ShareToProfilePayload) => void;
+  publisher?: AppPublisherConfig;
+  onOpenPublisherPage?: (page: PublisherPageId) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -144,6 +148,8 @@ export function DashboardHomeView({
   tartilSyncMode = true,
   onToggleTartilSync,
   onShareToProfile,
+  publisher,
+  onOpenPublisherPage,
   onToast,
 }: DashboardHomeViewProps) {
   const [calendarMode, setCalendarMode] = useState<'hijri' | 'masehi'>('hijri');
@@ -839,54 +845,68 @@ export function DashboardHomeView({
           )}
         </section>
 
-        {/* Panduan & Artikel Edukasi Pilihan (Crawlable Static HTML) */}
-        <section className="glass-panel rounded-[26px] p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-lg sm:text-xl font-bold text-[var(--primary-ink)] tracking-tight">
-                Panduan &amp; Artikel Edukasi
-              </h2>
-              <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                Bacaan ringkas berbahasa Indonesia untuk memperdalam tajwid dan tata cara ibadah harian.
-              </p>
+        {/* Panduan & Artikel Edukasi Pilihan (Crawlable Static HTML + Live Admin Preview) */}
+        {publisher?.showGuidesSection !== false && (
+          <section className="glass-panel rounded-[26px] p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold text-[var(--primary-ink)] tracking-tight">
+                  Panduan &amp; Artikel Edukasi
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  Bacaan ringkas berbahasa Indonesia untuk memperdalam tajwid dan tata cara ibadah harian.
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <a
-              href="/panduan-tajwid.html"
-              className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--primary)] p-4 flex items-start gap-3 transition no-underline"
-            >
-              <span className="w-10 h-10 rounded-xl icon-neu-box flex items-center justify-center text-[var(--primary-ink)] shrink-0">
-                <BookText className="w-5 h-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors">
-                  Panduan Lengkap Ilmu Tajwid Dasar
-                </h3>
-                <p className="text-xs text-[var(--ink-muted)] mt-1 leading-relaxed">
-                  Hukum nun sukun, tanwin, mim sukun, mad, ghunnah, dan qalqalah lengkap dengan contoh lafaz Arab.
-                </p>
-              </div>
-            </a>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <a
+                href="/panduan-tajwid.html"
+                onClick={(e) => {
+                  if (onOpenPublisherPage) {
+                    e.preventDefault();
+                    onOpenPublisherPage('panduan-tajwid');
+                  }
+                }}
+                className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--primary)] p-4 flex items-start gap-3 transition no-underline"
+              >
+                <span className="w-10 h-10 rounded-xl icon-neu-box flex items-center justify-center text-[var(--primary-ink)] shrink-0">
+                  <BookText className="w-5 h-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors">
+                    {publisher?.tajwidTitle || 'Panduan Lengkap Ilmu Tajwid Dasar'}
+                  </h3>
+                  <p className="text-xs text-[var(--ink-muted)] mt-1 leading-relaxed">
+                    Hukum nun sukun, tanwin, mim sukun, mad, ghunnah, dan qalqalah lengkap dengan contoh lafaz Arab.
+                  </p>
+                </div>
+              </a>
 
-            <a
-              href="/panduan-sholat.html"
-              className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--primary)] p-4 flex items-start gap-3 transition no-underline"
-            >
-              <span className="w-10 h-10 rounded-xl icon-neu-box flex items-center justify-center text-[var(--primary-ink)] shrink-0">
-                <BookOpen className="w-5 h-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors">
-                  Panduan Sholat Fardhu, Wudhu &amp; Dzikir
-                </h3>
-                <p className="text-xs text-[var(--ink-muted)] mt-1 leading-relaxed">
-                  Urutan wudhu yang benar, rukun sholat lima waktu, serta bacaan dzikir sesudah sholat.
-                </p>
-              </div>
-            </a>
-          </div>
-        </section>
+              <a
+                href="/panduan-sholat.html"
+                onClick={(e) => {
+                  if (onOpenPublisherPage) {
+                    e.preventDefault();
+                    onOpenPublisherPage('panduan-sholat');
+                  }
+                }}
+                className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--primary)] p-4 flex items-start gap-3 transition no-underline"
+              >
+                <span className="w-10 h-10 rounded-xl icon-neu-box flex items-center justify-center text-[var(--primary-ink)] shrink-0">
+                  <BookOpen className="w-5 h-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors">
+                    {publisher?.sholatTitle || 'Panduan Sholat Fardhu, Wudhu & Dzikir'}
+                  </h3>
+                  <p className="text-xs text-[var(--ink-muted)] mt-1 leading-relaxed">
+                    Urutan wudhu yang benar, rukun sholat lima waktu, serta bacaan dzikir sesudah sholat.
+                  </p>
+                </div>
+              </a>
+            </div>
+          </section>
+        )}
 
         {/* Bottom Support Banner (keeps exact BrandLogo unchanged) */}
         <section className="glass-panel rounded-[26px] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -894,10 +914,11 @@ export function DashboardHomeView({
             <BrandLogo className="w-12 h-12 rounded-[25%] shadow-sm" />
             <div>
               <h3 className="font-bold text-sm sm:text-base text-[var(--ink)]">
-                Gratis Tanpa Biaya Langganan
+                {publisher?.supportBannerTitle || 'Gratis Tanpa Biaya Langganan'}
               </h3>
               <p className="text-xs text-[var(--ink-muted)] mt-0.5 max-w-2xl">
-                Seluruh fitur utama LenteraAyat dapat diakses gratis tanpa biaya langganan. Jika Anda ingin mendukung operasional server dan pengembangan konten edukasi, silakan kunjungi menu Support.
+                {publisher?.supportBannerBody ||
+                  'Seluruh fitur utama LenteraAyat dapat diakses gratis tanpa biaya langganan. Jika Anda ingin mendukung operasional server dan pengembangan konten edukasi, silakan kunjungi menu Support.'}
               </p>
             </div>
           </div>
@@ -912,31 +933,40 @@ export function DashboardHomeView({
         </section>
 
         <footer className="text-center text-[11.5px] text-[var(--ink-muted)] pb-4 space-y-2">
-          <nav
-            aria-label="Informasi & Kebijakan Situs"
-            className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 font-semibold"
-          >
-            <a href="/tentang.html" className="hover:text-[var(--primary-ink)] transition-colors">
-              Tentang Kami
-            </a>
-            <a href="/panduan-tajwid.html" className="hover:text-[var(--primary-ink)] transition-colors">
-              Panduan Tajwid
-            </a>
-            <a href="/panduan-sholat.html" className="hover:text-[var(--primary-ink)] transition-colors">
-              Panduan Sholat
-            </a>
-            <a href="/kebijakan-privasi.html" className="hover:text-[var(--primary-ink)] transition-colors">
-              Kebijakan Privasi
-            </a>
-            <a href="/syarat-ketentuan.html" className="hover:text-[var(--primary-ink)] transition-colors">
-              Syarat &amp; Ketentuan
-            </a>
-            <a href="/kontak.html" className="hover:text-[var(--primary-ink)] transition-colors">
-              Kontak
-            </a>
-          </nav>
+          {publisher?.showPolicyFooter !== false && (
+            <nav
+              aria-label="Informasi & Kebijakan Situs"
+              className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 font-semibold"
+            >
+              {(
+                [
+                  { id: 'tentang', href: '/tentang.html', label: 'Tentang Kami' },
+                  { id: 'panduan-tajwid', href: '/panduan-tajwid.html', label: 'Panduan Tajwid' },
+                  { id: 'panduan-sholat', href: '/panduan-sholat.html', label: 'Panduan Sholat' },
+                  { id: 'kebijakan-privasi', href: '/kebijakan-privasi.html', label: 'Kebijakan Privasi' },
+                  { id: 'syarat-ketentuan', href: '/syarat-ketentuan.html', label: 'Syarat & Ketentuan' },
+                  { id: 'kontak', href: '/kontak.html', label: 'Kontak' },
+                ] as const
+              ).map((item) => (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  onClick={(e) => {
+                    if (onOpenPublisherPage) {
+                      e.preventDefault();
+                      onOpenPublisherPage(item.id);
+                    }
+                  }}
+                  className="hover:text-[var(--primary-ink)] transition-colors"
+                >
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+          )}
           <p className="opacity-85">
-            &copy; 2026 LenteraAyat &bull; Mushaf Al-Qur&apos;an Digital &amp; Edukasi Ibadah Berbahasa Indonesia
+            {publisher?.footerText ||
+              "© 2026 LenteraAyat • Mushaf Al-Qur'an Digital & Edukasi Ibadah Berbahasa Indonesia"}
           </p>
         </footer>
       </div>

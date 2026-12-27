@@ -1,4 +1,9 @@
-import { CLOUDFLARE_API_BASE, DEFAULT_COMMUNITY_CONFIG, DEFAULT_SEO_CONFIG } from '../data/constants';
+import {
+  CLOUDFLARE_API_BASE,
+  DEFAULT_COMMUNITY_CONFIG,
+  DEFAULT_PUBLISHER_CONFIG,
+  DEFAULT_SEO_CONFIG,
+} from '../data/constants';
 import type {
   AdminOverviewData,
   AppAnnouncement,
@@ -9,6 +14,7 @@ import type {
   AppMemorialConfig,
   AppMenuItemConfig,
   AppNotification,
+  AppPublisherConfig,
   AppSeoConfig,
   AppSupportConfig,
   BlockedUserItem,
@@ -265,6 +271,52 @@ export async function logoutWorker(token: string): Promise<void> {
   }
 }
 
+function mergePublisherConfig(raw?: Partial<AppPublisherConfig>): AppPublisherConfig {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const pickBody = (val: unknown, fallback: string) =>
+    typeof val === 'string' && val.trim().length > 0 ? val : fallback;
+  return {
+    siteName:
+      typeof src.siteName === 'string' && src.siteName.trim()
+        ? src.siteName
+        : DEFAULT_PUBLISHER_CONFIG.siteName,
+    siteUrl:
+      typeof src.siteUrl === 'string' && src.siteUrl.trim()
+        ? src.siteUrl
+        : DEFAULT_PUBLISHER_CONFIG.siteUrl,
+    contactEmail: typeof src.contactEmail === 'string' ? src.contactEmail.trim() : '',
+    contactNote:
+      typeof src.contactNote === 'string'
+        ? src.contactNote
+        : DEFAULT_PUBLISHER_CONFIG.contactNote,
+    footerText:
+      typeof src.footerText === 'string' && src.footerText.trim()
+        ? src.footerText
+        : DEFAULT_PUBLISHER_CONFIG.footerText,
+    supportBannerTitle:
+      typeof src.supportBannerTitle === 'string' && src.supportBannerTitle.trim()
+        ? src.supportBannerTitle
+        : DEFAULT_PUBLISHER_CONFIG.supportBannerTitle,
+    supportBannerBody:
+      typeof src.supportBannerBody === 'string' && src.supportBannerBody.trim()
+        ? src.supportBannerBody
+        : DEFAULT_PUBLISHER_CONFIG.supportBannerBody,
+    showGuidesSection: src.showGuidesSection !== false,
+    showPolicyFooter: src.showPolicyFooter !== false,
+    aboutTitle: pickBody(src.aboutTitle, DEFAULT_PUBLISHER_CONFIG.aboutTitle),
+    aboutBody: pickBody(src.aboutBody, DEFAULT_PUBLISHER_CONFIG.aboutBody),
+    privacyTitle: pickBody(src.privacyTitle, DEFAULT_PUBLISHER_CONFIG.privacyTitle),
+    privacyBody: pickBody(src.privacyBody, DEFAULT_PUBLISHER_CONFIG.privacyBody),
+    termsTitle: pickBody(src.termsTitle, DEFAULT_PUBLISHER_CONFIG.termsTitle),
+    termsBody: pickBody(src.termsBody, DEFAULT_PUBLISHER_CONFIG.termsBody),
+    tajwidTitle: pickBody(src.tajwidTitle, DEFAULT_PUBLISHER_CONFIG.tajwidTitle),
+    tajwidBody: pickBody(src.tajwidBody, DEFAULT_PUBLISHER_CONFIG.tajwidBody),
+    sholatTitle: pickBody(src.sholatTitle, DEFAULT_PUBLISHER_CONFIG.sholatTitle),
+    sholatBody: pickBody(src.sholatBody, DEFAULT_PUBLISHER_CONFIG.sholatBody),
+    updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
+  };
+}
+
 export async function fetchAppConfig(): Promise<AppConfig | null> {
   try {
     const res = await fetchWithTimeout(
@@ -284,6 +336,7 @@ export async function fetchAppConfig(): Promise<AppConfig | null> {
       menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
       seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
       community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
+      publisher: mergePublisherConfig(data.publisher),
     };
   } catch {
     return null;
@@ -321,6 +374,7 @@ export async function fetchAdminOverview(token: string): Promise<AdminOverviewDa
     menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
     seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
     community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
+    publisher: mergePublisherConfig(data.publisher),
     submissions: Array.isArray(data.submissions) ? data.submissions : [],
     commentReports: Array.isArray(data.commentReports) ? data.commentReports : [],
     profileReports: Array.isArray(data.profileReports) ? data.profileReports : [],
@@ -338,6 +392,7 @@ export async function saveAdminSettings(
     menuOrder?: AppMenuItemConfig[];
     seo?: AppSeoConfig;
     community?: AppCommunityConfig;
+    publisher?: AppPublisherConfig;
   }
 ): Promise<AppConfig> {
   if (!token) throw new Error('TOKEN_EXPIRED');
@@ -370,6 +425,7 @@ export async function saveAdminSettings(
     menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
     seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
     community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
+    publisher: mergePublisherConfig(data.publisher),
   };
 }
 

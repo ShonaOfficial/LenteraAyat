@@ -58,8 +58,8 @@
 
         <div class="contact-box">
           <p style="margin:0 0 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:0.1em;font-weight:700;">Email Pengelola Resmi</p>
-          <a href="mailto:shonatujuhbelasofficial@gmail.com">shonatujuhbelasofficial@gmail.com</a>
-          <p style="margin:10px 0 0;font-size:13.5px;color:var(--muted);">Situs resmi: <a href="https://lentera-ayat.vercel.app/">https://lentera-ayat.vercel.app/</a></p>
+          <p id="la-contact-email-slot" style="margin:0;color:var(--muted);font-style:italic;">Belum diatur oleh pengelola.</p>
+          <p style="margin:10px 0 0;font-size:13.5px;color:var(--muted);">Situs resmi: <a id="la-site-url-link" href="https://lentera-ayat.vercel.app/">https://lentera-ayat.vercel.app/</a></p>
         </div>
 
         <h2>Kapan Anda Perlu Menghubungi Kami?</h2>
@@ -70,11 +70,11 @@
           <li><strong>Kerja Sama &amp; Saran Pengembangan:</strong> Ide materi edukasi, artikel panduan ibadah, atau perbaikan kenyamanan pembaca.</li>
         </ul>
 
-        <p>Kami berupaya membalas pesan yang masuk dalam waktu 1–3 hari kerja.</p>
+        <p id="la-contact-note">Kami berupaya membalas pesan yang masuk dalam waktu 1–3 hari kerja.</p>
       </main>
 
       <footer>
-        <span>&copy; 2026 Lentera Ayat.</span>
+        <span id="la-footer-text">&copy; 2026 Lentera Ayat.</span>
         <span>
           <a href="/tentang.html">Tentang Kami</a> &middot;
           <a href="/kebijakan-privasi.html">Kebijakan Privasi</a> &middot;
@@ -82,5 +82,39 @@
         </span>
       </footer>
     </div>
+    <script>
+      (function () {
+        if (!window.fetch) return;
+        fetch('/api/config', { headers: { Accept: 'application/json' } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) {
+            var p = d && d.publisher;
+            if (!p || typeof p !== 'object') return;
+            var email = typeof p.contactEmail === 'string' ? p.contactEmail.trim() : '';
+            var slot = document.getElementById('la-contact-email-slot');
+            if (slot && email && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+              slot.textContent = '';
+              slot.style.fontStyle = 'normal';
+              var a = document.createElement('a');
+              a.setAttribute('href', 'mailto:' + email);
+              a.textContent = email;
+              slot.appendChild(a);
+            }
+            var siteUrl = typeof p.siteUrl === 'string' ? p.siteUrl.trim() : '';
+            var urlEl = document.getElementById('la-site-url-link');
+            if (urlEl && /^https?:\/\//i.test(siteUrl)) {
+              urlEl.setAttribute('href', siteUrl);
+              urlEl.textContent = siteUrl;
+            }
+            var note = typeof p.contactNote === 'string' ? p.contactNote.trim() : '';
+            var noteEl = document.getElementById('la-contact-note');
+            if (noteEl && note) noteEl.textContent = note;
+            var ft = typeof p.footerText === 'string' ? p.footerText.trim() : '';
+            var ftEl = document.getElementById('la-footer-text');
+            if (ftEl && ft) ftEl.textContent = ft;
+          })
+          .catch(function () {});
+      })();
+    </script>
   </body>
 </html>

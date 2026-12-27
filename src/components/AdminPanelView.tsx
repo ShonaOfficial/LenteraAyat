@@ -49,6 +49,7 @@ import {
   DEFAULT_MENU_BADGES,
   DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
+  DEFAULT_PUBLISHER_CONFIG,
   DEFAULT_SEO_CONFIG,
   DEFAULT_SUPPORT_CONFIG,
   DOA_PRESETS,
@@ -64,6 +65,7 @@ import type {
   AppDoaItem,
   AppMemorialConfig,
   AppMenuItemConfig,
+  AppPublisherConfig,
   AppSeoConfig,
   AppSupportConfig,
   ChatAutoDeleteOption,
@@ -126,6 +128,7 @@ type AdminSection =
   | 'reports'
   | 'support'
   | 'memorial'
+  | 'publisher'
   | 'seo'
   | 'changelog';
 
@@ -335,6 +338,12 @@ export function AdminPanelView({
 
   // Editable SEO, Google AdSense & Google Ad Manager state
   const [seo, setSeo] = useState<AppSeoConfig>({ ...DEFAULT_SEO_CONFIG });
+  const [publisher, setPublisher] = useState<AppPublisherConfig>({
+    ...DEFAULT_PUBLISHER_CONFIG,
+  });
+  const [publisherPageTab, setPublisherPageTab] = useState<
+    'about' | 'privacy' | 'terms' | 'tajwid' | 'sholat'
+  >('about');
   const [seoExtractNote, setSeoExtractNote] = useState<{
     google?: string;
     bing?: string;
@@ -378,6 +387,7 @@ export function AdminPanelView({
       if (res.support) setSupport({ ...DEFAULT_SUPPORT_CONFIG, ...res.support });
       if (res.memorial) setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...res.memorial });
       if (res.seo) setSeo({ ...DEFAULT_SEO_CONFIG, ...res.seo });
+      if (res.publisher) setPublisher({ ...DEFAULT_PUBLISHER_CONFIG, ...res.publisher });
       setMenuOrder(normalizeMenuOrder(res.menuOrder));
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -1293,6 +1303,7 @@ export function AdminPanelView({
             { id: 'reports' as AdminSection, label: 'Laporan', Icon: Flag },
             { id: 'support' as AdminSection, label: 'Support & Donasi', Icon: Wallet },
             { id: 'memorial' as AdminSection, label: 'Dedikasi Ayah', Icon: Heart },
+            { id: 'publisher' as AdminSection, label: 'Halaman & Kontak', Icon: FileText },
             { id: 'seo' as AdminSection, label: 'SEO & AdSense', Icon: Globe },
             { id: 'announcement' as AdminSection, label: 'Pengumuman', Icon: Megaphone },
             { id: 'changelog' as AdminSection, label: 'Apa yang Baru', Icon: Sparkles },
@@ -4491,6 +4502,317 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
               >
                 <Save className="w-3.5 h-3.5" />
                 {saving ? 'Menyimpan...' : 'Simpan Pengumuman'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* PUBLISHER: HALAMAN, KONTAK, BANNER & FOOTER */}
+        {section === 'publisher' && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!cloudAuth.token) return;
+              const trimmedEmail = (publisher.contactEmail || '').trim();
+              if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
+                onToast('Format email pengelola resmi tidak valid.');
+                return;
+              }
+              setSaving(true);
+              try {
+                const updated = await saveAdminSettings(cloudAuth.token, {
+                  publisher: { ...publisher, contactEmail: trimmedEmail },
+                });
+                if (updated.publisher) setPublisher({ ...DEFAULT_PUBLISHER_CONFIG, ...updated.publisher });
+                onConfigUpdated(updated);
+                onToast('Pengaturan Halaman & Kontak berhasil disimpan!');
+              } catch {
+                onToast('Gagal menyimpan pengaturan Halaman & Kontak.');
+              } finally {
+                setSaving(false);
+              }
+            }}
+            className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-5"
+            style={{ boxShadow: 'var(--shadow-card)' }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold text-[var(--ink)] flex items-center gap-2">
+                  <FileText className="w-5 h-5 text-[var(--primary-ink)]" />
+                  Halaman, Kontak &amp; Identitas Situs
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  Atur email pengelola resmi, teks banner support, footer beranda, tampilan panduan, serta isi seluruh halaman edukasi dan kebijakan langsung dari sini.
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition shrink-0"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan Semua'}
+              </button>
+            </div>
+
+            {/* Identitas & Kontak Resmi */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3.5">
+              <h3 className="text-sm font-bold text-[var(--ink)]">Identitas &amp; Kontak Resmi</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold text-[var(--ink-muted)]">Nama Situs / Pengelola</span>
+                  <input
+                    type="text"
+                    value={publisher.siteName}
+                    onChange={(e) => setPublisher((p) => ({ ...p, siteName: e.target.value }))}
+                    maxLength={80}
+                    placeholder="Lentera Ayat"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold text-[var(--ink-muted)]">URL Situs Resmi</span>
+                  <input
+                    type="url"
+                    value={publisher.siteUrl}
+                    onChange={(e) => setPublisher((p) => ({ ...p, siteUrl: e.target.value }))}
+                    maxLength={240}
+                    placeholder="https://lentera-ayat.vercel.app"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-1 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="la-admin-contact-email" className="font-bold text-[var(--ink-muted)]">
+                    Email Pengelola Resmi
+                  </label>
+                  {publisher.contactEmail && (
+                    <button
+                      type="button"
+                      onClick={() => setPublisher((p) => ({ ...p, contactEmail: '' }))}
+                      className="text-[11px] font-bold text-rose-500 hover:underline cursor-pointer"
+                    >
+                      Kosongkan
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="la-admin-contact-email"
+                  type="email"
+                  value={publisher.contactEmail}
+                  onChange={(e) => setPublisher((p) => ({ ...p, contactEmail: e.target.value }))}
+                  maxLength={160}
+                  placeholder="Kosongkan jika belum ingin ditampilkan"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  Saat dikosongkan, halaman Kontak menampilkan status &ldquo;Belum diatur oleh pengelola&rdquo; tanpa alamat email pribadi.
+                </p>
+              </div>
+
+              <label className="block space-y-1 text-xs">
+                <span className="font-bold text-[var(--ink-muted)]">Catatan Waktu Balasan Kontak</span>
+                <input
+                  type="text"
+                  value={publisher.contactNote}
+                  onChange={(e) => setPublisher((p) => ({ ...p, contactNote: e.target.value }))}
+                  maxLength={280}
+                  placeholder="Kami berupaya membalas pesan yang masuk dalam waktu 1–3 hari kerja."
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+              </label>
+            </div>
+
+            {/* Banner Support & Footer */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3.5">
+              <h3 className="text-sm font-bold text-[var(--ink)]">Banner Support &amp; Footer Beranda</h3>
+              <label className="block space-y-1 text-xs">
+                <span className="font-bold text-[var(--ink-muted)]">Judul Banner Support</span>
+                <input
+                  type="text"
+                  value={publisher.supportBannerTitle}
+                  onChange={(e) => setPublisher((p) => ({ ...p, supportBannerTitle: e.target.value }))}
+                  maxLength={100}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span className="font-bold text-[var(--ink-muted)]">Deskripsi Banner Support</span>
+                <textarea
+                  rows={2}
+                  value={publisher.supportBannerBody}
+                  onChange={(e) => setPublisher((p) => ({ ...p, supportBannerBody: e.target.value }))}
+                  maxLength={360}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep resize-y"
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span className="font-bold text-[var(--ink-muted)]">Teks Footer Hak Cipta</span>
+                <input
+                  type="text"
+                  value={publisher.footerText}
+                  onChange={(e) => setPublisher((p) => ({ ...p, footerText: e.target.value }))}
+                  maxLength={240}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPublisher((p) => ({ ...p, showGuidesSection: !p.showGuidesSection }))
+                  }
+                  role="switch"
+                  aria-checked={publisher.showGuidesSection}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3.5 py-2.5 text-left cursor-pointer"
+                >
+                  <span className="text-xs font-bold text-[var(--ink)]">
+                    Tampilkan Bagian Panduan &amp; Artikel
+                  </span>
+                  <span
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${
+                      publisher.showGuidesSection ? 'bg-emeraldDeep' : 'bg-slate-400 dark:bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${
+                        publisher.showGuidesSection ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPublisher((p) => ({ ...p, showPolicyFooter: !p.showPolicyFooter }))
+                  }
+                  role="switch"
+                  aria-checked={publisher.showPolicyFooter}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3.5 py-2.5 text-left cursor-pointer"
+                >
+                  <span className="text-xs font-bold text-[var(--ink)]">
+                    Tampilkan Tautan Kebijakan di Footer
+                  </span>
+                  <span
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${
+                      publisher.showPolicyFooter ? 'bg-emeraldDeep' : 'bg-slate-400 dark:bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${
+                        publisher.showPolicyFooter ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Editor Konten Halaman */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[var(--ink)]">Editor Konten Halaman</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const keyMap = {
+                      about: ['aboutTitle', 'aboutBody'],
+                      privacy: ['privacyTitle', 'privacyBody'],
+                      terms: ['termsTitle', 'termsBody'],
+                      tajwid: ['tajwidTitle', 'tajwidBody'],
+                      sholat: ['sholatTitle', 'sholatBody'],
+                    } as const;
+                    const [tKey, bKey] = keyMap[publisherPageTab];
+                    setPublisher((p) => ({
+                      ...p,
+                      [tKey]: DEFAULT_PUBLISHER_CONFIG[tKey],
+                      [bKey]: DEFAULT_PUBLISHER_CONFIG[bKey],
+                    }));
+                    onToast('Isi halaman dikembalikan ke teks default. Klik Simpan Semua untuk menerapkan.');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-1 text-[11px] font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Kembalikan Default
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {[
+                  { id: 'about' as const, label: 'Tentang Kami' },
+                  { id: 'privacy' as const, label: 'Kebijakan Privasi' },
+                  { id: 'terms' as const, label: 'Syarat & Ketentuan' },
+                  { id: 'tajwid' as const, label: 'Panduan Tajwid' },
+                  { id: 'sholat' as const, label: 'Panduan Sholat' },
+                ].map((pt) => (
+                  <button
+                    key={pt.id}
+                    type="button"
+                    onClick={() => setPublisherPageTab(pt.id)}
+                    className={`px-3 py-1.5 rounded-xl text-[11.5px] font-bold whitespace-nowrap shrink-0 border cursor-pointer transition ${
+                      publisherPageTab === pt.id
+                        ? 'bg-emeraldDeep text-white border-emeraldDeep'
+                        : 'bg-[var(--surface-strong)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {pt.label}
+                  </button>
+                ))}
+              </div>
+
+              {(() => {
+                const map = {
+                  about: { t: 'aboutTitle', b: 'aboutBody', hint: 'Profil Lentera Ayat, visi & misi, dan sumber referensi.' },
+                  privacy: { t: 'privacyTitle', b: 'privacyBody', hint: 'Penjelasan pengelolaan data, cookie, dan iklan Google AdSense.' },
+                  terms: { t: 'termsTitle', b: 'termsBody', hint: 'Aturan penggunaan, pedoman komunitas, dan disclaimer.' },
+                  tajwid: { t: 'tajwidTitle', b: 'tajwidBody', hint: 'Artikel edukasi hukum bacaan tajwid dasar.' },
+                  sholat: { t: 'sholatTitle', b: 'sholatBody', hint: 'Artikel panduan wudhu, sholat fardhu, dan dzikir sesudah sholat.' },
+                } as const;
+                const active = map[publisherPageTab];
+                return (
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] text-[var(--ink-muted)]">{active.hint} Pisahkan paragraf dengan baris kosong; awali baris dengan &ldquo;• &rdquo; untuk daftar poin.</p>
+                    <label className="block space-y-1 text-xs">
+                      <span className="font-bold text-[var(--ink-muted)]">Judul Halaman</span>
+                      <input
+                        type="text"
+                        value={publisher[active.t]}
+                        onChange={(e) =>
+                          setPublisher((p) => ({ ...p, [active.t]: e.target.value }))
+                        }
+                        maxLength={140}
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs">
+                      <span className="font-bold text-[var(--ink-muted)]">Isi Konten Halaman</span>
+                      <textarea
+                        rows={10}
+                        value={publisher[active.b]}
+                        onChange={(e) =>
+                          setPublisher((p) => ({ ...p, [active.b]: e.target.value }))
+                        }
+                        maxLength={12000}
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2.5 text-xs leading-relaxed text-[var(--ink)] outline-none focus:border-emeraldDeep resize-y"
+                      />
+                    </label>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan Semua'}
               </button>
             </div>
           </form>

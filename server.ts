@@ -460,6 +460,118 @@ const DEFAULT_COMMUNITY: AppCommunityConfig = {
   usernameChangePeriod: 'month',
   chatAutoDelete: 'off',
 };
+interface AppPublisherConfig {
+  siteName: string;
+  siteUrl: string;
+  contactEmail: string;
+  contactNote: string;
+  footerText: string;
+  supportBannerTitle: string;
+  supportBannerBody: string;
+  showGuidesSection: boolean;
+  showPolicyFooter: boolean;
+  aboutTitle: string;
+  aboutBody: string;
+  privacyTitle: string;
+  privacyBody: string;
+  termsTitle: string;
+  termsBody: string;
+  tajwidTitle: string;
+  tajwidBody: string;
+  sholatTitle: string;
+  sholatBody: string;
+  updatedAt?: string;
+}
+const CONTACT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const DEFAULT_PUBLISHER: AppPublisherConfig = {
+  siteName: 'Lentera Ayat',
+  siteUrl: 'https://lentera-ayat.vercel.app',
+  contactEmail: '',
+  contactNote: 'Kami berupaya membalas pesan yang masuk dalam waktu 1–3 hari kerja.',
+  footerText:
+    "© 2026 LenteraAyat • Mushaf Al-Qur'an Digital & Edukasi Ibadah Berbahasa Indonesia",
+  supportBannerTitle: 'Gratis Tanpa Biaya Langganan',
+  supportBannerBody:
+    'Seluruh fitur utama LenteraAyat dapat diakses gratis tanpa biaya langganan. Jika Anda ingin mendukung operasional server dan pengembangan konten edukasi, silakan kunjungi menu Support.',
+  showGuidesSection: true,
+  showPolicyFooter: true,
+  aboutTitle: 'Tentang Lentera Ayat',
+  aboutBody: '',
+  privacyTitle: 'Kebijakan Privasi',
+  privacyBody: '',
+  termsTitle: 'Syarat & Ketentuan serta Disclaimer',
+  termsBody: '',
+  tajwidTitle: 'Panduan Lengkap Ilmu Tajwid Dasar untuk Pemula',
+  tajwidBody: '',
+  sholatTitle: 'Panduan Sholat Fardhu, Wudhu & Dzikir Sesudah Sholat',
+  sholatBody: '',
+  updatedAt: '',
+};
+function sanitizePublisherText(raw: unknown, fallback: string, maxLen: number): string {
+  const val = raw === undefined || raw === null ? fallback : String(raw);
+  return val
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+function sanitizePublisherConfig(raw: unknown): AppPublisherConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const rawEmail = sanitizePublisherText(obj.contactEmail, '', 160);
+  const contactEmail = rawEmail && CONTACT_EMAIL_RE.test(rawEmail) ? rawEmail : '';
+  const rawUrl = sanitizePublisherText(obj.siteUrl, DEFAULT_PUBLISHER.siteUrl, 240);
+  let siteUrl = DEFAULT_PUBLISHER.siteUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      siteUrl = parsed.toString().replace(/\/$/, '');
+    }
+  } catch {
+    siteUrl = DEFAULT_PUBLISHER.siteUrl;
+  }
+  return {
+    siteName:
+      sanitizePublisherText(obj.siteName, DEFAULT_PUBLISHER.siteName, 80) ||
+      DEFAULT_PUBLISHER.siteName,
+    siteUrl,
+    contactEmail,
+    contactNote: sanitizePublisherText(obj.contactNote, DEFAULT_PUBLISHER.contactNote, 280),
+    footerText:
+      sanitizePublisherText(obj.footerText, DEFAULT_PUBLISHER.footerText, 240) ||
+      DEFAULT_PUBLISHER.footerText,
+    supportBannerTitle:
+      sanitizePublisherText(obj.supportBannerTitle, DEFAULT_PUBLISHER.supportBannerTitle, 100) ||
+      DEFAULT_PUBLISHER.supportBannerTitle,
+    supportBannerBody: sanitizePublisherText(
+      obj.supportBannerBody,
+      DEFAULT_PUBLISHER.supportBannerBody,
+      360
+    ),
+    showGuidesSection: obj.showGuidesSection !== false,
+    showPolicyFooter: obj.showPolicyFooter !== false,
+    aboutTitle:
+      sanitizePublisherText(obj.aboutTitle, DEFAULT_PUBLISHER.aboutTitle, 140) ||
+      DEFAULT_PUBLISHER.aboutTitle,
+    aboutBody: sanitizePublisherText(obj.aboutBody, DEFAULT_PUBLISHER.aboutBody, 12000),
+    privacyTitle:
+      sanitizePublisherText(obj.privacyTitle, DEFAULT_PUBLISHER.privacyTitle, 140) ||
+      DEFAULT_PUBLISHER.privacyTitle,
+    privacyBody: sanitizePublisherText(obj.privacyBody, DEFAULT_PUBLISHER.privacyBody, 12000),
+    termsTitle:
+      sanitizePublisherText(obj.termsTitle, DEFAULT_PUBLISHER.termsTitle, 140) ||
+      DEFAULT_PUBLISHER.termsTitle,
+    termsBody: sanitizePublisherText(obj.termsBody, DEFAULT_PUBLISHER.termsBody, 12000),
+    tajwidTitle:
+      sanitizePublisherText(obj.tajwidTitle, DEFAULT_PUBLISHER.tajwidTitle, 140) ||
+      DEFAULT_PUBLISHER.tajwidTitle,
+    tajwidBody: sanitizePublisherText(obj.tajwidBody, DEFAULT_PUBLISHER.tajwidBody, 12000),
+    sholatTitle:
+      sanitizePublisherText(obj.sholatTitle, DEFAULT_PUBLISHER.sholatTitle, 140) ||
+      DEFAULT_PUBLISHER.sholatTitle,
+    sholatBody: sanitizePublisherText(obj.sholatBody, DEFAULT_PUBLISHER.sholatBody, 12000),
+    updatedAt: sanitizePublisherText(obj.updatedAt, '', 40),
+  };
+}
 const VALID_CHAT_AUTO_DELETE = new Set<string>(['off', '24h', '3d', '7d', '14d', '30d']);
 function getChatAutoDeleteMs(option: ChatAutoDeleteOption): number {
   switch (option) {
@@ -552,6 +664,7 @@ const appSettings = new Map<string, unknown>([
     })),
   ],
   ['seo', { ...DEFAULT_SEO }],
+  ['publisher', { ...DEFAULT_PUBLISHER }],
 ]);
 
 function readWranglerVar(name: string): string {
@@ -1091,6 +1204,7 @@ function getAppConfig(): {
   menuOrder: AppMenuItemConfig[];
   seo: AppSeoConfig;
   community: AppCommunityConfig;
+  publisher: AppPublisherConfig;
 } {
   const rawAnn = appSettings.get('announcement') as Partial<AppAnnouncement> | undefined;
   const announcement: AppAnnouncement =
@@ -1113,6 +1227,7 @@ function getAppConfig(): {
     menuOrder: sanitizeMenuOrder(appSettings.get('menuOrder')),
     seo: sanitizeSeoConfig(appSettings.get('seo')),
     community: sanitizeCommunityConfig(appSettings.get('community')),
+    publisher: sanitizePublisherConfig(appSettings.get('publisher')),
   };
 }
 
@@ -3904,6 +4019,19 @@ async function startServer() {
       autoNotes.push({
         title: 'Pengaturan Komunitas & Moderasi Diperbarui',
         desc: `Komentar: ${cleanComm.commentsEnabled ? 'Aktif' : 'Dikunci'} · Chat Langsung: ${cleanComm.dmEnabled ? 'Aktif' : 'Dikunci'} · Hapus otomatis chat: ${cleanComm.chatAutoDelete}.`,
+      });
+    }
+
+    if (body.publisher && typeof body.publisher === 'object') {
+      const cleanPub = sanitizePublisherConfig({
+        ...body.publisher,
+        updatedAt: new Date().toISOString().slice(0, 10),
+      });
+      appSettings.set('publisher', cleanPub);
+      updated = true;
+      autoNotes.push({
+        title: 'Halaman & Kontak Resmi Diperbarui',
+        desc: `Identitas situs, banner support, footer, atau konten halaman edukasi/kebijakan telah disesuaikan.`,
       });
     }
 
