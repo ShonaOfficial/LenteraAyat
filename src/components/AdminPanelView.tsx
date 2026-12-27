@@ -111,6 +111,9 @@ interface AdminPanelViewProps {
   onBack: () => void;
   onOpenAccount: () => void;
   onOpenSocialItem?: (kind: 'doa' | 'dzikir', itemId: string) => void;
+  initialSection?: AdminSection;
+  initialDoaSubTab?: 'catalog' | 'submissions';
+  focusKey?: number;
   onToast: (msg: string) => void;
 }
 
@@ -193,9 +196,12 @@ export function AdminPanelView({
   onBack,
   onOpenAccount,
   onOpenSocialItem,
+  initialSection,
+  initialDoaSubTab,
+  focusKey,
   onToast,
 }: AdminPanelViewProps) {
-  const [section, setSection] = useState<AdminSection>('overview');
+  const [section, setSection] = useState<AdminSection>(initialSection || 'overview');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -265,7 +271,9 @@ export function AdminPanelView({
   const [doaList, setDoaList] = useState<AppDoaItem[]>([]);
   const [doaDirty, setDoaDirty] = useState(false);
   const [submissions, setSubmissions] = useState<DzikirSubmission[]>([]);
-  const [doaSubTab, setDoaSubTab] = useState<'catalog' | 'submissions'>('catalog');
+  const [doaSubTab, setDoaSubTab] = useState<'catalog' | 'submissions'>(
+    initialDoaSubTab || 'catalog'
+  );
   const [catalogFilter, setCatalogFilter] = useState<
     'all' | 'doa' | 'dzikir' | 'builtin' | 'admin' | 'community' | 'hidden'
   >('all');
@@ -390,6 +398,12 @@ export function AdminPanelView({
       loadOverview();
     }
   }, [cloudAuth.token, isAdmin, loadOverview]);
+
+  useEffect(() => {
+    if (!focusKey) return;
+    if (initialSection) setSection(initialSection);
+    if (initialDoaSubTab) setDoaSubTab(initialDoaSubTab);
+  }, [focusKey, initialSection, initialDoaSubTab]);
 
   const filteredUsers = useMemo(() => {
     const list = data?.users || [];

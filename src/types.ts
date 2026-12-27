@@ -528,11 +528,18 @@ export interface UserProfileStats {
   customDzikirCount: number;
 }
 
+export interface UserSocialSettings {
+  allowFriendRequests: boolean;
+  statsVisibility: 'public' | 'friends';
+}
+
 export interface UserProfileRelationship {
   isSelf: boolean;
   friendStatus: FriendStatus;
   blockedByMe: boolean;
   blockedMe: boolean;
+  statsHiddenByPrivacy?: boolean;
+  allowFriendRequests?: boolean;
 }
 
 export interface UserProfileDetail {
@@ -566,6 +573,7 @@ export interface FriendsOverview {
     incoming: number;
     outgoing: number;
   };
+  settings?: UserSocialSettings;
 }
 
 export interface DirectMessage {
@@ -597,7 +605,8 @@ export type AppNotificationType =
   | 'dm'
   | 'moderation'
   | 'friend_request'
-  | 'friend_accepted';
+  | 'friend_accepted'
+  | 'admin_request';
 
 export interface AppNotification {
   id: string;
@@ -607,9 +616,10 @@ export interface AppNotification {
   actorPicture: string;
   title: string;
   body: string;
-  targetKind?: 'doa' | 'dzikir' | 'dm' | 'settings' | 'profile' | 'friends';
+  targetKind?: 'doa' | 'dzikir' | 'dm' | 'settings' | 'profile' | 'friends' | 'admin_submission' | 'admin_delete';
   targetItemId?: string;
   targetPeerId?: string;
+  submissionStatus?: 'pending' | 'approved' | 'rejected' | 'delete_requested' | 'deleted';
   isRead: boolean;
   createdAt: number;
 }

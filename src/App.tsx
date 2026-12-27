@@ -302,6 +302,11 @@ export default function App() {
   const [profileModalTarget, setProfileModalTarget] = useState<PublicUserProfile | null>(null);
   const [socialRefreshKey, setSocialRefreshKey] = useState(0);
   const [socialInitialSubTab, setSocialInitialSubTab] = useState<'stats' | 'friends' | 'blocked'>('stats');
+  const [adminFocus, setAdminFocus] = useState<{
+    section: 'overview' | 'doa';
+    doaSubTab: 'catalog' | 'submissions';
+    key: number;
+  } | null>(null);
   const [liveDmCounter, setLiveDmCounter] = useState(0);
   const [dmClearedCounter, setDmClearedCounter] = useState(0);
   const [lastIncomingDm, setLastIncomingDm] = useState<DirectMessage | null>(null);
@@ -1966,6 +1971,9 @@ export default function App() {
                 // Ignore history errors
               }
             }}
+            initialSection={adminFocus?.section}
+            initialDoaSubTab={adminFocus?.doaSubTab}
+            focusKey={adminFocus?.key}
             onToast={showToast}
           />
         )}
@@ -2385,10 +2393,24 @@ export default function App() {
       <NotificationsModal
         open={notificationsOpen}
         cloudAuth={cloudAuth}
+        isAdmin={isAdmin}
         refreshKey={notifRefreshKey}
         onClose={() => setNotificationsOpen(false)}
         onUnreadChange={handleUnreadChange}
+        onConfigUpdated={setAppConfig}
         onSelectNotification={(notif: AppNotification) => {
+          if (
+            (notif.targetKind === 'admin_submission' || notif.targetKind === 'admin_delete') &&
+            isAdmin
+          ) {
+            setAdminFocus({
+              section: 'doa',
+              doaSubTab: 'submissions',
+              key: Date.now(),
+            });
+            setActiveTab('admin');
+            return;
+          }
           if (notif.targetKind === 'dm' && notif.targetPeerId) {
             setInboxPeerId(notif.targetPeerId);
             setActiveTab('inbox');

@@ -61,6 +61,7 @@ interface NavRowProps {
   subtitle: string;
   badge?: string;
   badgeTone?: 'new' | 'soon';
+  pulseBadge?: boolean;
   isAdmin?: boolean;
   icon: React.ReactNode;
   onClick: () => void;
@@ -72,6 +73,7 @@ function NavRow({
   subtitle,
   badge,
   badgeTone = 'new',
+  pulseBadge = false,
   isAdmin,
   icon,
   onClick,
@@ -115,7 +117,7 @@ function NavRow({
                 badgeTone === 'soon'
                   ? 'bg-amber-200/90 text-amber-950'
                   : 'bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shadow-[0_2px_8px_rgba(245,185,81,0.3)]'
-              }`}
+              } ${pulseBadge ? 'animate-badge-pulse-amber' : ''}`}
             >
               {isLockedSoon && <Lock className="w-2.5 h-2.5" />}
               {badge}
@@ -211,7 +213,7 @@ export function Sidebar({
               >
                 <MessageSquare className="w-5 h-5" />
                 {unreadDm > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9.5px] font-extrabold flex items-center justify-center shadow">
+                  <span className="animate-badge-pulse-amber absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9.5px] font-extrabold flex items-center justify-center shadow">
                     {unreadDm > 99 ? '99+' : unreadDm}
                   </span>
                 )}
@@ -226,7 +228,7 @@ export function Sidebar({
               >
                 <Bell className="w-5 h-5" />
                 {unreadNotif > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-extrabold flex items-center justify-center shadow">
+                  <span className="animate-badge-pulse-rose absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-extrabold flex items-center justify-center shadow">
                     {unreadNotif > 99 ? '99+' : unreadNotif}
                   </span>
                 )}
@@ -304,7 +306,7 @@ export function Sidebar({
                   <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                   <span>Pesan</span>
                   {unreadDm > 0 && (
-                    <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9.5px] font-extrabold flex items-center justify-center">
+                    <span className="animate-badge-pulse-amber min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9.5px] font-extrabold flex items-center justify-center">
                       {unreadDm > 99 ? '99+' : unreadDm}
                     </span>
                   )}
@@ -319,7 +321,7 @@ export function Sidebar({
                   <Bell className="w-3.5 h-3.5 shrink-0" />
                   <span>Notif</span>
                   {unreadNotif > 0 && (
-                    <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-extrabold flex items-center justify-center">
+                    <span className="animate-badge-pulse-rose min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-extrabold flex items-center justify-center">
                       {unreadNotif > 99 ? '99+' : unreadNotif}
                     </span>
                   )}
@@ -355,6 +357,7 @@ export function Sidebar({
                 subtitle="Obrolan antar pengguna"
                 badge={unreadDm > 0 ? String(unreadDm > 99 ? '99+' : unreadDm) : undefined}
                 badgeTone="new"
+                pulseBadge={unreadDm > 0}
                 icon={<MessageSquare className="w-4 h-4" />}
                 onClick={() => handlePick(() => (onOpenInbox ? onOpenInbox() : onSelectTab('inbox')))}
               />

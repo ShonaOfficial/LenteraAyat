@@ -293,6 +293,13 @@ export function UserProfileModal({
           </div>
         )}
 
+        {/* Privacy banner when stats are restricted to friends */}
+        {!blockedByMe && !blockedMe && !reportOpen && detail?.relationship.statsHiddenByPrivacy && !stats && (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-3 text-xs text-[var(--ink-muted)] text-center">
+            Statistik pengguna ini hanya ditampilkan untuk teman.
+          </div>
+        )}
+
         {/* Guest prompt to view full stats */}
         {!cloudAuth.token && (
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-3 text-center space-y-2">
@@ -403,21 +410,26 @@ export function UserProfileModal({
             {/* Friend Controls */}
             {!blockedByMe && !blockedMe && (
               <div className="flex gap-2">
-                {friendStatus === 'none' && (
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={() => handleFriendAction('request')}
-                    className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition"
-                  >
-                    {actionBusy ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <UserPlus className="w-3.5 h-3.5" />
-                    )}
-                    Tambah Teman
-                  </button>
-                )}
+                {friendStatus === 'none' &&
+                  (detail?.relationship.allowFriendRequests === false ? (
+                    <div className="flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold border border-[var(--border-subtle)] bg-black/15 text-[var(--ink-muted)] text-center">
+                      Permintaan teman dinonaktifkan
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => handleFriendAction('request')}
+                      className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition"
+                    >
+                      {actionBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <UserPlus className="w-3.5 h-3.5" />
+                      )}
+                      Tambah Teman
+                    </button>
+                  ))}
                 {friendStatus === 'outgoing_pending' && (
                   <button
                     type="button"

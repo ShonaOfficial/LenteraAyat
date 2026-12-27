@@ -1075,7 +1075,41 @@ export async function fetchFriendsOverview(token: string): Promise<FriendsOvervi
       incoming: incomingRequests.length,
       outgoing: outgoingRequests.length,
     },
+    settings: data?.settings || {
+      allowFriendRequests: true,
+      statsVisibility: 'public',
+    },
   };
+}
+
+export async function updateFriendsSettings(
+  token: string,
+  settings: { allowFriendRequests: boolean; statsVisibility: 'public' | 'friends' }
+): Promise<{ allowFriendRequests: boolean; statsVisibility: 'public' | 'friends' }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/friends/settings`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(settings),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    error?: string;
+    detail?: string;
+    settings?: { allowFriendRequests: boolean; statsVisibility: 'public' | 'friends' };
+  }>(res);
+  if (!res.ok || data?.ok === false) {
+    throw new Error(data?.detail || data?.error || 'SETTINGS_UPDATE_FAILED');
+  }
+  return data?.settings || settings;
 }
 
 export async function sendFriendRequest(
@@ -1096,7 +1130,15 @@ export async function sendFriendRequest(
     },
     10000
   );
-  const data = await parseJsonSafe<{ ok?: boolean; friendStatus?: FriendStatus }>(res);
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    error?: string;
+    detail?: string;
+    friendStatus?: FriendStatus;
+  }>(res);
+  if (!res.ok || data?.ok === false) {
+    throw new Error(data?.detail || data?.error || 'FRIEND_REQUEST_FAILED');
+  }
   return { friendStatus: data?.friendStatus || 'outgoing_pending' };
 }
 

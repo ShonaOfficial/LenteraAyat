@@ -251,7 +251,7 @@ export function InboxView({
 
   if (!cloudAuth.token || !cloudAuth.user) {
     return (
-      <div className="glass-panel rounded-3xl p-8 text-center max-w-lg mx-auto mt-6 space-y-4">
+      <div className="animate-inbox-slide-in glass-panel rounded-3xl p-8 text-center max-w-lg mx-auto mt-6 space-y-4">
         <div className="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-300/35 flex items-center justify-center mx-auto text-amber-300">
           <MessageSquare className="w-7 h-7" />
         </div>
@@ -271,7 +271,7 @@ export function InboxView({
   }
 
   return (
-    <div className="space-y-4 max-w-5xl mx-auto">
+    <div className="animate-inbox-slide-in space-y-4 max-w-5xl mx-auto">
       {/* Header */}
       <div className="glass-panel rounded-3xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -322,7 +322,7 @@ export function InboxView({
 
       {/* Search Users Panel */}
       {searchOpen && (
-        <div className="glass-panel rounded-3xl p-4 space-y-3 border border-[var(--border-subtle)]">
+        <div className="animate-notif-slide-in glass-panel rounded-3xl p-4 space-y-3 border border-[var(--border-subtle)]">
           <div className="flex items-center justify-between gap-2">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -444,7 +444,7 @@ export function InboxView({
                           {c.lastMessage}
                         </p>
                         {c.unreadCount > 0 && (
-                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-amber-950 text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                          <span className="animate-badge-pulse-amber min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-amber-950 text-[10px] font-extrabold flex items-center justify-center shrink-0">
                             {c.unreadCount > 99 ? '99+' : c.unreadCount}
                           </span>
                         )}
@@ -562,7 +562,7 @@ export function InboxView({
                     return (
                       <div
                         key={m.id}
-                        className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
+                        className={`animate-msg-pop-in flex ${isMine ? 'justify-end' : 'justify-start'}`}
                       >
                         <div
                           className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed break-words ${

@@ -1110,3 +1110,66 @@ html:is(.theme-liquid, .theme-blush, .theme-sage) input[type="range"].lentera-ra
 .animate-modal-rise {
   animation: modalRise 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+@keyframes inboxSlideIn {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.animate-inbox-slide-in {
+  animation: inboxSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes notifSlideIn {
+  from { opacity: 0; transform: translateY(-14px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-notif-slide-in {
+  animation: notifSlideIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes msgPopIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-msg-pop-in {
+  animation: msgPopIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes badgePulseGlow {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.55);
+  }
+  50% {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 6px rgba(244, 63, 94, 0);
+  }
+}
+.animate-badge-pulse-rose {
+  animation: badgePulseGlow 1.9s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes badgePulseAmber {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.62);
+  }
+  50% {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 6px rgba(251, 191, 36, 0);
+  }
+}
+.animate-badge-pulse-amber {
+  animation: badgePulseAmber 1.9s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-inbox-slide-in,
+  .animate-notif-slide-in,
+  .animate-msg-pop-in,
+  .animate-badge-pulse-rose,
+  .animate-badge-pulse-amber {
+    animation: none !important;
+  }
+}
+

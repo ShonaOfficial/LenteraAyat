@@ -7,6 +7,7 @@ export interface QuoteCardData {
   latin?: string;
   translation: string;
   kind?: 'ayat' | 'doa' | 'dzikir';
+  url?: string;
 }
 
 interface QuoteShareModalProps {
@@ -225,51 +226,90 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
     ctx.textAlign = 'center';
     ctx.fillText(kindLabel, W / 2, 224);
 
-    // Source
-    ctx.font = '800 32px "Plus Jakarta Sans", system-ui, sans-serif';
+    // Source (auto-scale & wrap cleanly inside the gilded border)
+    const titleMaxWidth = W - 200;
+    let titleFontSize = 32;
+    let titleLines: string[] = [quote.source];
+    for (const candidate of [32, 28, 25, 23]) {
+      ctx.font = `800 ${candidate}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      const wrapped = wrapText(ctx, quote.source, titleMaxWidth, 3);
+      titleFontSize = candidate;
+      titleLines = wrapped;
+      const fitsSingle = wrapped.length === 1 && ctx.measureText(wrapped[0]).width <= titleMaxWidth;
+      const fitsMulti = wrapped.length <= 2;
+      if (fitsSingle || fitsMulti) break;
+    }
+    const titleLineH = Math.round(titleFontSize * 1.28);
+    ctx.font = `800 ${titleFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
     ctx.fillStyle = inkPrimary;
-    ctx.fillText(quote.source, W / 2, 274);
+    let titleY = 272;
+    for (const line of titleLines) {
+      ctx.fillText(line, W / 2, titleY);
+      titleY += titleLineH;
+    }
+    const titleBottomY = titleY - titleLineH;
 
     // Divider line
+    const dividerY = titleBottomY + 28;
     ctx.strokeStyle = isEmerald ? 'rgba(240, 200, 105, 0.35)' : 'rgba(159, 107, 24, 0.35)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(W / 2 - 140, 304);
-    ctx.lineTo(W / 2 + 140, 304);
+    ctx.moveTo(W / 2 - 140, dividerY);
+    ctx.lineTo(W / 2 + 140, dividerY);
     ctx.stroke();
 
     // Arabic verse
     const contentWidth = W - 180;
+    const availableTop = dividerY + 34;
+    const availableBottom = H - 190;
+    const availableHeight = availableBottom - availableTop;
+
     ctx.direction = 'rtl';
     ctx.textAlign = 'center';
     const arabLen = (quote.arabic || '').length;
-    const arabFontSize = arabLen > 240 ? 44 : arabLen > 140 ? 52 : 60;
-    ctx.font = `400 ${arabFontSize}px "Amiri", "Amiri Quran", serif`;
-    const arabLines = wrapText(ctx, quote.arabic, contentWidth, 6);
-    const arabLineH = Math.round(arabFontSize * 1.95);
+    let arabFontSize = arabLen > 240 ? 44 : arabLen > 140 ? 52 : 60;
+    let arabLines: string[] = [];
+    let arabLineH = 0;
 
-    ctx.direction = 'ltr';
-    const latinFontSize = 27;
-    ctx.font = `italic 500 ${latinFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    const latinLines = quote.latin ? wrapText(ctx, quote.latin, contentWidth, 3) : [];
-    const latinLineH = 40;
+    let latinFontSize = 27;
+    let latinLines: string[] = [];
+    let latinLineH = 40;
 
-    const transFontSize = arabLen > 220 ? 28 : 32;
-    ctx.font = `500 ${transFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    const transLines = wrapText(ctx, `“${quote.translation}”`, contentWidth, 7);
-    const transLineH = Math.round(transFontSize * 1.52);
+    let transFontSize = arabLen > 220 ? 28 : 32;
+    let transLines: string[] = [];
+    let transLineH = 0;
 
-    const blockHeight =
-      arabLines.length * arabLineH +
-      (latinLines.length ? 26 + latinLines.length * latinLineH : 0) +
-      36 +
-      transLines.length * transLineH;
+    let blockHeight = 0;
+    for (const scale of [1, 0.9, 0.82]) {
+      arabFontSize = Math.round((arabLen > 240 ? 44 : arabLen > 140 ? 52 : 60) * scale);
+      ctx.direction = 'rtl';
+      ctx.font = `400 ${arabFontSize}px "Amiri", "Amiri Quran", serif`;
+      arabLines = wrapText(ctx, quote.arabic, contentWidth, 6);
+      arabLineH = Math.round(arabFontSize * 1.92);
 
-    const availableTop = 340;
-    const availableBottom = 1170;
+      ctx.direction = 'ltr';
+      latinFontSize = Math.round(27 * scale);
+      ctx.font = `italic 500 ${latinFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      latinLines = quote.latin ? wrapText(ctx, quote.latin, contentWidth, 3) : [];
+      latinLineH = Math.round(latinFontSize * 1.48);
+
+      transFontSize = Math.round((arabLen > 220 ? 28 : 32) * scale);
+      ctx.font = `500 ${transFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      transLines = wrapText(ctx, `“${quote.translation}”`, contentWidth, 7);
+      transLineH = Math.round(transFontSize * 1.5);
+
+      blockHeight =
+        arabLines.length * arabLineH +
+        (latinLines.length ? 26 + latinLines.length * latinLineH : 0) +
+        36 +
+        transLines.length * transLineH;
+
+      if (blockHeight <= availableHeight) break;
+    }
+
     let y = Math.max(
       availableTop + arabLineH * 0.72,
-      availableTop + (availableBottom - availableTop - blockHeight) / 2 + arabLineH * 0.65
+      availableTop + (availableHeight - blockHeight) / 2 + arabLineH * 0.65
     );
 
     ctx.fillStyle = inkPrimary;
@@ -299,20 +339,33 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
       y += transLineH;
     }
 
-    // Footer watermark
+    // Footer watermark with URL
     ctx.strokeStyle = isEmerald ? 'rgba(94, 234, 212, 0.2)' : 'rgba(159, 107, 24, 0.2)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(140, H - 150);
-    ctx.lineTo(W - 140, H - 150);
+    ctx.moveTo(140, H - 172);
+    ctx.lineTo(W - 140, H - 172);
     ctx.stroke();
 
     ctx.font = '800 28px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillStyle = isEmerald ? '#5eead4' : '#0f766e';
-    ctx.fillText('LenteraAyat', W / 2, H - 102);
+    ctx.fillText('LenteraAyat', W / 2, H - 128);
     ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillStyle = inkMuted;
-    ctx.fillText('Mushaf Al-Qur\'an Digital & Pendamping Ibadah', W / 2, H - 72);
+    ctx.fillText('Mushaf Al-Qur\'an Digital & Pendamping Ibadah', W / 2, H - 99);
+
+    const rawUrl = (
+      quote.url ||
+      (typeof window !== 'undefined' && window.location.host
+        ? `${window.location.host}${window.location.pathname === '/' ? '' : window.location.pathname}`
+        : 'lentera-ayat.vercel.app')
+    )
+      .replace(/^https?:\/\//i, '')
+      .replace(/\/$/, '');
+    const displayUrl = rawUrl.length > 68 ? `${rawUrl.slice(0, 65)}...` : rawUrl;
+    ctx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillStyle = isEmerald ? 'rgba(240, 200, 105, 0.88)' : 'rgba(146, 64, 14, 0.85)';
+    ctx.fillText(displayUrl, W / 2, H - 72);
 
     setRendering(false);
   }, [quote, theme]);

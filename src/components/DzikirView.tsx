@@ -5,7 +5,6 @@ import {
   Clock,
   Copy,
   Heart,
-  Image as ImageIcon,
   MessageCircle,
   Pencil,
   Plus,
@@ -20,6 +19,7 @@ import {
 } from 'lucide-react';
 import { DoaDetailView } from './DoaDetailView';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
+import { ShareChoiceModal } from './modals/ShareChoiceModal';
 import type { DzikirItem, DzikirSubmission, PublicUserProfile, SocialItemStats } from '../types';
 import {
   EMPTY_SOCIAL_STATS,
@@ -95,6 +95,7 @@ export function DzikirView({
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [quoteTarget, setQuoteTarget] = useState<QuoteCardData | null>(null);
+  const [shareTarget, setShareTarget] = useState<DzikirItem | null>(null);
   const [filter, setFilter] = useState<FilterTab>('all');
   const [search, setSearch] = useState('');
   const [busySubId, setBusySubId] = useState<string | null>(null);
@@ -717,23 +718,6 @@ export function DzikirView({
                         >
                           <Copy className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setQuoteTarget({
-                              source: item.title,
-                              arabic: item.arab,
-                              latin: item.latin,
-                              translation: item.arti,
-                              kind: isDoa ? 'doa' : 'dzikir',
-                            })
-                          }
-                          className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--gold)] hover:bg-[var(--gold-soft)] cursor-pointer transition"
-                          aria-label={`Bagikan gambar ${item.title}`}
-                          title="Simpan & bagikan gambar"
-                        >
-                          <ImageIcon className="w-3.5 h-3.5" />
-                        </button>
                         {item.isCustom && (
                           <button
                             type="button"
@@ -818,10 +802,10 @@ export function DzikirView({
 
                       <button
                         type="button"
-                        onClick={() => handleCardShareLink(item)}
+                        onClick={() => setShareTarget(item)}
                         className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11.5px] font-bold text-[var(--ink-muted)] hover:text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] cursor-pointer transition"
-                        aria-label={`Bagikan link ${item.title}`}
-                        title="Bagikan tautan langsung"
+                        aria-label={`Bagikan ${item.title}`}
+                        title="Bagikan gambar atau tautan"
                       >
                         <Share2 className="w-3.5 h-3.5" />
                         <span className="tabular-nums">{itemStats.shareCount}</span>
@@ -970,6 +954,27 @@ export function DzikirView({
           </div>
         )}
       </div>
+
+      <ShareChoiceModal
+        open={Boolean(shareTarget)}
+        title={shareTarget?.title || ''}
+        url={shareTarget ? buildSocialShareUrl(mode, shareTarget.id) : ''}
+        onClose={() => setShareTarget(null)}
+        onChooseImage={() => {
+          if (!shareTarget) return;
+          setQuoteTarget({
+            source: shareTarget.title,
+            arabic: shareTarget.arab,
+            latin: shareTarget.latin,
+            translation: shareTarget.arti,
+            kind: isDoa ? 'doa' : 'dzikir',
+            url: buildSocialShareUrl(mode, shareTarget.id),
+          });
+        }}
+        onChooseLink={() => {
+          if (shareTarget) handleCardShareLink(shareTarget);
+        }}
+      />
 
       <QuoteShareModal
         open={Boolean(quoteTarget)}

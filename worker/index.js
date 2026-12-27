@@ -857,6 +857,11 @@ async function ensureSchema(db) {
   } catch {
     // Column already exists
   }
+  try {
+    await db.prepare("ALTER TABLE la_users ADD COLUMN social_settings_json TEXT NOT NULL DEFAULT '{}'").run();
+  } catch {
+    // Column already exists
+  }
   schemaInitialized = true;
 }
 
@@ -1041,6 +1046,32 @@ async function pushNotificationDb(db, userId, payload) {
       now
     )
     .run();
+}
+
+async function notifyAdminsDb(db, env, payload) {
+  try {
+    const res = await db.prepare('SELECT id, email FROM la_users').all();
+    const admins = (res.results || []).filter((u) => isAdminEmail(String(u.email || ''), env));
+    for (const admin of admins) {
+      await pushNotificationDb(db, String(admin.id), payload);
+    }
+  } catch {
+    // Non-fatal: do not block user request if notification dispatch fails
+  }
+}
+
+function parseSocialSettings(raw) {
+  let obj = {};
+  try {
+    if (typeof raw === 'string' && raw.trim()) obj = JSON.parse(raw);
+    else if (raw && typeof raw === 'object') obj = raw;
+  } catch {
+    obj = {};
+  }
+  return {
+    allowFriendRequests: obj.allowFriendRequests !== false,
+    statsVisibility: obj.statsVisibility === 'friends' ? 'friends' : 'public',
+  };
 }
 
 async function propagateUserIdentityDb(db, userId, newName, newPicture) {
@@ -1743,6 +1774,17 @@ async function handleApi(request, env, path) {
         .bind(kind, category, title, arab, latin, arti, target, session.name, session.email, now, existing.id)
         .run();
       const updatedRow = await env.DB.prepare('SELECT * FROM la_dzikir_submissions WHERE id = ?').bind(existing.id).first();
+      const kindLabel = kind === 'dzikir' ? 'Dzikir' : 'Doa';
+      await notifyAdminsDb(env.DB, env, {
+        type: 'admin_request',
+        actorId: session.user_id,
+        actorName: session.name,
+        actorPicture: session.picture || '',
+        title: `Pengajuan Ulang ${kindLabel}`,
+        body: `"${title}" oleh ${session.name}`,
+        targetKind: 'admin_submission',
+        targetItemId: existing.id,
+      });
       return jsonResponse(request, { ok: true, submission: mapSubmissionRow(updatedRow) });
     }
 
@@ -1755,6 +1797,17 @@ async function handleApi(request, env, path) {
       .bind(id, sourceItemId, kind, category, title, arab, latin, arti, target, session.user_id, session.name, session.email, now, now)
       .run();
     const createdRow = await env.DB.prepare('SELECT * FROM la_dzikir_submissions WHERE id = ?').bind(id).first();
+    const kindLabel = kind === 'dzikir' ? 'Dzikir' : 'Doa';
+    await notifyAdminsDb(env.DB, env, {
+      type: 'admin_request',
+      actorId: session.user_id,
+      actorName: session.name,
+      actorPicture: session.picture || '',
+      title: `Pengajuan ${kindLabel} Baru`,
+      body: `"${title}" oleh ${session.name}`,
+      targetKind: 'admin_submission',
+      targetItemId: id,
+    });
     return jsonResponse(request, { ok: true, submission: mapSubmissionRow(createdRow) });
   }
 
@@ -1800,6 +1853,17 @@ async function handleApi(request, env, path) {
       .bind(reason, now, id)
       .run();
     const updatedRow = await env.DB.prepare('SELECT * FROM la_dzikir_submissions WHERE id = ?').bind(id).first();
+    const kindLabel = existing.kind === 'dzikir' ? 'Dzikir' : 'Doa';
+    await notifyAdminsDb(env.DB, env, {
+      type: 'admin_request',
+      actorId: session.user_id,
+      actorName: session.name,
+      actorPicture: session.picture || '',
+      title: `Permintaan Hapus ${kindLabel}`,
+      body: `"${existing.title}" oleh ${session.name}${reason ? ` — ${reason}` : ''}`,
+      targetKind: 'admin_delete',
+      targetItemId: id,
+    });
     return jsonResponse(request, { ok: true, submission: mapSubmissionRow(updatedRow) });
   }
 
@@ -2357,11 +2421,12 @@ async function handleApi(request, env, path) {
     const urlObj = new URL(request.url);
     const targetId = String(urlObj.searchParams.get('userId') || '').trim() || session.user_id;
     const target = await env.DB.prepare(
-      'SELECT id, name, email, picture, created_at FROM la_users WHERE id = ? LIMIT 1'
+      'SELECT id, name, email, picture, created_at, social_settings_json FROM la_users WHERE id = ? LIMIT 1'
     )
       .bind(targetId)
       .first();
     if (!target) return jsonResponse(request, { ok: false, error: 'USER_NOT_FOUND' }, 404);
+    const targetSettings = parseSocialSettings(target.social_settings_json);
     const isSelf = String(target.id) === session.user_id;
     const isAdmin = isAdminEmail(session.email, env);
     let blockedByMe = false;
@@ -2383,8 +2448,11 @@ async function handleApi(request, env, path) {
       }
     }
 
+    const statsHiddenByPrivacy =
+      !isSelf && !isAdmin && !blockedMe && targetSettings.statsVisibility === 'friends' && friendStatus !== 'friends';
+
     let stats = null;
-    if (!blockedMe || isAdmin) {
+    if ((!blockedMe && !statsHiddenByPrivacy) || isAdmin) {
       const [progRow, friendsRow, commentsRow, itemLikesRow, commentLikesRow, customDzikirRow] =
         await Promise.all([
           env.DB.prepare(
@@ -2457,7 +2525,14 @@ async function handleApi(request, env, path) {
         createdAt: Number(target.created_at || 0),
       },
       stats,
-      relationship: { isSelf, friendStatus, blockedByMe, blockedMe },
+      relationship: {
+        isSelf,
+        friendStatus,
+        blockedByMe,
+        blockedMe,
+        statsHiddenByPrivacy,
+        allowFriendRequests: targetSettings.allowFriendRequests,
+      },
     });
   }
 
@@ -2542,6 +2617,11 @@ async function handleApi(request, env, path) {
       else if (String(r.addressee_id) === me) incomingRequests.push(row);
       else outgoingRequests.push(row);
     }
+    const meSettingsRow = await env.DB.prepare(
+      'SELECT social_settings_json FROM la_users WHERE id = ? LIMIT 1'
+    )
+      .bind(me)
+      .first();
     return jsonResponse(request, {
       ok: true,
       friends,
@@ -2552,7 +2632,47 @@ async function handleApi(request, env, path) {
         incoming: incomingRequests.length,
         outgoing: outgoingRequests.length,
       },
+      settings: parseSocialSettings(meSettingsRow?.social_settings_json),
     });
+  }
+
+  if (path === '/api/friends/settings' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const row = await env.DB.prepare(
+      'SELECT social_settings_json FROM la_users WHERE id = ? LIMIT 1'
+    )
+      .bind(session.user_id)
+      .first();
+    return jsonResponse(request, { ok: true, settings: parseSocialSettings(row?.social_settings_json) });
+  }
+
+  if (path === '/api/friends/settings' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const currentRow = await env.DB.prepare(
+      'SELECT social_settings_json FROM la_users WHERE id = ? LIMIT 1'
+    )
+      .bind(session.user_id)
+      .first();
+    const prev = parseSocialSettings(currentRow?.social_settings_json);
+    const next = {
+      allowFriendRequests:
+        typeof body.allowFriendRequests === 'boolean'
+          ? body.allowFriendRequests
+          : prev.allowFriendRequests,
+      statsVisibility:
+        body.statsVisibility === 'friends' || body.statsVisibility === 'public'
+          ? body.statsVisibility
+          : prev.statsVisibility,
+    };
+    await env.DB.prepare(
+      'UPDATE la_users SET social_settings_json = ?, updated_at = ? WHERE id = ?'
+    )
+      .bind(JSON.stringify(next), Date.now(), session.user_id)
+      .run();
+    return jsonResponse(request, { ok: true, settings: next });
   }
 
   if (path === '/api/friends/request' && request.method === 'POST') {
@@ -2563,8 +2683,13 @@ async function handleApi(request, env, path) {
     if (!targetId || targetId === session.user_id) {
       return jsonResponse(request, { ok: false, error: 'INVALID_TARGET' }, 400);
     }
-    const target = await env.DB.prepare('SELECT id FROM la_users WHERE id = ? LIMIT 1').bind(targetId).first();
+    const target = await env.DB.prepare(
+      'SELECT id, social_settings_json FROM la_users WHERE id = ? LIMIT 1'
+    )
+      .bind(targetId)
+      .first();
     if (!target) return jsonResponse(request, { ok: false, error: 'USER_NOT_FOUND' }, 404);
+    const targetSettings = parseSocialSettings(target.social_settings_json);
     const flags = await getBlockFlagsDb(session.user_id, targetId);
     if (flags.blockedByMe || flags.blockedMe) {
       return jsonResponse(request, {
@@ -2600,6 +2725,13 @@ async function handleApi(request, env, path) {
         return jsonResponse(request, { ok: true, friendStatus: 'friends' });
       }
       return jsonResponse(request, { ok: true, friendStatus: 'outgoing_pending' });
+    }
+    if (!targetSettings.allowFriendRequests) {
+      return jsonResponse(request, {
+        ok: false,
+        error: 'FRIEND_REQUESTS_DISABLED',
+        detail: 'Pengguna ini sedang menonaktifkan permintaan pertemanan baru.',
+      }, 403);
     }
     await env.DB.prepare(
       `INSERT INTO la_friendships (id, requester_id, addressee_id, pair_key, status, created_at, updated_at)
@@ -2972,6 +3104,32 @@ async function handleApi(request, env, path) {
       isRead: Number(n.is_read || 0) === 1,
       createdAt: Number(n.created_at || 0),
     }));
+    if (isAdminEmail(session.email, env)) {
+      const subIds = Array.from(
+        new Set(
+          notifications
+            .filter((n) => n.type === 'admin_request' && n.targetItemId)
+            .map((n) => n.targetItemId)
+        )
+      );
+      if (subIds.length > 0) {
+        const placeholders = subIds.map(() => '?').join(',');
+        const subRes = await env.DB.prepare(
+          `SELECT id, status FROM la_dzikir_submissions WHERE id IN (${placeholders})`
+        )
+          .bind(...subIds)
+          .all()
+          .catch(() => ({ results: [] }));
+        const statusMap = new Map(
+          (subRes.results || []).map((r) => [String(r.id), String(r.status || '')])
+        );
+        for (const n of notifications) {
+          if (n.type === 'admin_request' && n.targetItemId) {
+            n.submissionStatus = statusMap.get(n.targetItemId) || 'deleted';
+          }
+        }
+      }
+    }
     return jsonResponse(request, { ok: true, notifications, ...unread });
   }
 

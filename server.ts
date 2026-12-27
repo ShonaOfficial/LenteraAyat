@@ -164,6 +164,10 @@ interface StoredUser {
   picture: string;
   pictureCustomized?: boolean;
   nameCustomized?: boolean;
+  socialSettings?: {
+    allowFriendRequests: boolean;
+    statsVisibility: 'public' | 'friends';
+  };
   createdAt: number;
   updatedAt: number;
 }
@@ -371,15 +375,23 @@ interface StoredDirectMessage {
 interface StoredNotification {
   id: string;
   userId: string;
-  type: 'comment_reply' | 'comment_like' | 'dm' | 'moderation' | 'friend_request' | 'friend_accepted';
+  type:
+    | 'comment_reply'
+    | 'comment_like'
+    | 'dm'
+    | 'moderation'
+    | 'friend_request'
+    | 'friend_accepted'
+    | 'admin_request';
   actorId: string;
   actorName: string;
   actorPicture: string;
   title: string;
   body: string;
-  targetKind?: 'doa' | 'dzikir' | 'dm' | 'settings' | 'profile' | 'friends';
+  targetKind?: 'doa' | 'dzikir' | 'dm' | 'settings' | 'profile' | 'friends' | 'admin_submission' | 'admin_delete';
   targetItemId?: string;
   targetPeerId?: string;
+  submissionStatus?: 'pending' | 'approved' | 'rejected' | 'delete_requested' | 'deleted';
   isRead: boolean;
   createdAt: number;
 }
@@ -1509,6 +1521,17 @@ async function startServer() {
         };
 
     submissionsById.set(submission.id, submission);
+    const kindLabel = kind === 'dzikir' ? 'Dzikir' : 'Doa';
+    notifyAdmins({
+      type: 'admin_request',
+      actorId: auth.user.id,
+      actorName: auth.user.name,
+      actorPicture: auth.user.picture || '',
+      title: existing ? `Pengajuan Ulang ${kindLabel}` : `Pengajuan ${kindLabel} Baru`,
+      body: `"${title}" oleh ${auth.user.name}`,
+      targetKind: 'admin_submission',
+      targetItemId: submission.id,
+    });
     res.json({ ok: true, submission });
   });
 
@@ -1555,6 +1578,17 @@ async function startServer() {
     sub.deleteReason = reason;
     sub.updatedAt = Date.now();
     submissionsById.set(sub.id, sub);
+    const kindLabel = sub.kind === 'dzikir' ? 'Dzikir' : 'Doa';
+    notifyAdmins({
+      type: 'admin_request',
+      actorId: auth.user.id,
+      actorName: auth.user.name,
+      actorPicture: auth.user.picture || '',
+      title: `Permintaan Hapus ${kindLabel}`,
+      body: `"${sub.title}" oleh ${auth.user.name}${reason ? ` — ${reason}` : ''}`,
+      targetKind: 'admin_delete',
+      targetItemId: sub.id,
+    });
     res.json({ ok: true, submission: sub });
   });
 
@@ -1792,6 +1826,16 @@ async function startServer() {
     const counts = countUnreadForUser(userId);
     broadcastUserEvent(userId, 'notification:new', { notification: notif, ...counts });
     return notif;
+  }
+
+  function notifyAdmins(
+    payload: Omit<StoredNotification, 'id' | 'userId' | 'isRead' | 'createdAt'>
+  ) {
+    for (const user of usersById.values()) {
+      if (isAdminEmail(user.email)) {
+        pushNotification(user.id, payload);
+      }
+    }
   }
 
   function propagateUserIdentity(userId: string, newName: string, newPicture: string) {
@@ -2667,10 +2711,18 @@ async function startServer() {
       return;
     }
     const isSelf = target.id === auth.user.id;
+    const targetSettings = {
+      allowFriendRequests: target.socialSettings?.allowFriendRequests !== false,
+      statsVisibility:
+        target.socialSettings?.statsVisibility === 'friends' ? 'friends' : ('public' as const),
+    };
+    const friendStatus = isSelf ? 'none' : getFriendStatusForPair(auth.user.id, target.id);
     const blockedByMe = !isSelf && isBlockedBy(auth.user.id, target.id);
     const blockedMe = !isSelf && isBlockedBy(target.id, auth.user.id);
     const admin = isAdminEmail(auth.user.email);
-    const hideStats = blockedMe && !admin;
+    const statsHiddenByPrivacy =
+      !isSelf && !admin && !blockedMe && targetSettings.statsVisibility === 'friends' && friendStatus !== 'friends';
+    const hideStats = (blockedMe || statsHiddenByPrivacy) && !admin;
 
     res.json({
       ok: true,
@@ -2684,9 +2736,11 @@ async function startServer() {
       stats: hideStats ? null : computeUserPublicStats(target.id),
       relationship: {
         isSelf,
-        friendStatus: isSelf ? 'none' : getFriendStatusForPair(auth.user.id, target.id),
+        friendStatus,
         blockedByMe,
         blockedMe,
+        statsHiddenByPrivacy,
+        allowFriendRequests: targetSettings.allowFriendRequests,
       },
     });
   });
@@ -2798,7 +2852,54 @@ async function startServer() {
         incoming: incomingRequests.length,
         outgoing: outgoingRequests.length,
       },
+      settings: {
+        allowFriendRequests: auth.user.socialSettings?.allowFriendRequests !== false,
+        statsVisibility: auth.user.socialSettings?.statsVisibility === 'friends' ? 'friends' : 'public',
+      },
     });
+  });
+
+  app.get('/api/friends/settings', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    res.json({
+      ok: true,
+      settings: {
+        allowFriendRequests: auth.user.socialSettings?.allowFriendRequests !== false,
+        statsVisibility: auth.user.socialSettings?.statsVisibility === 'friends' ? 'friends' : 'public',
+      },
+    });
+  });
+
+  app.post('/api/friends/settings', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const prev: { allowFriendRequests: boolean; statsVisibility: 'public' | 'friends' } = {
+      allowFriendRequests: auth.user.socialSettings?.allowFriendRequests !== false,
+      statsVisibility:
+        auth.user.socialSettings?.statsVisibility === 'friends' ? 'friends' : 'public',
+    };
+    const next: { allowFriendRequests: boolean; statsVisibility: 'public' | 'friends' } = {
+      allowFriendRequests:
+        typeof body.allowFriendRequests === 'boolean'
+          ? body.allowFriendRequests
+          : prev.allowFriendRequests,
+      statsVisibility:
+        body.statsVisibility === 'friends' || body.statsVisibility === 'public'
+          ? body.statsVisibility
+          : prev.statsVisibility,
+    };
+    auth.user.socialSettings = next;
+    auth.user.updatedAt = Date.now();
+    usersById.set(auth.user.id, auth.user);
+    res.json({ ok: true, settings: next });
   });
 
   app.post('/api/friends/request', (req: Request, res: Response) => {
@@ -2854,6 +2955,14 @@ async function startServer() {
         return;
       }
       res.json({ ok: true, friendStatus: 'outgoing_pending' });
+      return;
+    }
+    if (target.socialSettings?.allowFriendRequests === false) {
+      res.status(403).json({
+        ok: false,
+        error: 'FRIEND_REQUESTS_DISABLED',
+        detail: 'Pengguna ini sedang menonaktifkan permintaan pertemanan baru.',
+      });
       return;
     }
 
@@ -3261,7 +3370,17 @@ async function startServer() {
       res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
       return;
     }
-    const list = (notificationsByUser.get(auth.user.id) || []).slice(0, 60);
+    const rawList = (notificationsByUser.get(auth.user.id) || []).slice(0, 60);
+    const adminViewer = isAdminEmail(auth.user.email);
+    const list = adminViewer
+      ? rawList.map((n) => {
+          if (n.type === 'admin_request' && n.targetItemId) {
+            const sub = submissionsById.get(n.targetItemId);
+            return { ...n, submissionStatus: sub ? sub.status : 'deleted' };
+          }
+          return n;
+        })
+      : rawList;
     res.json({
       ok: true,
       notifications: list,

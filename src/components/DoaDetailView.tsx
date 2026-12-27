@@ -8,7 +8,6 @@ import {
   CornerDownRight,
   Flag,
   Heart,
-  Image as ImageIcon,
   Link2,
   Lock,
   MessageCircle,
@@ -21,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
+import { ShareChoiceModal } from './modals/ShareChoiceModal';
 import type { DzikirItem, PublicUserProfile, SocialComment, SocialItemStats } from '../types';
 import {
   extractApiErrorMessage,
@@ -159,6 +159,7 @@ export function DoaDetailView({
   const [reportBusy, setReportBusy] = useState(false);
 
   const [quoteTarget, setQuoteTarget] = useState<QuoteCardData | null>(null);
+  const [shareChoiceOpen, setShareChoiceOpen] = useState(false);
 
   const isCommentBanned = !isAdmin && commentBanUntil > Date.now();
   const isCommentsLocked = !isAdmin && !serverCommentsEnabled;
@@ -896,23 +897,6 @@ export function DoaDetailView({
               <Copy className="w-3.5 h-3.5" />
               Salin
             </button>
-            <button
-              type="button"
-              onClick={() =>
-                setQuoteTarget({
-                  source: item.title,
-                  arabic: item.arab,
-                  latin: item.latin,
-                  translation: item.arti,
-                  kind: mode,
-                })
-              }
-              className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] hover:border-[var(--gold)] px-3 py-2 text-xs font-bold text-[var(--ink)] cursor-pointer transition"
-              title="Bagikan sebagai gambar"
-            >
-              <ImageIcon className="w-3.5 h-3.5" />
-              Gambar
-            </button>
           </div>
         </div>
 
@@ -1001,12 +985,12 @@ export function DoaDetailView({
 
               <button
                 type="button"
-                onClick={handleShareLink}
+                onClick={() => setShareChoiceOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--primary)] cursor-pointer transition"
               >
                 <Share2 className="w-4 h-4 text-[var(--primary-ink)]" />
                 <span className="tabular-nums">{stats.shareCount}</span>
-                <span>Bagikan Link</span>
+                <span>Bagikan</span>
               </button>
             </div>
 
@@ -1195,6 +1179,24 @@ export function DoaDetailView({
           )}
         </section>
       </div>
+
+      <ShareChoiceModal
+        open={shareChoiceOpen}
+        title={item.title}
+        url={buildSocialShareUrl(mode, item.id)}
+        onClose={() => setShareChoiceOpen(false)}
+        onChooseImage={() =>
+          setQuoteTarget({
+            source: item.title,
+            arabic: item.arab,
+            latin: item.latin,
+            translation: item.arti,
+            kind: mode,
+            url: buildSocialShareUrl(mode, item.id),
+          })
+        }
+        onChooseLink={handleShareLink}
+      />
 
       <QuoteShareModal
         open={Boolean(quoteTarget)}
