@@ -455,11 +455,16 @@ export interface AppPublisherConfig {
   updatedAt?: string;
 }
 
+export type QrLogoShape = 'rounded' | 'circle' | 'square';
+
 export interface AppQrConfig {
   enabled: boolean;
   apiBaseUrl: string;
   showLogo: boolean;
   logoUrl?: string;
+  logoPreset?: string;
+  logoSize?: string;
+  logoShape?: QrLogoShape;
   size: number;
   fg: string;
   bg: string;
@@ -473,6 +478,9 @@ export interface AppQrConfigInput {
   apiBaseUrl?: string;
   showLogo?: boolean;
   logoUrl?: string;
+  logoPreset?: string;
+  logoSize?: string;
+  logoShape?: QrLogoShape;
   size?: number;
   fg?: string;
   bg?: string;

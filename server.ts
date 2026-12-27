@@ -488,6 +488,9 @@ interface StoredQrConfig {
   apiBaseUrl: string;
   showLogo: boolean;
   logoUrl: string;
+  logoPreset: string;
+  logoSize: string;
+  logoShape: 'rounded' | 'circle' | 'square';
   size: number;
   fg: string;
   bg: string;
@@ -497,11 +500,17 @@ interface StoredQrConfig {
 const MAX_QR_LOGO_DATA_URL_LEN = 250_000;
 const QR_HEX_RE = /^[0-9A-Fa-f]{6}$/;
 const QR_ECC_SET = new Set<string>(['L', 'M', 'Q', 'H']);
+const QR_LOGO_SHAPE_SET = new Set<string>(['rounded', 'circle', 'square']);
+const QR_LOGO_PRESET_RE = /^[a-zA-Z0-9_-]{1,40}$/;
+const QR_LOGO_SIZE_RE = /^(0?\.\d{1,3}|\d{1,3})$/;
 const DEFAULT_QR_CONFIG: StoredQrConfig = {
   enabled: true,
   apiBaseUrl: 'https://gariskode.my.id/api/qr',
   showLogo: true,
   logoUrl: '',
+  logoPreset: '',
+  logoSize: '',
+  logoShape: 'rounded',
   size: 240,
   fg: '06211F',
   bg: 'FFFFFF',
@@ -518,6 +527,51 @@ function sanitizeQrLogoUrl(raw: unknown): string {
     return '';
   }
   return sanitizeSafeUrl(s);
+}
+function sanitizeQrLogoPreset(raw: unknown): string {
+  const s = String(raw || '').trim();
+  return QR_LOGO_PRESET_RE.test(s) ? s : '';
+}
+function sanitizeQrLogoSize(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (!s || !QR_LOGO_SIZE_RE.test(s)) return '';
+  const num = Number(s);
+  if (!Number.isFinite(num) || num <= 0 || num > 150) return '';
+  return s;
+}
+function sanitizeQrLogoShape(raw: unknown): 'rounded' | 'circle' | 'square' {
+  const s = String(raw || '').trim().toLowerCase();
+  return (QR_LOGO_SHAPE_SET.has(s) ? s : 'rounded') as 'rounded' | 'circle' | 'square';
+}
+function buildQrUpstreamUrl(
+  baseUrl: string,
+  data: string,
+  opts: {
+    format?: string;
+    size?: number;
+    fg?: string;
+    bg?: string;
+    ecc?: string;
+    logoPreset?: string;
+    logo?: string;
+    logoSize?: string;
+    logoShape?: string;
+  } = {}
+): string {
+  const hasLogo = Boolean(opts.logo || opts.logoPreset);
+  const params = new URLSearchParams({
+    data,
+    format: opts.format || 'png',
+    size: String(opts.size || 300),
+    fg: opts.fg || '000000',
+    bg: opts.bg || 'FFFFFF',
+    ecc: hasLogo ? 'H' : opts.ecc || 'M',
+  });
+  if (opts.logoPreset) params.set('logoPreset', opts.logoPreset);
+  if (opts.logo) params.set('logo', opts.logo);
+  if (opts.logoSize) params.set('logoSize', String(opts.logoSize));
+  if (opts.logoShape && hasLogo) params.set('logoShape', opts.logoShape);
+  return `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${params.toString()}`;
 }
 function sanitizeQrHex(raw: unknown, fallback: string): string {
   const cleaned = String(raw || '').replace(/^#/, '').trim().toUpperCase();
@@ -556,6 +610,18 @@ function sanitizeQrStoredConfig(raw: unknown, existing?: StoredQrConfig): Stored
     apiBaseUrl: sanitizeQrBaseUrl(obj.apiBaseUrl ?? prev.apiBaseUrl),
     showLogo: obj.showLogo !== undefined ? Boolean(obj.showLogo) : prev.showLogo !== false,
     logoUrl: obj.logoUrl !== undefined ? sanitizeQrLogoUrl(obj.logoUrl) : sanitizeQrLogoUrl(prev.logoUrl),
+    logoPreset:
+      obj.logoPreset !== undefined
+        ? sanitizeQrLogoPreset(obj.logoPreset)
+        : sanitizeQrLogoPreset(prev.logoPreset),
+    logoSize:
+      obj.logoSize !== undefined
+        ? sanitizeQrLogoSize(obj.logoSize)
+        : sanitizeQrLogoSize(prev.logoSize),
+    logoShape:
+      obj.logoShape !== undefined
+        ? sanitizeQrLogoShape(obj.logoShape)
+        : sanitizeQrLogoShape(prev.logoShape),
     size,
     fg: sanitizeQrHex(obj.fg ?? prev.fg, DEFAULT_QR_CONFIG.fg),
     bg: sanitizeQrHex(obj.bg ?? prev.bg, DEFAULT_QR_CONFIG.bg),
@@ -572,6 +638,9 @@ function toPublicQrConfig(stored: unknown) {
     apiBaseUrl: clean.apiBaseUrl,
     showLogo: clean.showLogo,
     logoUrl: clean.logoUrl,
+    logoPreset: clean.logoPreset,
+    logoSize: clean.logoSize,
+    logoShape: clean.logoShape,
     size: clean.size,
     fg: clean.fg,
     bg: clean.bg,
@@ -1456,19 +1525,58 @@ async function startServer() {
       return;
     }
     const effectiveKey = qr.apiKey || String(process.env.GARISKODE_API_KEY || '').trim();
-    const qs = new URLSearchParams({
-      data: validatedData,
+    const baseOpts = {
       format: 'png',
-      size: String(qr.size),
+      size: qr.size,
       fg: qr.fg,
       bg: qr.bg,
       ecc: qr.showLogo ? 'H' : qr.ecc,
-    });
-    const upstreamUrl = `${qr.apiBaseUrl}${qr.apiBaseUrl.includes('?') ? '&' : '?'}${qs.toString()}`;
+      logoSize: qr.logoSize,
+      logoShape: qr.logoShape || 'rounded',
+    };
+
+    let nativeLogo = '';
+    let nativePreset = '';
+    if (qr.showLogo) {
+      if (qr.logoUrl && /^https:\/\//i.test(qr.logoUrl)) {
+        nativeLogo = qr.logoUrl;
+      } else if (!qr.logoUrl && qr.logoPreset) {
+        nativePreset = qr.logoPreset;
+      } else if (!qr.logoUrl) {
+        const siteBase = String(getAppConfig().publisher?.siteUrl || 'https://lentera-ayat.vercel.app')
+          .trim()
+          .replace(/\/+$/, '');
+        if (/^https:\/\//i.test(siteBase)) {
+          nativeLogo = `${siteBase}/pwa-192x192.png`;
+        }
+      }
+    }
+
+    const headers: Record<string, string> = { Accept: 'image/png,image/*,*/*' };
+    if (effectiveKey) headers['X-API-Key'] = effectiveKey;
     try {
-      const headers: Record<string, string> = { Accept: 'image/png,image/*,*/*' };
-      if (effectiveKey) headers['X-API-Key'] = effectiveKey;
-      const upstream = await fetch(upstreamUrl, { headers });
+      let logoApplied = false;
+      let upstream: globalThis.Response | null = null;
+      if (nativeLogo || nativePreset) {
+        const urlWithLogo = buildQrUpstreamUrl(qr.apiBaseUrl, validatedData, {
+          ...baseOpts,
+          logo: nativeLogo || undefined,
+          logoPreset: nativePreset || undefined,
+        });
+        const attempt = await fetch(urlWithLogo, { headers });
+        const attemptCt = attempt.headers.get('content-type') || '';
+        if (attempt.ok && attemptCt.startsWith('image/')) {
+          upstream = attempt;
+          logoApplied = true;
+        }
+      }
+      if (!upstream) {
+        const urlPlain = buildQrUpstreamUrl(qr.apiBaseUrl, validatedData, {
+          ...baseOpts,
+          ecc: qr.showLogo ? 'H' : qr.ecc,
+        });
+        upstream = await fetch(urlPlain, { headers });
+      }
       const ct = upstream.headers.get('content-type') || '';
       if (!upstream.ok || !ct.startsWith('image/')) {
         res.status(502).json({ ok: false, error: 'QR_UPSTREAM_FAILED' });
@@ -1478,6 +1586,8 @@ async function startServer() {
       res.setHeader('Content-Type', ct || 'image/png');
       res.setHeader('Cache-Control', 'public, max-age=3600');
       res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Expose-Headers', 'X-QR-Logo-Applied');
+      res.setHeader('X-QR-Logo-Applied', logoApplied ? '1' : '0');
       res.status(200).send(buf);
     } catch {
       res.status(502).json({ ok: false, error: 'QR_UPSTREAM_ERROR' });

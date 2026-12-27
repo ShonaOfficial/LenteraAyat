@@ -354,6 +354,8 @@ export function AdminPanelView({
   const [showQrApiKey, setShowQrApiKey] = useState(false);
   const [qrPreviewTick, setQrPreviewTick] = useState(0);
   const [qrPreviewError, setQrPreviewError] = useState(false);
+  const [qrPreviewObjectUrl, setQrPreviewObjectUrl] = useState('');
+  const [qrPreviewNativeLogo, setQrPreviewNativeLogo] = useState(false);
   const [qrLogoUploading, setQrLogoUploading] = useState(false);
   const qrLogoFileInputRef = useRef<HTMLInputElement | null>(null);
   const [publisherPageTab, setPublisherPageTab] = useState<
@@ -435,6 +437,38 @@ export function AdminPanelView({
     if (initialSection) setSection(initialSection);
     if (initialDoaSubTab) setDoaSubTab(initialDoaSubTab);
   }, [focusKey, initialSection, initialDoaSubTab]);
+
+  useEffect(() => {
+    if (section !== 'publisher' || !qrConfig.enabled) return;
+    let active = true;
+    let createdUrl = '';
+    const previewDataUrl =
+      (publisher.siteUrl || 'https://lentera-ayat.vercel.app').trim() ||
+      'https://lentera-ayat.vercel.app';
+    const endpoint = `${CLOUDFLARE_API_BASE}/api/qr?data=${encodeURIComponent(previewDataUrl)}&v=${qrPreviewTick}`;
+    fetch(endpoint, { cache: 'no-cache' })
+      .then(async (resp) => {
+        if (!resp.ok) throw new Error('QR_FAIL');
+        const ct = resp.headers.get('content-type') || '';
+        if (!ct.startsWith('image/')) throw new Error('QR_NOT_IMAGE');
+        const nativeLogo = resp.headers.get('X-QR-Logo-Applied') === '1';
+        const blob = await resp.blob();
+        if (!active) return;
+        createdUrl = URL.createObjectURL(blob);
+        setQrPreviewNativeLogo(nativeLogo);
+        setQrPreviewObjectUrl(createdUrl);
+        setQrPreviewError(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setQrPreviewNativeLogo(false);
+        setQrPreviewError(true);
+      });
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [section, qrConfig.enabled, qrPreviewTick, publisher.siteUrl]);
 
   const filteredUsers = useMemo(() => {
     const list = data?.users || [];
@@ -4575,6 +4609,9 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                     apiBaseUrl: trimmedQrUrl,
                     showLogo: qrConfig.showLogo,
                     logoUrl: trimmedQrLogo,
+                    logoPreset: (qrConfig.logoPreset || '').trim(),
+                    logoSize: (qrConfig.logoSize || '').trim(),
+                    logoShape: qrConfig.logoShape || 'rounded',
                     size: cleanSize,
                     fg: /^[0-9A-F]{6}$/.test(cleanFg) ? cleanFg : DEFAULT_QR_CONFIG.fg,
                     bg: /^[0-9A-F]{6}$/.test(cleanBg) ? cleanBg : DEFAULT_QR_CONFIG.bg,
@@ -5105,6 +5142,66 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                     />
                   </label>
                 )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5">
+                  <label className="block space-y-1 text-[11px]">
+                    <span className="font-semibold text-[var(--ink-muted)]">
+                      Bentuk Logo (<span className="font-mono">logoShape</span>)
+                    </span>
+                    <select
+                      value={qrConfig.logoShape || 'rounded'}
+                      onChange={(e) =>
+                        setQrConfig((p) => ({
+                          ...p,
+                          logoShape: e.target.value as 'rounded' | 'circle' | 'square',
+                        }))
+                      }
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-soft)]/50 px-2.5 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                    >
+                      <option value="rounded">Rounded (Membulat)</option>
+                      <option value="circle">Circle (Bulat)</option>
+                      <option value="square">Square (Kotak)</option>
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1 text-[11px]">
+                    <span className="font-semibold text-[var(--ink-muted)]">
+                      Logo Preset (<span className="font-mono">logoPreset</span>, opsional)
+                    </span>
+                    <input
+                      type="text"
+                      value={qrConfig.logoPreset || ''}
+                      maxLength={40}
+                      onChange={(e) =>
+                        setQrConfig((p) => ({
+                          ...p,
+                          logoPreset: e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''),
+                        }))
+                      }
+                      placeholder="Kosong = logo default/upload"
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-soft)]/50 px-2.5 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep font-mono"
+                    />
+                  </label>
+
+                  <label className="block space-y-1 text-[11px]">
+                    <span className="font-semibold text-[var(--ink-muted)]">
+                      Ukuran Logo (<span className="font-mono">logoSize</span>, opsional)
+                    </span>
+                    <input
+                      type="text"
+                      value={qrConfig.logoSize || ''}
+                      maxLength={6}
+                      onChange={(e) =>
+                        setQrConfig((p) => ({
+                          ...p,
+                          logoSize: e.target.value.replace(/[^0-9.]/g, ''),
+                        }))
+                      }
+                      placeholder="Otomatis (mis. 0.22)"
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-soft)]/50 px-2.5 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep font-mono"
+                    />
+                  </label>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -5284,26 +5381,34 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                     Pratinjau QR Tersimpan
                   </span>
                   <div className="relative w-28 h-28 rounded-xl bg-white border border-[var(--border-subtle)] p-1.5 flex items-center justify-center overflow-hidden">
-                    {!qrPreviewError ? (
+                    {!qrPreviewError && qrPreviewObjectUrl ? (
                       <>
                         <img
-                          key={`qr-preview-${qrPreviewTick}`}
-                          src={`${CLOUDFLARE_API_BASE}/api/qr?data=${encodeURIComponent(
-                            (publisher.siteUrl || 'https://lentera-ayat.vercel.app').trim() ||
-                              'https://lentera-ayat.vercel.app'
-                          )}&v=${qrPreviewTick}`}
+                          src={qrPreviewObjectUrl}
                           alt="Pratinjau QR Code LenteraAyat"
                           className="w-full h-full object-contain rounded-md"
-                          onError={() => setQrPreviewError(true)}
-                          onLoad={() => setQrPreviewError(false)}
                         />
-                        {qrConfig.showLogo && (
+                        {qrConfig.showLogo && !qrPreviewNativeLogo && (
                           <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                            <span className="w-7 h-7 rounded-md bg-white p-0.5 shadow-sm flex items-center justify-center overflow-hidden">
+                            <span
+                              className={`w-7 h-7 bg-white p-0.5 shadow-sm flex items-center justify-center overflow-hidden ${
+                                (qrConfig.logoShape || 'rounded') === 'circle'
+                                  ? 'rounded-full'
+                                  : (qrConfig.logoShape || 'rounded') === 'square'
+                                    ? 'rounded-none'
+                                    : 'rounded-md'
+                              }`}
+                            >
                               <img
                                 src={(qrConfig.logoUrl || '').trim() || '/pwa-192x192.png'}
                                 alt=""
-                                className={`w-full h-full rounded ${
+                                className={`w-full h-full ${
+                                  (qrConfig.logoShape || 'rounded') === 'circle'
+                                    ? 'rounded-full'
+                                    : (qrConfig.logoShape || 'rounded') === 'square'
+                                      ? 'rounded-none'
+                                      : 'rounded'
+                                } ${
                                   (qrConfig.logoUrl || '').trim()
                                     ? 'object-contain'
                                     : 'object-cover scale-[1.18]'
@@ -5313,6 +5418,8 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                           </span>
                         )}
                       </>
+                    ) : !qrPreviewError ? (
+                      <span className="text-[10px] text-[var(--ink-muted)]">Memuat...</span>
                     ) : (
                       <span className="text-[10px] leading-snug text-[var(--ink-muted)] px-1">
                         QR belum dapat dimuat dari server proxy.

@@ -230,12 +230,31 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
 
     // Preload QR image (via server proxy so API key stays private & CORS is clean)
     let qrImg: HTMLImageElement | null = null;
+    let qrObjectUrl = '';
+    let logoAppliedByServer = false;
     let logoImg: HTMLImageElement | null = null;
     let usingDefaultLogo = false;
     if (qrCfg.enabled) {
       const qrEndpoint = `${CLOUDFLARE_API_BASE}/api/qr?data=${encodeURIComponent(fullShareUrl)}`;
-      const customLogoUrl = (qrCfg.logoUrl || '').trim();
-      const loadLogoWithFallback = async (): Promise<HTMLImageElement | null> => {
+      const loadQrFromProxy = async (): Promise<HTMLImageElement | null> => {
+        try {
+          const resp = await fetch(qrEndpoint, { cache: 'no-cache' });
+          if (!resp.ok) return null;
+          const ct = resp.headers.get('content-type') || '';
+          if (!ct.startsWith('image/')) return null;
+          logoAppliedByServer = resp.headers.get('X-QR-Logo-Applied') === '1';
+          const blob = await resp.blob();
+          qrObjectUrl = URL.createObjectURL(blob);
+          return await loadImageSafe(qrObjectUrl);
+        } catch {
+          return await loadImageSafe(qrEndpoint, 'anonymous');
+        }
+      };
+      qrImg = await loadQrFromProxy();
+
+      // Only load fallback overlay logo if server did not embed one natively
+      if (qrImg && qrCfg.showLogo && !logoAppliedByServer) {
+        const customLogoUrl = (qrCfg.logoUrl || '').trim();
         if (customLogoUrl) {
           const isExternalHttp = /^https?:\/\//i.test(customLogoUrl);
           const customImg = await loadImageSafe(
@@ -243,23 +262,24 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
             isExternalHttp ? 'anonymous' : undefined
           );
           if (customImg) {
+            logoImg = customImg;
             usingDefaultLogo = false;
-            return customImg;
           }
         }
-        const defImg = await loadImageSafe('/pwa-192x192.png');
-        if (defImg) usingDefaultLogo = true;
-        return defImg;
-      };
-      const [loadedQr, loadedLogo] = await Promise.all([
-        loadImageSafe(qrEndpoint, 'anonymous'),
-        qrCfg.showLogo ? loadLogoWithFallback() : Promise.resolve(null),
-      ]);
-      qrImg = loadedQr || null;
-      logoImg = loadedLogo || null;
+        if (!logoImg) {
+          const defImg = await loadImageSafe('/pwa-192x192.png');
+          if (defImg) {
+            logoImg = defImg;
+            usingDefaultLogo = true;
+          }
+        }
+      }
     }
 
-    if (seq !== renderSeqRef.current) return;
+    if (seq !== renderSeqRef.current) {
+      if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
+      return;
+    }
 
     const W = 1080;
     const H = 1350;
@@ -496,18 +516,21 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
       ctx.drawImage(qrImg, qrX + pad, qrY + pad, innerSize, innerSize);
       ctx.restore();
 
-      // Optional centered LenteraAyat logo badge (safe with ECC=H 30% recovery)
-      if (qrCfg.showLogo) {
+      // Optional centered logo badge fallback (skipped if server already embedded logo natively)
+      if (qrCfg.showLogo && !logoAppliedByServer) {
         const badgeSize = 30;
         const bx = qrX + (qrBoxSize - badgeSize) / 2;
         const by = qrY + (qrBoxSize - badgeSize) / 2;
-        drawRoundedRect(ctx, bx - 3, by - 3, badgeSize + 6, badgeSize + 6, 8);
+        const shape = qrCfg.logoShape || 'rounded';
+        const outerRadius = shape === 'circle' ? (badgeSize + 6) / 2 : shape === 'square' ? 3 : 8;
+        const innerRadius = shape === 'circle' ? badgeSize / 2 : shape === 'square' ? 2 : 6;
+        drawRoundedRect(ctx, bx - 3, by - 3, badgeSize + 6, badgeSize + 6, outerRadius);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
 
         if (logoImg) {
           ctx.save();
-          drawRoundedRect(ctx, bx, by, badgeSize, badgeSize, 6);
+          drawRoundedRect(ctx, bx, by, badgeSize, badgeSize, innerRadius);
           ctx.clip();
           const iw = logoImg.naturalWidth || badgeSize;
           const ih = logoImg.naturalHeight || badgeSize;
@@ -518,12 +541,13 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
           ctx.drawImage(logoImg, bx + (badgeSize - dw) / 2, by + (badgeSize - dh) / 2, dw, dh);
           ctx.restore();
         } else {
-          drawRoundedRect(ctx, bx, by, badgeSize, badgeSize, 6);
+          drawRoundedRect(ctx, bx, by, badgeSize, badgeSize, innerRadius);
           ctx.fillStyle = '#06211f';
           ctx.fill();
           drawLanternEmblem(ctx, bx + badgeSize / 2, by + badgeSize / 2 + 1, '#f0c869', 0.36);
         }
       }
+      if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
     } else {
       ctx.textAlign = 'center';
       ctx.font = '800 28px "Plus Jakarta Sans", system-ui, sans-serif';
