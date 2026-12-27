@@ -1,20 +1,24 @@
 {
-  "rewrites": [
+  "version": 2,
+  "routes": [
     {
-      "source": "/",
-      "destination": "/api/home"
+      "src": "^/$",
+      "dest": "/api/home"
     },
     {
-      "source": "/ads.txt",
-      "destination": "/api/ads.txt"
+      "src": "^/ads\\.txt$",
+      "dest": "/api/ads.txt"
     },
     {
-      "source": "/:file(google[a-zA-Z0-9_-]+\\.html)",
-      "destination": "/api/google-verify?file=:file"
+      "src": "^/(google[a-zA-Z0-9_-]+\\.html)$",
+      "dest": "/api/google-verify?file=$1"
     },
     {
-      "source": "/((?!api/|.*\\.html$|robots\\.txt$|sitemap\\.xml$|ads\\.txt$|favicon\\.svg$|manifest\\.webmanifest$|sw\\.js$|workbox-|pwa-|apple-touch-icon|assets/).*)",
-      "destination": "/index.html"
+      "handle": "filesystem"
+    },
+    {
+      "src": "^/(?!api/|.*\\.html$|robots\\.txt$|sitemap\\.xml$|ads\\.txt$|favicon\\.svg$|manifest\\.webmanifest$|sw\\.js$|workbox-|pwa-|apple-touch-icon|assets/).*",
+      "dest": "/index.html"
     }
   ]
 }
