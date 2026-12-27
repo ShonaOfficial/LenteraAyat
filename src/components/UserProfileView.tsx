@@ -17,6 +17,7 @@ import {
   MessageSquare,
   RefreshCw,
   Settings,
+  Share2,
   Shield,
   Sparkles,
   Trash2,
@@ -26,6 +27,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ProfilePostComments } from './ProfilePostComments';
+import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
+import { ShareChoiceModal } from './modals/ShareChoiceModal';
 import type {
   CloudAuth,
   ProfilePost,
@@ -35,15 +39,16 @@ import type {
 } from '../types';
 import { extractApiErrorMessage, formatRelativeTimeId, isSafeAvatarUrl } from '../utils/avatar';
 import {
-  buildSocialShareUrl,
   buildUserProfileUrl,
   deleteProfilePost,
   fetchUserProfileDetail,
   fetchUserProfilePosts,
+  incrementSocialShare,
   reportUserProfile,
   respondFriendRequest,
   sendFriendRequest,
   setUserBlockStatus,
+  toggleSocialLike,
 } from '../utils/cloudSync';
 import { formatDurationCompact } from '../utils/helpers';
 
@@ -61,11 +66,14 @@ interface UserProfileViewProps {
   targetProfile: PublicUserProfile | null;
   cloudAuth: CloudAuth;
   dmEnabled?: boolean;
+  commentsEnabled?: boolean;
+  focusPostId?: string | null;
   onBack: () => void;
   onStartMessage: (profile: PublicUserProfile) => void;
   onOpenSettings: (subTab?: 'stats' | 'friends' | 'blocked') => void;
   onOpenAyatInMushaf: (surahNo: number, ayatNo: number) => void;
   onOpenSocialItem: (kind: 'doa' | 'dzikir', itemId: string) => void;
+  onOpenUserProfile?: (profile: PublicUserProfile) => void;
   onRequireLogin: () => void;
   onSocialMutated?: () => void;
   onToast: (msg: string) => void;
@@ -93,11 +101,14 @@ export function UserProfileView({
   targetProfile,
   cloudAuth,
   dmEnabled = true,
+  commentsEnabled = true,
+  focusPostId = null,
   onBack,
   onStartMessage,
   onOpenSettings,
   onOpenAyatInMushaf,
   onOpenSocialItem,
+  onOpenUserProfile,
   onRequireLogin,
   onSocialMutated,
   onToast,
@@ -108,6 +119,12 @@ export function UserProfileView({
   const [loading, setLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
+  const [likeBusyMap, setLikeBusyMap] = useState<Record<string, boolean>>({});
+  const [expandedCommentsMap, setExpandedCommentsMap] = useState<Record<string, boolean>>(() =>
+    focusPostId ? { [focusPostId]: true } : {}
+  );
+  const [sharePostTarget, setSharePostTarget] = useState<ProfilePost | null>(null);
+  const [quoteTarget, setQuoteTarget] = useState<QuoteCardData | null>(null);
 
   const [subTab, setSubTab] = useState<ProfileSubTab>('posts');
   const [postFilter, setPostFilter] = useState<PostFilter>('all');
@@ -153,6 +170,22 @@ export function UserProfileView({
       loadProfileData();
     }
   }, [resolvedTargetId, cloudAuth.token, loadProfileData]);
+
+  useEffect(() => {
+    if (!focusPostId) return;
+    setSubTab('posts');
+    setPostFilter('all');
+    setExpandedCommentsMap((prev) => ({ ...prev, [focusPostId]: true }));
+    if (posts.some((p) => p.id === focusPostId)) {
+      const timer = window.setTimeout(() => {
+        document.getElementById(`profile-post-${focusPostId}`)?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      }, 150);
+      return () => window.clearTimeout(timer);
+    }
+  }, [focusPostId, posts]);
 
   const filteredPosts = useMemo(() => {
     if (postFilter === 'all') return posts;
@@ -306,17 +339,74 @@ export function UserProfileView({
     }
   };
 
+  const handleTogglePostLike = async (post: ProfilePost) => {
+    if (!cloudAuth.token || !cloudAuth.user) {
+      onRequireLogin();
+      return;
+    }
+    if (likeBusyMap[post.id]) return;
+    setLikeBusyMap((prev) => ({ ...prev, [post.id]: true }));
+    try {
+      const res = await toggleSocialLike(cloudAuth.token, post.id);
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? {
+                ...p,
+                likedByMe: res.liked,
+                likeCount: res.stats.likeCount,
+                commentCount: res.stats.commentCount,
+                shareCount: res.stats.shareCount,
+              }
+            : p
+        )
+      );
+      onSocialMutated?.();
+    } catch (err) {
+      onToast(extractApiErrorMessage(err, 'Gagal menyukai kiriman.'));
+    } finally {
+      setLikeBusyMap((prev) => ({ ...prev, [post.id]: false }));
+    }
+  };
+
   const handleSharePostLink = async (post: ProfilePost) => {
-    const shareUrl =
-      post.itemKind !== 'ayat' && post.itemId
-        ? buildSocialShareUrl(post.itemKind, post.itemId)
-        : buildUserProfileUrl(post.authorId);
+    const shareUrl = buildUserProfileUrl(post.authorId, post.id);
     try {
       await navigator.clipboard.writeText(shareUrl);
-      onToast('Tautan disalin ke clipboard.');
+      onToast('Tautan kiriman disalin ke clipboard.');
     } catch {
       onToast('Gagal menyalin tautan.');
     }
+    try {
+      const stats = await incrementSocialShare(post.id, cloudAuth.token);
+      if (stats) {
+        setPosts((prev) =>
+          prev.map((p) => (p.id === post.id ? { ...p, shareCount: stats.shareCount } : p))
+        );
+      }
+    } catch {
+      // Ignore share counter errors
+    }
+  };
+
+  const handleSharePostImage = (post: ProfilePost) => {
+    const shareUrl = buildUserProfileUrl(post.authorId, post.id);
+    setQuoteTarget({
+      source: post.title,
+      arabic: post.arab,
+      latin: post.latin,
+      translation: post.arti,
+      kind: post.itemKind,
+      url: shareUrl,
+    });
+    incrementSocialShare(post.id, cloudAuth.token)
+      .then((stats) => {
+        if (!stats) return;
+        setPosts((prev) =>
+          prev.map((p) => (p.id === post.id ? { ...p, shareCount: stats.shareCount } : p))
+        );
+      })
+      .catch(() => {});
   };
 
   if (!cloudAuth.token || !cloudAuth.user) {
@@ -777,7 +867,12 @@ export function UserProfileView({
                 return (
                   <article
                     key={post.id}
-                    className="animate-msg-pop-in glass-panel rounded-3xl p-5 space-y-3 border border-[var(--border-subtle)]"
+                    id={`profile-post-${post.id}`}
+                    className={`animate-msg-pop-in glass-panel rounded-3xl p-5 space-y-3 border transition ${
+                      focusPostId === post.id
+                        ? 'border-[var(--primary)] shadow-lg'
+                        : 'border-[var(--border-subtle)]'
+                    }`}
                   >
                     {/* Post author header */}
                     <div className="flex items-start justify-between gap-2">
@@ -864,16 +959,53 @@ export function UserProfileView({
                       )}
                     </div>
 
-                    {/* Post footer actions */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => handleSharePostLink(post)}
-                        className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--primary-ink)] cursor-pointer"
-                      >
-                        <Link2 className="w-3.5 h-3.5" />
-                        Salin Tautan
-                      </button>
+                    {/* Post footer social actions */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--border-subtle)]/70">
+                      <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          disabled={Boolean(likeBusyMap[post.id])}
+                          onClick={() => handleTogglePostLike(post)}
+                          aria-label={post.likedByMe ? 'Batal sukai kiriman' : 'Sukai kiriman'}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11.5px] font-bold cursor-pointer transition disabled:opacity-60 ${
+                            post.likedByMe
+                              ? 'bg-rose-500/15 text-rose-400 border border-rose-400/35'
+                              : 'text-[var(--ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 border border-transparent'
+                          }`}
+                        >
+                          <Heart className={`w-3.5 h-3.5 ${post.likedByMe ? 'fill-current' : ''}`} />
+                          <span className="tabular-nums">{post.likeCount || 0}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedCommentsMap((prev) => ({
+                              ...prev,
+                              [post.id]: !prev[post.id],
+                            }))
+                          }
+                          aria-label="Komentar kiriman"
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11.5px] font-bold cursor-pointer transition ${
+                            expandedCommentsMap[post.id]
+                              ? 'bg-[var(--primary-soft)] text-[var(--primary-ink)] border border-[var(--primary)]/30'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] border border-transparent'
+                          }`}
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span className="tabular-nums">{post.commentCount || 0}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setSharePostTarget(post)}
+                          aria-label="Bagikan kiriman"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11.5px] font-bold text-[var(--ink-muted)] hover:text-amber-400 hover:bg-amber-400/10 border border-transparent cursor-pointer transition"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span className="tabular-nums">{post.shareCount || 0}</span>
+                        </button>
+                      </div>
 
                       {canOpen && (
                         <button
@@ -895,6 +1027,23 @@ export function UserProfileView({
                         </button>
                       )}
                     </div>
+
+                    {/* Inline expandable comments section */}
+                    {expandedCommentsMap[post.id] && (
+                      <ProfilePostComments
+                        postId={post.id}
+                        cloudAuth={cloudAuth}
+                        commentsEnabled={commentsEnabled}
+                        onRequireLogin={onRequireLogin}
+                        onOpenUserProfile={onOpenUserProfile}
+                        onCommentCountChange={(count) =>
+                          setPosts((prev) =>
+                            prev.map((p) => (p.id === post.id ? { ...p, commentCount: count } : p))
+                          )
+                        }
+                        onToast={onToast}
+                      />
+                    )}
                   </article>
                 );
               })
@@ -993,6 +1142,28 @@ export function UserProfileView({
           </section>
         )}
       </div>
+
+      <ShareChoiceModal
+        open={Boolean(sharePostTarget)}
+        title={sharePostTarget?.title || ''}
+        url={
+          sharePostTarget ? buildUserProfileUrl(sharePostTarget.authorId, sharePostTarget.id) : ''
+        }
+        onClose={() => setSharePostTarget(null)}
+        onChooseImage={() => {
+          if (sharePostTarget) handleSharePostImage(sharePostTarget);
+        }}
+        onChooseLink={() => {
+          if (sharePostTarget) handleSharePostLink(sharePostTarget);
+        }}
+      />
+
+      <QuoteShareModal
+        open={Boolean(quoteTarget)}
+        quote={quoteTarget}
+        onClose={() => setQuoteTarget(null)}
+        onToast={onToast}
+      />
     </div>
   );
 }

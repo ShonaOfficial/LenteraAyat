@@ -2037,6 +2037,27 @@ async function handleApi(request, env, path) {
         .bind(itemId, session.user_id, Date.now())
         .run();
       liked = true;
+      if (itemId.startsWith('post_')) {
+        const postRow = await env.DB.prepare('SELECT author_id, title FROM la_profile_posts WHERE id = ? LIMIT 1')
+          .bind(itemId)
+          .first()
+          .catch(() => null);
+        const postAuthorId = String(postRow?.author_id || '');
+        if (postAuthorId && postAuthorId !== session.user_id) {
+          const actorName = String(session.name || String(session.email || '').split('@')[0] || 'Pengguna').slice(0, 100);
+          await pushNotificationDb(env.DB, postAuthorId, {
+            type: 'comment_like',
+            actorId: session.user_id,
+            actorName,
+            actorPicture: isSafeAvatarUrl(session.picture || ''),
+            title: `${actorName} menyukai kiriman profil Anda`,
+            body: String(postRow?.title || 'Kiriman profil').slice(0, 140),
+            targetKind: 'profile',
+            targetPeerId: postAuthorId,
+            targetItemId: itemId,
+          });
+        }
+      }
     }
     const stats = await readSocialStatsForItem(env.DB, itemId, session.user_id);
     return jsonResponse(request, { ok: true, liked, stats });
@@ -2070,7 +2091,8 @@ async function handleApi(request, env, path) {
 
     const body = await request.json().catch(() => ({}));
     const itemId = String(body.itemId || '').trim();
-    const itemKind = body.itemKind === 'dzikir' ? 'dzikir' : 'doa';
+    const itemKind =
+      body.itemKind === 'dzikir' ? 'dzikir' : body.itemKind === 'post' ? 'post' : 'doa';
     const content = String(body.content || '').trim().slice(0, 1000);
     const parentIdRaw = String(body.parentId || '').trim();
     if (!SOCIAL_ITEM_ID_RE.test(itemId)) {
@@ -2113,6 +2135,15 @@ async function handleApi(request, env, path) {
       .bind(id, itemId, itemKind, parentId, rootId, replyToUserId, replyToName, session.user_id, authorName, authorPicture, content, now)
       .run();
 
+    let postAuthorId = '';
+    if (itemKind === 'post') {
+      const postRow = await env.DB.prepare('SELECT author_id, title FROM la_profile_posts WHERE id = ? LIMIT 1')
+        .bind(itemId)
+        .first()
+        .catch(() => null);
+      postAuthorId = String(postRow?.author_id || '');
+    }
+
     if (replyToUserId && replyToUserId !== session.user_id) {
       await pushNotificationDb(env.DB, replyToUserId, {
         type: 'comment_reply',
@@ -2121,7 +2152,21 @@ async function handleApi(request, env, path) {
         actorPicture: authorPicture,
         title: `${authorName} membalas komentar Anda`,
         body: content.slice(0, 140),
-        targetKind: itemKind,
+        targetKind: itemKind === 'post' ? 'profile' : itemKind,
+        targetPeerId: itemKind === 'post' ? postAuthorId : undefined,
+        targetItemId: itemId,
+      });
+    }
+    if (itemKind === 'post' && postAuthorId && postAuthorId !== session.user_id && postAuthorId !== replyToUserId) {
+      await pushNotificationDb(env.DB, postAuthorId, {
+        type: 'comment_reply',
+        actorId: session.user_id,
+        actorName: authorName,
+        actorPicture: authorPicture,
+        title: `${authorName} mengomentari kiriman profil Anda`,
+        body: content.slice(0, 140),
+        targetKind: 'profile',
+        targetPeerId: postAuthorId,
         targetItemId: itemId,
       });
     }
@@ -2176,6 +2221,15 @@ async function handleApi(request, env, path) {
       const authorId = String(comment.author_id || '');
       if (authorId && authorId !== session.user_id) {
         const actorName = String(session.name || String(session.email || '').split('@')[0] || 'Pengguna').slice(0, 100);
+        const isPost = comment.item_kind === 'post';
+        let postAuthorId = '';
+        if (isPost) {
+          const postRow = await env.DB.prepare('SELECT author_id FROM la_profile_posts WHERE id = ? LIMIT 1')
+            .bind(String(comment.item_id || ''))
+            .first()
+            .catch(() => null);
+          postAuthorId = String(postRow?.author_id || '');
+        }
         await pushNotificationDb(env.DB, authorId, {
           type: 'comment_like',
           actorId: session.user_id,
@@ -2183,7 +2237,8 @@ async function handleApi(request, env, path) {
           actorPicture: String(session.picture || ''),
           title: `${actorName} menyukai ${comment.parent_id ? 'balasan' : 'komentar'} Anda`,
           body: String(comment.content || '').slice(0, 140),
-          targetKind: comment.item_kind === 'dzikir' ? 'dzikir' : 'doa',
+          targetKind: isPost ? 'profile' : comment.item_kind === 'dzikir' ? 'dzikir' : 'doa',
+          targetPeerId: isPost ? postAuthorId : undefined,
           targetItemId: String(comment.item_id || ''),
         });
       }
@@ -2585,33 +2640,44 @@ async function handleApi(request, env, path) {
         }
       }
     }
-    const res = await env.DB.prepare(
-      `SELECT p.*, u.name AS live_name, u.picture AS live_picture, u.email AS live_email
-       FROM la_profile_posts p
-       LEFT JOIN la_users u ON u.id = p.author_id
-       WHERE p.author_id = ?
-       ORDER BY p.created_at DESC
-       LIMIT 50`
-    )
-      .bind(targetId)
-      .all();
-    const posts = (res.results || []).map((r) => ({
-      id: String(r.id),
-      authorId: String(r.author_id),
-      authorName: String(r.live_name || 'Pengguna'),
-      authorPicture: String(r.live_picture || ''),
-      authorIsAdmin: isAdminEmail(String(r.live_email || ''), env),
-      itemKind: String(r.item_kind) === 'ayat' ? 'ayat' : String(r.item_kind) === 'dzikir' ? 'dzikir' : 'doa',
-      itemId: String(r.item_id || ''),
-      title: String(r.title || ''),
-      arab: String(r.arab || ''),
-      latin: String(r.latin || ''),
-      arti: String(r.arti || ''),
-      caption: String(r.caption || ''),
-      surahNo: Number(r.surah_no || 0),
-      ayatNo: Number(r.ayat_no || 0),
-      createdAt: Number(r.created_at || 0),
-    }));
+    const [res, socialSummary] = await Promise.all([
+      env.DB.prepare(
+        `SELECT p.*, u.name AS live_name, u.picture AS live_picture, u.email AS live_email
+         FROM la_profile_posts p
+         LEFT JOIN la_users u ON u.id = p.author_id
+         WHERE p.author_id = ?
+         ORDER BY p.created_at DESC
+         LIMIT 50`
+      )
+        .bind(targetId)
+        .all(),
+      readSocialSummary(env.DB, session.user_id),
+    ]);
+    const posts = (res.results || []).map((r) => {
+      const id = String(r.id);
+      const st = socialSummary[id] || { likeCount: 0, commentCount: 0, shareCount: 0, likedByMe: false };
+      return {
+        id,
+        authorId: String(r.author_id),
+        authorName: String(r.live_name || 'Pengguna'),
+        authorPicture: String(r.live_picture || ''),
+        authorIsAdmin: isAdminEmail(String(r.live_email || ''), env),
+        itemKind: String(r.item_kind) === 'ayat' ? 'ayat' : String(r.item_kind) === 'dzikir' ? 'dzikir' : 'doa',
+        itemId: String(r.item_id || ''),
+        title: String(r.title || ''),
+        arab: String(r.arab || ''),
+        latin: String(r.latin || ''),
+        arti: String(r.arti || ''),
+        caption: String(r.caption || ''),
+        surahNo: Number(r.surah_no || 0),
+        ayatNo: Number(r.ayat_no || 0),
+        likeCount: Number(st.likeCount || 0),
+        commentCount: Number(st.commentCount || 0),
+        shareCount: Number(st.shareCount || 0),
+        likedByMe: Boolean(st.likedByMe),
+        createdAt: Number(r.created_at || 0),
+      };
+    });
     return jsonResponse(request, { ok: true, posts, hiddenByPrivacy: false });
   }
 
@@ -2655,6 +2721,10 @@ async function handleApi(request, env, path) {
         caption,
         surahNo,
         ayatNo,
+        likeCount: 0,
+        commentCount: 0,
+        shareCount: 0,
+        likedByMe: false,
         createdAt: now,
       },
     });
@@ -2673,7 +2743,13 @@ async function handleApi(request, env, path) {
     if (String(existing.author_id) !== session.user_id && !isAdminEmail(session.email, env)) {
       return jsonResponse(request, { ok: false, error: 'FORBIDDEN' }, 403);
     }
-    await env.DB.prepare('DELETE FROM la_profile_posts WHERE id = ?').bind(id).run();
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM la_profile_posts WHERE id = ?').bind(id),
+      env.DB.prepare('DELETE FROM la_social_likes WHERE item_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM la_social_shares WHERE item_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM la_social_comment_likes WHERE comment_id IN (SELECT id FROM la_social_comments WHERE item_id = ?)').bind(id),
+      env.DB.prepare('DELETE FROM la_social_comments WHERE item_id = ?').bind(id),
+    ]);
     return jsonResponse(request, { ok: true });
   }
 

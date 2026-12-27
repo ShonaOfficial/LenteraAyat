@@ -701,7 +701,7 @@ export async function postSocialComment(
   token: string,
   payload: {
     itemId: string;
-    itemKind: 'doa' | 'dzikir';
+    itemKind: 'doa' | 'dzikir' | 'post';
     content: string;
     parentId?: string;
   }
@@ -992,7 +992,7 @@ export async function reportUserProfile(
 }
 
 // Visited Profile Stats, User Blocks & Friendships
-export function buildUserProfileUrl(userId: string): string {
+export function buildUserProfileUrl(userId: string, postId?: string): string {
   const base =
     typeof window !== 'undefined' && window.location?.origin
       ? `${window.location.origin}${window.location.pathname}`
@@ -1001,9 +1001,11 @@ export function buildUserProfileUrl(userId: string): string {
     const url = new URL(base);
     url.searchParams.set('tab', 'profile');
     url.searchParams.set('user', userId);
+    if (postId) url.searchParams.set('post', postId);
     return url.toString();
   } catch {
-    return `${base}?tab=profile&user=${encodeURIComponent(userId)}`;
+    const postQs = postId ? `&post=${encodeURIComponent(postId)}` : '';
+    return `${base}?tab=profile&user=${encodeURIComponent(userId)}${postQs}`;
   }
 }
 

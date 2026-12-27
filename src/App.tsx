@@ -166,6 +166,7 @@ export default function App() {
       const doaParam = (sp.get('doa') || '').trim();
       const dzikirParam = (sp.get('dzikir') || '').trim();
       const userParam = (sp.get('user') || '').trim();
+      const postParam = (sp.get('post') || '').trim();
       const surahParam = parseInt(sp.get('surah') || '', 10);
       const ayatParam = parseInt(sp.get('ayat') || '', 10);
       if (tabParam === 'profile' && userParam) {
@@ -173,6 +174,7 @@ export default function App() {
           tab: 'profile' as TabId,
           itemId: null as string | null,
           profileUserId: userParam,
+          profilePostId: postParam,
           surahNo: 0,
           ayatNo: 0,
         };
@@ -182,21 +184,22 @@ export default function App() {
           tab: 'quran' as TabId,
           itemId: null as string | null,
           profileUserId: '',
+          profilePostId: '',
           surahNo: surahParam,
           ayatNo: Number.isFinite(ayatParam) && ayatParam >= 1 ? ayatParam : 1,
         };
       }
       if (doaParam) {
-        return { tab: 'doa' as TabId, itemId: doaParam, profileUserId: '', surahNo: 0, ayatNo: 0 };
+        return { tab: 'doa' as TabId, itemId: doaParam, profileUserId: '', profilePostId: '', surahNo: 0, ayatNo: 0 };
       }
       if (dzikirParam) {
-        return { tab: 'dzikir' as TabId, itemId: dzikirParam, profileUserId: '', surahNo: 0, ayatNo: 0 };
+        return { tab: 'dzikir' as TabId, itemId: dzikirParam, profileUserId: '', profilePostId: '', surahNo: 0, ayatNo: 0 };
       }
       if ((tabParam === 'doa' || tabParam === 'dzikir') && itemParam) {
-        return { tab: tabParam as TabId, itemId: itemParam, profileUserId: '', surahNo: 0, ayatNo: 0 };
+        return { tab: tabParam as TabId, itemId: itemParam, profileUserId: '', profilePostId: '', surahNo: 0, ayatNo: 0 };
       }
       if (tabParam === 'doa' || tabParam === 'dzikir') {
-        return { tab: tabParam as TabId, itemId: null as string | null, profileUserId: '', surahNo: 0, ayatNo: 0 };
+        return { tab: tabParam as TabId, itemId: null as string | null, profileUserId: '', profilePostId: '', surahNo: 0, ayatNo: 0 };
       }
     } catch {
       // Ignore URL parse issues
@@ -332,6 +335,9 @@ export default function App() {
     initialDeepLink?.profileUserId
       ? { id: initialDeepLink.profileUserId, name: 'Pengguna', picture: '' }
       : null
+  );
+  const [activeProfilePostId, setActiveProfilePostId] = useState<string | null>(
+    () => initialDeepLink?.profilePostId || null
   );
   const [profileReturnTab, setProfileReturnTab] = useState<TabId>('home');
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
@@ -1784,16 +1790,19 @@ export default function App() {
     [guardMenuAccess, quizInitialMode]
   );
 
-  const openUserProfile = useCallback((profile: PublicUserProfile) => {
+  const openUserProfile = useCallback((profile: PublicUserProfile, postId?: string) => {
     setProfileReturnTab((prev) =>
       activeTabRef.current !== 'profile' ? activeTabRef.current : prev
     );
     setActiveProfileTarget(profile);
+    setActiveProfilePostId(postId || null);
     setActiveTab('profile');
     try {
       const url = new URL(window.location.href);
       url.searchParams.set('tab', 'profile');
       url.searchParams.set('user', profile.id);
+      if (postId) url.searchParams.set('post', postId);
+      else url.searchParams.delete('post');
       url.searchParams.delete('item');
       url.searchParams.delete('doa');
       url.searchParams.delete('dzikir');
@@ -2334,20 +2343,25 @@ export default function App() {
             targetProfile={activeProfileTarget}
             cloudAuth={cloudAuth}
             dmEnabled={appConfig.community?.dmEnabled !== false}
+            commentsEnabled={appConfig.community?.commentsEnabled !== false}
+            focusPostId={activeProfilePostId}
             onBack={() => {
               const target = profileReturnTab === 'profile' ? 'home' : profileReturnTab;
+              setActiveProfilePostId(null);
               setActiveTab(target);
               try {
                 const url = new URL(window.location.href);
                 if (url.searchParams.get('tab') === 'profile') {
                   url.searchParams.delete('tab');
                   url.searchParams.delete('user');
+                  url.searchParams.delete('post');
                   window.history.replaceState({}, '', url.toString());
                 }
               } catch {
                 // Ignore history errors
               }
             }}
+            onOpenUserProfile={openUserProfile}
             onStartMessage={(profile) => {
               setInboxPeerId(profile.id);
               setActiveTab('inbox');
@@ -2571,11 +2585,14 @@ export default function App() {
             return;
           }
           if (notif.targetKind === 'profile' && notif.targetPeerId) {
-            openUserProfile({
-              id: notif.targetPeerId,
-              name: notif.actorName || 'Pengguna',
-              picture: notif.actorPicture || '',
-            });
+            openUserProfile(
+              {
+                id: notif.targetPeerId,
+                name: notif.actorName || 'Pengguna',
+                picture: notif.actorPicture || '',
+              },
+              notif.targetItemId || undefined
+            );
           }
         }}
         onToast={showToast}

@@ -460,7 +460,7 @@ export interface SocialItemStats {
 export interface SocialComment {
   id: string;
   itemId: string;
-  itemKind: 'doa' | 'dzikir';
+  itemKind: 'doa' | 'dzikir' | 'post';
   parentId: string;
   rootId: string;
   replyToUserId: string;
@@ -547,6 +547,10 @@ export interface ProfilePost {
   caption: string;
   surahNo: number;
   ayatNo: number;
+  likeCount?: number;
+  commentCount?: number;
+  shareCount?: number;
+  likedByMe?: boolean;
   createdAt: number;
 }
 

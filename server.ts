@@ -337,7 +337,7 @@ const submissionsById = new Map<string, StoredSubmission>();
 interface StoredSocialComment {
   id: string;
   itemId: string;
-  itemKind: 'doa' | 'dzikir';
+  itemKind: 'doa' | 'dzikir' | 'post';
   parentId: string;
   rootId: string;
   replyToUserId: string;
@@ -2101,6 +2101,23 @@ async function startServer() {
     } else {
       set.add(auth.user.id);
       liked = true;
+      if (itemId.startsWith('post_')) {
+        const post = profilePostsById.get(itemId);
+        if (post && post.authorId !== auth.user.id) {
+          const actorName = auth.user.name || auth.user.email.split('@')[0] || 'Pengguna';
+          pushNotification(post.authorId, {
+            type: 'comment_like',
+            actorId: auth.user.id,
+            actorName,
+            actorPicture: auth.user.picture || '',
+            title: `${actorName} menyukai kiriman profil Anda`,
+            body: post.title.slice(0, 140),
+            targetKind: 'profile',
+            targetPeerId: post.authorId,
+            targetItemId: itemId,
+          });
+        }
+      }
     }
     const publicStats = getSocialStatsForItem(itemId);
     broadcastSocialEvent(itemId, 'stats:updated', { itemId, stats: publicStats });
@@ -2139,7 +2156,8 @@ async function startServer() {
     }
     const body = (req.body || {}) as Record<string, unknown>;
     const itemId = String(body.itemId || '').trim();
-    const itemKind: 'doa' | 'dzikir' = body.itemKind === 'dzikir' ? 'dzikir' : 'doa';
+    const itemKind: 'doa' | 'dzikir' | 'post' =
+      body.itemKind === 'dzikir' ? 'dzikir' : body.itemKind === 'post' ? 'post' : 'doa';
     const content = String(body.content || '').trim().slice(0, 1000);
     const parentIdRaw = String(body.parentId || '').trim();
 
@@ -2187,6 +2205,7 @@ async function startServer() {
     };
     socialCommentsById.set(comment.id, comment);
 
+    const postForNotif = itemKind === 'post' ? profilePostsById.get(itemId) : undefined;
     if (replyToUserId && replyToUserId !== auth.user.id) {
       pushNotification(replyToUserId, {
         type: 'comment_reply',
@@ -2195,7 +2214,26 @@ async function startServer() {
         actorPicture: authorPicture,
         title: `${authorName} membalas komentar Anda`,
         body: content.slice(0, 140),
-        targetKind: itemKind,
+        targetKind: itemKind === 'post' ? 'profile' : itemKind,
+        targetPeerId: itemKind === 'post' ? postForNotif?.authorId : undefined,
+        targetItemId: itemId,
+      });
+    }
+    if (
+      itemKind === 'post' &&
+      postForNotif?.authorId &&
+      postForNotif.authorId !== auth.user.id &&
+      postForNotif.authorId !== replyToUserId
+    ) {
+      pushNotification(postForNotif.authorId, {
+        type: 'comment_reply',
+        actorId: auth.user.id,
+        actorName: authorName,
+        actorPicture: authorPicture,
+        title: `${authorName} mengomentari kiriman profil Anda`,
+        body: content.slice(0, 140),
+        targetKind: 'profile',
+        targetPeerId: postForNotif.authorId,
         targetItemId: itemId,
       });
     }
@@ -2244,6 +2282,8 @@ async function startServer() {
       liked = true;
       if (comment.authorId && comment.authorId !== auth.user.id) {
         const actorName = auth.user.name || auth.user.email.split('@')[0] || 'Pengguna';
+        const isPost = comment.itemKind === 'post';
+        const postAuthorId = isPost ? profilePostsById.get(comment.itemId)?.authorId : undefined;
         pushNotification(comment.authorId, {
           type: 'comment_like',
           actorId: auth.user.id,
@@ -2251,7 +2291,8 @@ async function startServer() {
           actorPicture: auth.user.picture || '',
           title: `${actorName} menyukai ${comment.parentId ? 'balasan' : 'komentar'} Anda`,
           body: comment.content.slice(0, 140),
-          targetKind: comment.itemKind,
+          targetKind: comment.itemKind === 'post' ? 'profile' : comment.itemKind,
+          targetPeerId: comment.itemKind === 'post' ? postAuthorId : undefined,
           targetItemId: comment.itemId,
         });
       }
@@ -2349,7 +2390,7 @@ async function startServer() {
       id: `rpt_${now}_${crypto.randomBytes(4).toString('hex')}`,
       commentId: comment.id,
       itemId: comment.itemId,
-      itemKind: comment.itemKind,
+      itemKind: comment.itemKind === 'dzikir' ? 'dzikir' : 'doa',
       commentContent: comment.content,
       commentAuthorId: comment.authorId,
       commentAuthorName: comment.authorName,
@@ -2798,11 +2839,16 @@ async function startServer() {
       .slice(0, 50)
       .map((p) => {
         const au = usersById.get(p.authorId);
+        const st = getSocialStatsForItem(p.id, auth.user.id);
         return {
           ...p,
           authorName: au?.name || 'Pengguna',
           authorPicture: au?.picture || '',
           authorIsAdmin: au ? isAdminEmail(au.email) : false,
+          likeCount: st.likeCount,
+          commentCount: st.commentCount,
+          shareCount: st.shareCount,
+          likedByMe: st.likedByMe,
         };
       });
     res.json({ ok: true, posts, hiddenByPrivacy: false });
@@ -2844,6 +2890,10 @@ async function startServer() {
         authorName: auth.user.name || 'Pengguna',
         authorPicture: auth.user.picture || '',
         authorIsAdmin: isAdminEmail(auth.user.email),
+        likeCount: 0,
+        commentCount: 0,
+        shareCount: 0,
+        likedByMe: false,
       },
     });
   });
@@ -2866,6 +2916,14 @@ async function startServer() {
       return;
     }
     profilePostsById.delete(id);
+    socialLikesByItem.delete(id);
+    socialSharesByItem.delete(id);
+    for (const [cid, c] of Array.from(socialCommentsById.entries())) {
+      if (c.itemId === id) {
+        socialCommentsById.delete(cid);
+        commentLikesById.delete(cid);
+      }
+    }
     res.json({ ok: true });
   });
 
