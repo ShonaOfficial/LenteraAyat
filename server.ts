@@ -404,6 +404,20 @@ interface StoredFriendship {
   createdAt: number;
   updatedAt: number;
 }
+interface StoredProfilePost {
+  id: string;
+  authorId: string;
+  itemKind: 'doa' | 'dzikir' | 'ayat';
+  itemId: string;
+  title: string;
+  arab: string;
+  latin: string;
+  arti: string;
+  caption: string;
+  surahNo: number;
+  ayatNo: number;
+  createdAt: number;
+}
 interface StoredUserModeration {
   commentBanUntil: number;
   dmBanUntil: number;
@@ -472,6 +486,7 @@ const commentReportsById = new Map<string, StoredCommentReport>();
 const profileReportsById = new Map<string, StoredProfileReport>();
 const userBlocksByBlocker = new Map<string, Map<string, number>>();
 const friendshipsByPairKey = new Map<string, StoredFriendship>();
+const profilePostsById = new Map<string, StoredProfilePost>();
 const directMessagesByConv = new Map<string, StoredDirectMessage[]>();
 const conversationAutoDeleteByConv = new Map<string, ChatAutoDeleteOption>();
 const notificationsByUser = new Map<string, StoredNotification[]>();
@@ -2660,6 +2675,10 @@ async function startServer() {
     }
 
     const customDzikirCount = dzikirByUserId.get(userId)?.size || 0;
+    let postsCount = 0;
+    for (const p of profilePostsById.values()) {
+      if (p.authorId === userId) postsCount += 1;
+    }
 
     return {
       totalDzikir: Math.max(0, Number(tasbihObj.lifetimeTotal || 0)),
@@ -2673,6 +2692,7 @@ async function startServer() {
       commentsGivenCount,
       likesGivenCount,
       customDzikirCount,
+      postsCount,
     };
   }
 
@@ -2743,6 +2763,110 @@ async function startServer() {
         allowFriendRequests: targetSettings.allowFriendRequests,
       },
     });
+  });
+
+  app.get('/api/users/posts', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const targetId = String(req.query.userId || '').trim() || auth.user.id;
+    const target = usersById.get(targetId);
+    if (!target) {
+      res.status(404).json({ ok: false, error: 'USER_NOT_FOUND' });
+      return;
+    }
+    const isSelf = target.id === auth.user.id;
+    const admin = isAdminEmail(auth.user.email);
+    if (!isSelf && !admin) {
+      if (isBlockedBy(target.id, auth.user.id)) {
+        res.json({ ok: true, posts: [], hiddenByPrivacy: true });
+        return;
+      }
+      if (target.socialSettings?.statsVisibility === 'friends') {
+        const st = getFriendStatusForPair(auth.user.id, target.id);
+        if (st !== 'friends') {
+          res.json({ ok: true, posts: [], hiddenByPrivacy: true });
+          return;
+        }
+      }
+    }
+    const posts = Array.from(profilePostsById.values())
+      .filter((p) => p.authorId === targetId)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 50)
+      .map((p) => {
+        const au = usersById.get(p.authorId);
+        return {
+          ...p,
+          authorName: au?.name || 'Pengguna',
+          authorPicture: au?.picture || '',
+          authorIsAdmin: au ? isAdminEmail(au.email) : false,
+        };
+      });
+    res.json({ ok: true, posts, hiddenByPrivacy: false });
+  });
+
+  app.post('/api/users/posts', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const itemKind: 'doa' | 'dzikir' | 'ayat' =
+      body.itemKind === 'ayat' ? 'ayat' : body.itemKind === 'dzikir' ? 'dzikir' : 'doa';
+    const title = String(body.title || '').trim().slice(0, 140);
+    if (!title) {
+      res.status(400).json({ ok: false, error: 'TITLE_REQUIRED' });
+      return;
+    }
+    const post: StoredProfilePost = {
+      id: `post_${crypto.randomUUID()}`,
+      authorId: auth.user.id,
+      itemKind,
+      itemId: String(body.itemId || '').trim().slice(0, 120),
+      title,
+      arab: String(body.arab || '').trim().slice(0, 2000),
+      latin: String(body.latin || '').trim().slice(0, 2000),
+      arti: String(body.arti || '').trim().slice(0, 2000),
+      caption: String(body.caption || '').trim().slice(0, 400),
+      surahNo: Math.max(0, Math.min(114, Math.floor(Number(body.surahNo || 0)))),
+      ayatNo: Math.max(0, Math.min(300, Math.floor(Number(body.ayatNo || 0)))),
+      createdAt: Date.now(),
+    };
+    profilePostsById.set(post.id, post);
+    res.json({
+      ok: true,
+      post: {
+        ...post,
+        authorName: auth.user.name || 'Pengguna',
+        authorPicture: auth.user.picture || '',
+        authorIsAdmin: isAdminEmail(auth.user.email),
+      },
+    });
+  });
+
+  app.post('/api/users/posts/delete', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const id = String(body.id || '').trim();
+    const existing = profilePostsById.get(id);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    if (existing.authorId !== auth.user.id && !isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    profilePostsById.delete(id);
+    res.json({ ok: true });
   });
 
   app.get('/api/users/blocked', (req: Request, res: Response) => {

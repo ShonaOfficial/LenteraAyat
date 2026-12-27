@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { VolumeControl } from './VolumeControl';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
+import { ShareChoiceModal } from './modals/ShareChoiceModal';
 import {
   QARI_OPTIONS,
   SPEED_RATES,
@@ -42,6 +43,7 @@ import type {
   KhatamState,
   LastRead,
   LoopConfig,
+  ShareToProfilePayload,
   SurahDetail,
   SurahSummary,
   ThemeMode,
@@ -103,6 +105,7 @@ interface MushafViewProps {
   onOpenTafsir: (ayat: Ayat) => void;
   // Listening stats
   onMurottalTick: (secondsDelta: number) => void;
+  onShareToProfile?: (payload: ShareToProfilePayload) => void;
   onToast: (msg: string) => void;
   pauseSignal: number;
 }
@@ -161,6 +164,7 @@ export function MushafView({
   onOpenBookmarksModal,
   onOpenTafsir,
   onMurottalTick,
+  onShareToProfile,
   onToast,
   pauseSignal,
 }: MushafViewProps) {
@@ -180,6 +184,7 @@ export function MushafView({
     word: WordData;
   } | null>(null);
   const [quoteTarget, setQuoteTarget] = useState<QuoteCardData | null>(null);
+  const [shareAyatTarget, setShareAyatTarget] = useState<Ayat | null>(null);
 
   // Audio state
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -1203,20 +1208,10 @@ export function MushafView({
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setQuoteTarget({
-                        source: surah
-                          ? `QS. ${surah.namaLatin} : ${ayat.nomorAyat}`
-                          : `Ayat ${ayat.nomorAyat}`,
-                        arabic: ayat.teksArab,
-                        latin: ayat.teksLatin,
-                        translation: ayat.teksIndonesia,
-                        kind: 'ayat',
-                      })
-                    }
+                    onClick={() => setShareAyatTarget(ayat)}
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--gold)] hover:bg-[var(--gold-soft)] cursor-pointer transition-colors"
-                    title="Bagikan gambar kutipan ayat"
-                    aria-label={`Bagikan gambar ayat ${ayat.nomorAyat}`}
+                    title="Bagikan ayat"
+                    aria-label={`Bagikan ayat ${ayat.nomorAyat}`}
                   >
                     <Share2 className="w-3 h-3" />
                   </button>
@@ -2146,6 +2141,63 @@ export function MushafView({
         </div>
         </div>
       )}
+
+      <ShareChoiceModal
+        open={Boolean(shareAyatTarget && surah)}
+        title={
+          shareAyatTarget && surah
+            ? `QS. ${surah.namaLatin} : ${shareAyatTarget.nomorAyat}`
+            : ''
+        }
+        url={
+          shareAyatTarget && surah && typeof window !== 'undefined'
+            ? `${window.location.origin}/?tab=quran&surah=${surah.nomor}&ayat=${shareAyatTarget.nomorAyat}`
+            : ''
+        }
+        onClose={() => setShareAyatTarget(null)}
+        onChooseProfile={
+          onShareToProfile && shareAyatTarget && surah
+            ? () =>
+                onShareToProfile({
+                  itemKind: 'ayat',
+                  title: `QS. ${surah.namaLatin} : ${shareAyatTarget.nomorAyat}`,
+                  arab: shareAyatTarget.teksArab,
+                  latin: shareAyatTarget.teksLatin,
+                  arti: shareAyatTarget.teksIndonesia,
+                  surahNo: surah.nomor,
+                  ayatNo: shareAyatTarget.nomorAyat,
+                })
+            : undefined
+        }
+        onChooseImage={() => {
+          if (!shareAyatTarget || !surah) return;
+          const shareUrl =
+            typeof window !== 'undefined'
+              ? `${window.location.origin}/?tab=quran&surah=${surah.nomor}&ayat=${shareAyatTarget.nomorAyat}`
+              : '';
+          setQuoteTarget({
+            source: `QS. ${surah.namaLatin} : ${shareAyatTarget.nomorAyat}`,
+            arabic: shareAyatTarget.teksArab,
+            latin: shareAyatTarget.teksLatin,
+            translation: shareAyatTarget.teksIndonesia,
+            kind: 'ayat',
+            url: shareUrl,
+          });
+        }}
+        onChooseLink={async () => {
+          if (!shareAyatTarget || !surah) return;
+          const shareUrl =
+            typeof window !== 'undefined'
+              ? `${window.location.origin}/?tab=quran&surah=${surah.nomor}&ayat=${shareAyatTarget.nomorAyat}`
+              : '';
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+            onToast(`Tautan QS. ${surah.namaLatin}:${shareAyatTarget.nomorAyat} disalin`);
+          } catch {
+            onToast('Gagal menyalin tautan ayat');
+          }
+        }}
+      />
 
       <QuoteShareModal
         open={Boolean(quoteTarget)}

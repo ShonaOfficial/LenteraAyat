@@ -48,6 +48,7 @@ interface SidebarProps {
   appVersion?: string;
   menuOrder?: AppMenuItemConfig[];
   onOpenAccount: () => void;
+  onOpenProfile?: () => void;
   onOpenLogin: () => void;
   unreadDm?: number;
   unreadNotif?: number;
@@ -154,6 +155,7 @@ export function Sidebar({
   appVersion = '0.0.1',
   menuOrder,
   onOpenAccount,
+  onOpenProfile,
   onOpenLogin,
   unreadDm = 0,
   unreadNotif = 0,
@@ -361,6 +363,15 @@ export function Sidebar({
                 icon={<MessageSquare className="w-4 h-4" />}
                 onClick={() => handlePick(() => (onOpenInbox ? onOpenInbox() : onSelectTab('inbox')))}
               />
+              {cloudAuth.user && onOpenProfile && (
+                <NavRow
+                  active={activeTab === 'profile'}
+                  title="Profil Saya"
+                  subtitle="Kiriman, teman & statistik"
+                  icon={<User className="w-4 h-4" />}
+                  onClick={() => handlePick(onOpenProfile)}
+                />
+              )}
               {isAdmin && (
                 <NavRow
                   active={activeTab === 'admin'}
@@ -522,7 +533,7 @@ export function Sidebar({
             </button>
             <button
               type="button"
-              onClick={() => handlePick(onOpenAccount)}
+              onClick={() => handlePick(() => (onOpenProfile && cloudAuth.user ? onOpenProfile() : onOpenAccount()))}
               className="neu-inset rounded-xl py-2 flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-teal-300/30 transition cursor-pointer"
               title="Profil"
               aria-label="Profil"
@@ -580,7 +591,15 @@ export function Sidebar({
           {/* Bottom User / Login Pill */}
           <button
             type="button"
-            onClick={() => handlePick(() => (cloudAuth.user ? onOpenAccount() : onOpenLogin()))}
+            onClick={() =>
+              handlePick(() =>
+                cloudAuth.user
+                  ? onOpenProfile
+                    ? onOpenProfile()
+                    : onOpenAccount()
+                  : onOpenLogin()
+              )
+            }
             className="la-sidebar-login group w-full flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer"
           >
             {cloudAuth.user ? (

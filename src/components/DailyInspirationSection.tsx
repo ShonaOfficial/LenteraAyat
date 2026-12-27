@@ -13,6 +13,7 @@ import {
   Repeat,
   Shuffle,
   Sparkles,
+  UserCircle,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -29,7 +30,7 @@ import {
   getDefaultDailyIndex,
   type DailyPassageItem,
 } from '../data/dailyContent';
-import type { SegmentTiming, VerseTiming } from '../types';
+import type { SegmentTiming, ShareToProfilePayload, VerseTiming } from '../types';
 import {
   fetchWithTimeout,
   fmtTime,
@@ -51,6 +52,7 @@ interface DailyInspirationSectionProps {
   onOpenDoaDetail: (doaPresetId?: string) => void;
   onPauseMurottal?: () => void;
   onMurottalTick?: (deltaSec: number) => void;
+  onShareToProfile?: (payload: ShareToProfilePayload) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -126,6 +128,7 @@ export function DailyInspirationSection({
   onOpenDoaDetail,
   onPauseMurottal,
   onMurottalTick,
+  onShareToProfile,
   onToast,
 }: DailyInspirationSectionProps) {
   const defaultAyatIdx = useMemo(
@@ -1310,6 +1313,27 @@ export function DailyInspirationSection({
                 <ImageIcon className="w-3.5 h-3.5" />
                 Gambar
               </button>
+              {onShareToProfile && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onShareToProfile({
+                      itemKind: isAyat ? 'ayat' : 'doa',
+                      itemId: isAyat ? '' : item.doaPresetId || '',
+                      title: isAyat ? refLabel : `${item.title} · ${refLabel}`,
+                      arab: item.arab.replace(/\s*۝\s*/g, ' '),
+                      latin: item.latin,
+                      arti: item.arti,
+                      surahNo: item.surah,
+                      ayatNo: item.startAyat,
+                    })
+                  }
+                  className="la-soft-btn inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold text-[var(--primary-ink)] cursor-pointer"
+                >
+                  <UserCircle className="w-3.5 h-3.5" />
+                  Ke Profil
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3">

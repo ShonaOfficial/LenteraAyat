@@ -844,6 +844,22 @@ async function ensureSchema(db) {
     )`,
     `CREATE INDEX IF NOT EXISTS idx_la_friendships_requester ON la_friendships(requester_id, status)`,
     `CREATE INDEX IF NOT EXISTS idx_la_friendships_addressee ON la_friendships(addressee_id, status)`,
+    `CREATE TABLE IF NOT EXISTS la_profile_posts (
+      id TEXT PRIMARY KEY,
+      author_id TEXT NOT NULL,
+      item_kind TEXT NOT NULL DEFAULT 'doa',
+      item_id TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      arab TEXT NOT NULL DEFAULT '',
+      latin TEXT NOT NULL DEFAULT '',
+      arti TEXT NOT NULL DEFAULT '',
+      caption TEXT NOT NULL DEFAULT '',
+      surah_no INTEGER NOT NULL DEFAULT 0,
+      ayat_no INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (author_id) REFERENCES la_users(id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_profile_posts_author ON la_profile_posts(author_id, created_at)`,
   ];
   await db.batch(statements.map((sql) => db.prepare(sql)));
   // Safe additive migrations for existing D1 databases
@@ -2453,7 +2469,7 @@ async function handleApi(request, env, path) {
 
     let stats = null;
     if ((!blockedMe && !statsHiddenByPrivacy) || isAdmin) {
-      const [progRow, friendsRow, commentsRow, itemLikesRow, commentLikesRow, customDzikirRow] =
+      const [progRow, friendsRow, commentsRow, itemLikesRow, commentLikesRow, customDzikirRow, postsRow] =
         await Promise.all([
           env.DB.prepare(
             'SELECT bookmarks_json, last_read_json, tasbih_json, murotal_json, murotal_seconds FROM la_user_progress WHERE user_id = ? LIMIT 1'
@@ -2465,6 +2481,7 @@ async function handleApi(request, env, path) {
           env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_social_likes WHERE user_id = ?').bind(targetId).first(),
           env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_social_comment_likes WHERE user_id = ?').bind(targetId).first(),
           env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_custom_dzikir WHERE user_id = ?').bind(targetId).first(),
+          env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_profile_posts WHERE author_id = ?').bind(targetId).first().catch(() => ({ cnt: 0 })),
         ]);
 
       let bookmarksArr = [];
@@ -2512,6 +2529,7 @@ async function handleApi(request, env, path) {
         commentsGivenCount: Number(commentsRow?.cnt || 0),
         likesGivenCount: Number(itemLikesRow?.cnt || 0) + Number(commentLikesRow?.cnt || 0),
         customDzikirCount: Number(customDzikirRow?.cnt || 0),
+        postsCount: Number(postsRow?.cnt || 0),
       };
     }
 
@@ -2534,6 +2552,129 @@ async function handleApi(request, env, path) {
         allowFriendRequests: targetSettings.allowFriendRequests,
       },
     });
+  }
+
+  if (path === '/api/users/posts' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const urlObj = new URL(request.url);
+    const targetId = String(urlObj.searchParams.get('userId') || '').trim() || session.user_id;
+    const target = await env.DB.prepare(
+      'SELECT id, social_settings_json FROM la_users WHERE id = ? LIMIT 1'
+    )
+      .bind(targetId)
+      .first();
+    if (!target) return jsonResponse(request, { ok: false, error: 'USER_NOT_FOUND' }, 404);
+    const isSelf = String(target.id) === session.user_id;
+    const isAdmin = isAdminEmail(session.email, env);
+    if (!isSelf && !isAdmin) {
+      const targetSettings = parseSocialSettings(target.social_settings_json);
+      const flags = await getBlockFlagsDb(session.user_id, targetId);
+      if (flags.blockedMe) {
+        return jsonResponse(request, { ok: true, posts: [], hiddenByPrivacy: true });
+      }
+      if (targetSettings.statsVisibility === 'friends') {
+        const pairKey = getPairKey(session.user_id, targetId);
+        const frRow = await env.DB.prepare(
+          'SELECT status FROM la_friendships WHERE pair_key = ? LIMIT 1'
+        )
+          .bind(pairKey)
+          .first();
+        if (!frRow || String(frRow.status) !== 'accepted') {
+          return jsonResponse(request, { ok: true, posts: [], hiddenByPrivacy: true });
+        }
+      }
+    }
+    const res = await env.DB.prepare(
+      `SELECT p.*, u.name AS live_name, u.picture AS live_picture, u.email AS live_email
+       FROM la_profile_posts p
+       LEFT JOIN la_users u ON u.id = p.author_id
+       WHERE p.author_id = ?
+       ORDER BY p.created_at DESC
+       LIMIT 50`
+    )
+      .bind(targetId)
+      .all();
+    const posts = (res.results || []).map((r) => ({
+      id: String(r.id),
+      authorId: String(r.author_id),
+      authorName: String(r.live_name || 'Pengguna'),
+      authorPicture: String(r.live_picture || ''),
+      authorIsAdmin: isAdminEmail(String(r.live_email || ''), env),
+      itemKind: String(r.item_kind) === 'ayat' ? 'ayat' : String(r.item_kind) === 'dzikir' ? 'dzikir' : 'doa',
+      itemId: String(r.item_id || ''),
+      title: String(r.title || ''),
+      arab: String(r.arab || ''),
+      latin: String(r.latin || ''),
+      arti: String(r.arti || ''),
+      caption: String(r.caption || ''),
+      surahNo: Number(r.surah_no || 0),
+      ayatNo: Number(r.ayat_no || 0),
+      createdAt: Number(r.created_at || 0),
+    }));
+    return jsonResponse(request, { ok: true, posts, hiddenByPrivacy: false });
+  }
+
+  if (path === '/api/users/posts' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const itemKind = body.itemKind === 'ayat' ? 'ayat' : body.itemKind === 'dzikir' ? 'dzikir' : 'doa';
+    const title = String(body.title || '').trim().slice(0, 140);
+    if (!title) return jsonResponse(request, { ok: false, error: 'TITLE_REQUIRED' }, 400);
+    const itemId = String(body.itemId || '').trim().slice(0, 120);
+    const arab = String(body.arab || '').trim().slice(0, 2000);
+    const latin = String(body.latin || '').trim().slice(0, 2000);
+    const arti = String(body.arti || '').trim().slice(0, 2000);
+    const caption = String(body.caption || '').trim().slice(0, 400);
+    const surahNo = Math.max(0, Math.min(114, Math.floor(Number(body.surahNo || 0))));
+    const ayatNo = Math.max(0, Math.min(300, Math.floor(Number(body.ayatNo || 0))));
+    const id = `post_${crypto.randomUUID()}`;
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO la_profile_posts
+       (id, author_id, item_kind, item_id, title, arab, latin, arti, caption, surah_no, ayat_no, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(id, session.user_id, itemKind, itemId, title, arab, latin, arti, caption, surahNo, ayatNo, now)
+      .run();
+    return jsonResponse(request, {
+      ok: true,
+      post: {
+        id,
+        authorId: session.user_id,
+        authorName: String(session.name || 'Pengguna'),
+        authorPicture: String(session.picture || ''),
+        authorIsAdmin: isAdminEmail(String(session.email || ''), env),
+        itemKind,
+        itemId,
+        title,
+        arab,
+        latin,
+        arti,
+        caption,
+        surahNo,
+        ayatNo,
+        createdAt: now,
+      },
+    });
+  }
+
+  if (path === '/api/users/posts/delete' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const id = String(body.id || '').trim();
+    if (!id) return jsonResponse(request, { ok: false, error: 'POST_ID_REQUIRED' }, 400);
+    const existing = await env.DB.prepare('SELECT id, author_id FROM la_profile_posts WHERE id = ? LIMIT 1')
+      .bind(id)
+      .first();
+    if (!existing) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    if (String(existing.author_id) !== session.user_id && !isAdminEmail(session.email, env)) {
+      return jsonResponse(request, { ok: false, error: 'FORBIDDEN' }, 403);
+    }
+    await env.DB.prepare('DELETE FROM la_profile_posts WHERE id = ?').bind(id).run();
+    return jsonResponse(request, { ok: true });
   }
 
   if (path === '/api/users/blocked' && request.method === 'GET') {

@@ -19,6 +19,7 @@ export type TabId =
   | 'statistik'
   | 'settings'
   | 'inbox'
+  | 'profile'
   | 'admin';
 
 export type ThemeMode =
@@ -526,6 +527,38 @@ export interface UserProfileStats {
   commentsGivenCount: number;
   likesGivenCount: number;
   customDzikirCount: number;
+  postsCount?: number;
+}
+
+export type ProfilePostKind = 'doa' | 'dzikir' | 'ayat';
+
+export interface ProfilePost {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorPicture: string;
+  authorIsAdmin?: boolean;
+  itemKind: ProfilePostKind;
+  itemId: string;
+  title: string;
+  arab: string;
+  latin: string;
+  arti: string;
+  caption: string;
+  surahNo: number;
+  ayatNo: number;
+  createdAt: number;
+}
+
+export interface ShareToProfilePayload {
+  itemKind: ProfilePostKind;
+  itemId?: string;
+  title: string;
+  arab?: string;
+  latin?: string;
+  arti?: string;
+  surahNo?: number;
+  ayatNo?: number;
 }
 
 export interface UserSocialSettings {

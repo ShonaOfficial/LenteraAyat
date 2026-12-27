@@ -20,7 +20,13 @@ import {
 import { DoaDetailView } from './DoaDetailView';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
 import { ShareChoiceModal } from './modals/ShareChoiceModal';
-import type { DzikirItem, DzikirSubmission, PublicUserProfile, SocialItemStats } from '../types';
+import type {
+  DzikirItem,
+  DzikirSubmission,
+  PublicUserProfile,
+  ShareToProfilePayload,
+  SocialItemStats,
+} from '../types';
 import {
   EMPTY_SOCIAL_STATS,
   buildSocialShareUrl,
@@ -59,6 +65,7 @@ interface DzikirViewProps {
   commentBanUntil?: number;
   commentBanReason?: string;
   onOpenUserProfile?: (profile: PublicUserProfile) => void;
+  onShareToProfile?: (payload: ShareToProfilePayload) => void;
   onToast: (msg: string) => void;
 }
 
@@ -89,6 +96,7 @@ export function DzikirView({
   commentBanUntil = 0,
   commentBanReason = '',
   onOpenUserProfile,
+  onShareToProfile,
   onToast,
 }: DzikirViewProps) {
   const isDoa = mode === 'doa';
@@ -386,6 +394,7 @@ export function DzikirView({
         onStatsChanged={handleStatsChanged}
         onOpenInTasbih={onOpenInTasbih}
         onOpenUserProfile={onOpenUserProfile}
+        onShareToProfile={onShareToProfile}
         commentsEnabled={commentsEnabled}
         commentBanUntil={commentBanUntil}
         commentBanReason={commentBanReason}
@@ -960,6 +969,19 @@ export function DzikirView({
         title={shareTarget?.title || ''}
         url={shareTarget ? buildSocialShareUrl(mode, shareTarget.id) : ''}
         onClose={() => setShareTarget(null)}
+        onChooseProfile={
+          onShareToProfile && shareTarget
+            ? () =>
+                onShareToProfile({
+                  itemKind: mode,
+                  itemId: shareTarget.id,
+                  title: shareTarget.title,
+                  arab: shareTarget.arab,
+                  latin: shareTarget.latin,
+                  arti: shareTarget.arti,
+                })
+            : undefined
+        }
         onChooseImage={() => {
           if (!shareTarget) return;
           setQuoteTarget({

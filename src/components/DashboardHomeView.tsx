@@ -39,6 +39,7 @@ import type {
   KhatamState,
   LastRead,
   MenuBadge,
+  ShareToProfilePayload,
   TabId,
 } from '../types';
 import { fetchWithTimeout, getTodayDateKey } from '../utils/helpers';
@@ -109,6 +110,7 @@ interface DashboardHomeViewProps {
   onToggleTajwid?: () => void;
   tartilSyncMode?: boolean;
   onToggleTartilSync?: () => void;
+  onShareToProfile?: (payload: ShareToProfilePayload) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -141,6 +143,7 @@ export function DashboardHomeView({
   onToggleTajwid,
   tartilSyncMode = true,
   onToggleTartilSync,
+  onShareToProfile,
   onToast,
 }: DashboardHomeViewProps) {
   const [calendarMode, setCalendarMode] = useState<'hijri' | 'masehi'>('hijri');
@@ -735,6 +738,7 @@ export function DashboardHomeView({
           onToggleTajwid={() => onToggleTajwid?.()}
           tartilSyncMode={tartilSyncMode}
           onToggleTartilSync={() => onToggleTartilSync?.()}
+          onShareToProfile={onShareToProfile}
           onToast={onToast}
         />
 

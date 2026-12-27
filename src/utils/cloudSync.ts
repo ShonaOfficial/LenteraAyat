@@ -992,6 +992,93 @@ export async function reportUserProfile(
 }
 
 // Visited Profile Stats, User Blocks & Friendships
+export function buildUserProfileUrl(userId: string): string {
+  const base =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://lentera-ayat.vercel.app/';
+  try {
+    const url = new URL(base);
+    url.searchParams.set('tab', 'profile');
+    url.searchParams.set('user', userId);
+    return url.toString();
+  } catch {
+    return `${base}?tab=profile&user=${encodeURIComponent(userId)}`;
+  }
+}
+
+export async function fetchUserProfilePosts(
+  token: string,
+  userId?: string
+): Promise<{ posts: import('../types').ProfilePost[]; hiddenByPrivacy: boolean }> {
+  if (!token) return { posts: [], hiddenByPrivacy: false };
+  const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/posts${qs}`,
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
+    8000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    posts?: import('../types').ProfilePost[];
+    hiddenByPrivacy?: boolean;
+  }>(res);
+  return {
+    posts: Array.isArray(data?.posts) ? data.posts : [],
+    hiddenByPrivacy: Boolean(data?.hiddenByPrivacy),
+  };
+}
+
+export async function createProfilePost(
+  token: string,
+  payload: import('../types').ShareToProfilePayload & { caption?: string }
+): Promise<import('../types').ProfilePost> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/posts`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    error?: string;
+    detail?: string;
+    post?: import('../types').ProfilePost;
+  }>(res);
+  if (!res.ok || data?.ok === false || !data?.post) {
+    throw new Error(data?.detail || data?.error || 'POST_CREATE_FAILED');
+  }
+  return data.post;
+}
+
+export async function deleteProfilePost(token: string, postId: string): Promise<boolean> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/posts/delete`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ id: postId }),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{ ok?: boolean }>(res);
+  if (!res.ok || data?.ok === false) throw new Error('POST_DELETE_FAILED');
+  return true;
+}
+
 export async function fetchUserProfileDetail(
   token: string,
   userId?: string

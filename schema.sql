@@ -238,3 +238,22 @@ CREATE TABLE IF NOT EXISTS la_friendships (
 
 CREATE INDEX IF NOT EXISTS idx_la_friendships_requester ON la_friendships(requester_id, status);
 CREATE INDEX IF NOT EXISTS idx_la_friendships_addressee ON la_friendships(addressee_id, status);
+
+CREATE TABLE IF NOT EXISTS la_profile_posts (
+  id TEXT PRIMARY KEY,
+  author_id TEXT NOT NULL,
+  item_kind TEXT NOT NULL DEFAULT 'doa',
+  item_id TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  arab TEXT NOT NULL DEFAULT '',
+  latin TEXT NOT NULL DEFAULT '',
+  arti TEXT NOT NULL DEFAULT '',
+  caption TEXT NOT NULL DEFAULT '',
+  surah_no INTEGER NOT NULL DEFAULT 0,
+  ayat_no INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (author_id) REFERENCES la_users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_profile_posts_author ON la_profile_posts(author_id, created_at);
+

@@ -12,9 +12,9 @@ import { IOSInstallModal } from './components/modals/IOSInstallModal';
 import { LoginModal } from './components/modals/LoginModal';
 import { NotificationsModal } from './components/modals/NotificationsModal';
 import { SearchModal } from './components/modals/SearchModal';
+import { ShareToProfileModal } from './components/modals/ShareToProfileModal';
 import { SurahModal } from './components/modals/SurahModal';
 import { TafsirModal } from './components/modals/TafsirModal';
-import { UserProfileModal } from './components/modals/UserProfileModal';
 import { MushafView } from './components/MushafView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { QiblaView } from './components/QiblaView';
@@ -27,6 +27,7 @@ import { StatistikView } from './components/StatistikView';
 import { StoriesView } from './components/StoriesView';
 import { SupportModal, type InfoModalMode } from './components/SupportModal';
 import { TasbihView } from './components/TasbihView';
+import { UserProfileView } from './components/UserProfileView';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   AL_FATIHAH_FALLBACK,
@@ -63,6 +64,7 @@ import type {
   MurottalStats,
   PublicUserProfile,
   QuizMode,
+  ShareToProfilePayload,
   SurahDetail,
   SurahSummary,
   DzikirSubmission,
@@ -163,13 +165,38 @@ export default function App() {
       const itemParam = (sp.get('item') || '').trim();
       const doaParam = (sp.get('doa') || '').trim();
       const dzikirParam = (sp.get('dzikir') || '').trim();
-      if (doaParam) return { tab: 'doa' as TabId, itemId: doaParam };
-      if (dzikirParam) return { tab: 'dzikir' as TabId, itemId: dzikirParam };
+      const userParam = (sp.get('user') || '').trim();
+      const surahParam = parseInt(sp.get('surah') || '', 10);
+      const ayatParam = parseInt(sp.get('ayat') || '', 10);
+      if (tabParam === 'profile' && userParam) {
+        return {
+          tab: 'profile' as TabId,
+          itemId: null as string | null,
+          profileUserId: userParam,
+          surahNo: 0,
+          ayatNo: 0,
+        };
+      }
+      if (tabParam === 'quran' && Number.isFinite(surahParam) && surahParam >= 1 && surahParam <= 114) {
+        return {
+          tab: 'quran' as TabId,
+          itemId: null as string | null,
+          profileUserId: '',
+          surahNo: surahParam,
+          ayatNo: Number.isFinite(ayatParam) && ayatParam >= 1 ? ayatParam : 1,
+        };
+      }
+      if (doaParam) {
+        return { tab: 'doa' as TabId, itemId: doaParam, profileUserId: '', surahNo: 0, ayatNo: 0 };
+      }
+      if (dzikirParam) {
+        return { tab: 'dzikir' as TabId, itemId: dzikirParam, profileUserId: '', surahNo: 0, ayatNo: 0 };
+      }
       if ((tabParam === 'doa' || tabParam === 'dzikir') && itemParam) {
-        return { tab: tabParam as TabId, itemId: itemParam };
+        return { tab: tabParam as TabId, itemId: itemParam, profileUserId: '', surahNo: 0, ayatNo: 0 };
       }
       if (tabParam === 'doa' || tabParam === 'dzikir') {
-        return { tab: tabParam as TabId, itemId: null };
+        return { tab: tabParam as TabId, itemId: null as string | null, profileUserId: '', surahNo: 0, ayatNo: 0 };
       }
     } catch {
       // Ignore URL parse issues
@@ -177,7 +204,9 @@ export default function App() {
     return null;
   }, []);
 
-  const [showCover, setShowCover] = useState(() => !initialDeepLink?.itemId);
+  const [showCover, setShowCover] = useState(
+    () => !(initialDeepLink?.itemId || initialDeepLink?.profileUserId || initialDeepLink?.surahNo)
+  );
   const [coverDataReady, setCoverDataReady] = useState(false);
   const [coverReopened, setCoverReopened] = useState(false);
 
@@ -299,7 +328,15 @@ export default function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifRefreshKey, setNotifRefreshKey] = useState(0);
   const [inboxPeerId, setInboxPeerId] = useState<string | null>(null);
-  const [profileModalTarget, setProfileModalTarget] = useState<PublicUserProfile | null>(null);
+  const [activeProfileTarget, setActiveProfileTarget] = useState<PublicUserProfile | null>(() =>
+    initialDeepLink?.profileUserId
+      ? { id: initialDeepLink.profileUserId, name: 'Pengguna', picture: '' }
+      : null
+  );
+  const [profileReturnTab, setProfileReturnTab] = useState<TabId>('home');
+  const [profileRefreshKey, setProfileRefreshKey] = useState(0);
+  const [shareToProfilePayload, setShareToProfilePayload] =
+    useState<ShareToProfilePayload | null>(null);
   const [socialRefreshKey, setSocialRefreshKey] = useState(0);
   const [socialInitialSubTab, setSocialInitialSubTab] = useState<'stats' | 'friends' | 'blocked'>('stats');
   const [adminFocus, setAdminFocus] = useState<{
@@ -720,8 +757,10 @@ export default function App() {
       })
       .catch(() => {});
 
-    const startSurah = lastRead?.surahNo || 1;
-    const startAyat = lastRead?.ayatNo || 1;
+    const startSurah = initialDeepLink?.surahNo || lastRead?.surahNo || 1;
+    const startAyat = initialDeepLink?.surahNo
+      ? initialDeepLink.ayatNo || 1
+      : lastRead?.ayatNo || 1;
     loadSurah(startSurah, startAyat, false, false);
 
     fetchWorkerGlobalStats().then((stats) => {
@@ -1745,9 +1784,41 @@ export default function App() {
     [guardMenuAccess, quizInitialMode]
   );
 
+  const openUserProfile = useCallback((profile: PublicUserProfile) => {
+    setProfileReturnTab((prev) =>
+      activeTabRef.current !== 'profile' ? activeTabRef.current : prev
+    );
+    setActiveProfileTarget(profile);
+    setActiveTab('profile');
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', 'profile');
+      url.searchParams.set('user', profile.id);
+      url.searchParams.delete('item');
+      url.searchParams.delete('doa');
+      url.searchParams.delete('dzikir');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history errors
+    }
+  }, []);
+
+  const openOwnProfile = useCallback(() => {
+    if (!cloudAuth.user || !cloudAuth.user.id) {
+      setLoginModalOpen(true);
+      return;
+    }
+    openUserProfile({
+      id: cloudAuth.user.id,
+      name: cloudAuth.user.name,
+      picture: cloudAuth.user.picture || '',
+      isAdmin: cloudAuth.user.isAdmin,
+    });
+  }, [cloudAuth.user, openUserProfile]);
+
   useEffect(() => {
     if (isAdmin) return;
-    if (activeTab === 'home' || activeTab === 'statistik' || activeTab === 'admin' || activeTab === 'settings' || activeTab === 'inbox') return;
+    if (activeTab === 'home' || activeTab === 'statistik' || activeTab === 'admin' || activeTab === 'settings' || activeTab === 'inbox' || activeTab === 'profile') return;
     const tabToMenuId: Partial<Record<TabId, string>> = {
       quran: 'quran',
       iqra: 'iqra',
@@ -1872,6 +1943,7 @@ export default function App() {
           appVersion={appConfig.changelog.version}
           menuOrder={appConfig.menuOrder}
           onOpenAccount={() => setActiveTab('settings')}
+          onOpenProfile={openOwnProfile}
           onOpenLogin={() => setLoginModalOpen(true)}
           unreadDm={unreadDm}
           unreadNotif={unreadNotif}
@@ -1946,6 +2018,7 @@ export default function App() {
             onToggleTartilSync={() =>
               setPrefs((p) => ({ ...p, tartilSyncMode: !p.tartilSyncMode }))
             }
+            onShareToProfile={(payload) => setShareToProfilePayload(payload)}
             onToast={showToast}
           />
         )}
@@ -2130,6 +2203,7 @@ export default function App() {
             onOpenBookmarksModal={() => setBookmarksModalOpen(true)}
             onOpenTafsir={handleOpenTafsir}
             onMurottalTick={handleMurottalTick}
+            onShareToProfile={(payload) => setShareToProfilePayload(payload)}
             onToast={showToast}
             pauseSignal={pauseMurottalSignal}
           />
@@ -2232,7 +2306,8 @@ export default function App() {
             commentsEnabled={appConfig.community?.commentsEnabled !== false}
             commentBanUntil={cloudAuth.user?.moderation?.commentBanUntil || 0}
             commentBanReason={cloudAuth.user?.moderation?.banReason || ''}
-            onOpenUserProfile={(profile) => setProfileModalTarget(profile)}
+            onOpenUserProfile={openUserProfile}
+            onShareToProfile={(payload) => setShareToProfilePayload(payload)}
             onToast={showToast}
           />
         )}
@@ -2247,8 +2322,64 @@ export default function App() {
             lastIncomingDm={lastIncomingDm}
             onClearInitialPeer={() => setInboxPeerId(null)}
             onUnreadChange={handleUnreadChange}
-            onOpenUserProfile={(profile) => setProfileModalTarget(profile)}
+            onOpenUserProfile={openUserProfile}
             onRequireLogin={() => setLoginModalOpen(true)}
+            onToast={showToast}
+          />
+        )}
+
+        {activeTab === 'profile' && (
+          <UserProfileView
+            key={`${activeProfileTarget?.id || 'self'}-${profileRefreshKey}`}
+            targetProfile={activeProfileTarget}
+            cloudAuth={cloudAuth}
+            dmEnabled={appConfig.community?.dmEnabled !== false}
+            onBack={() => {
+              const target = profileReturnTab === 'profile' ? 'home' : profileReturnTab;
+              setActiveTab(target);
+              try {
+                const url = new URL(window.location.href);
+                if (url.searchParams.get('tab') === 'profile') {
+                  url.searchParams.delete('tab');
+                  url.searchParams.delete('user');
+                  window.history.replaceState({}, '', url.toString());
+                }
+              } catch {
+                // Ignore history errors
+              }
+            }}
+            onStartMessage={(profile) => {
+              setInboxPeerId(profile.id);
+              setActiveTab('inbox');
+            }}
+            onOpenSettings={(subTab) => {
+              if (subTab) setSocialInitialSubTab(subTab);
+              setSocialRefreshKey((k) => k + 1);
+              setActiveTab('settings');
+            }}
+            onOpenAyatInMushaf={(surahNo, ayatNo) =>
+              guardMenuAccess('quran', () => {
+                setActiveTab('quran');
+                loadSurah(surahNo, ayatNo, false);
+              })
+            }
+            onOpenSocialItem={(kind, itemId) =>
+              guardMenuAccess(kind, () => {
+                setActiveTab(kind);
+                setSelectedSocialItemId(itemId);
+                try {
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('tab', kind);
+                  url.searchParams.set('item', itemId);
+                  url.searchParams.delete('user');
+                  window.history.replaceState({}, '', url.toString());
+                } catch {
+                  // Ignore history errors
+                }
+              })
+            }
+            onRequireLogin={() => setLoginModalOpen(true)}
+            onSocialMutated={() => setSocialRefreshKey((k) => k + 1)}
             onToast={showToast}
           />
         )}
@@ -2304,7 +2435,7 @@ export default function App() {
             }}
             communityConfig={appConfig.community}
             onProfileUpdated={handleProfileUpdated}
-            onOpenUserProfile={(profile) => setProfileModalTarget(profile)}
+            onOpenUserProfile={openUserProfile}
             socialRefreshKey={socialRefreshKey}
             socialInitialSubTab={socialInitialSubTab}
             onToast={showToast}
@@ -2440,7 +2571,7 @@ export default function App() {
             return;
           }
           if (notif.targetKind === 'profile' && notif.targetPeerId) {
-            setProfileModalTarget({
+            openUserProfile({
               id: notif.targetPeerId,
               name: notif.actorName || 'Pengguna',
               picture: notif.actorPicture || '',
@@ -2450,17 +2581,20 @@ export default function App() {
         onToast={showToast}
       />
 
-      <UserProfileModal
-        profile={profileModalTarget}
+      <ShareToProfileModal
+        open={Boolean(shareToProfilePayload)}
+        payload={shareToProfilePayload}
         cloudAuth={cloudAuth}
-        dmEnabled={appConfig.community?.dmEnabled !== false}
-        onClose={() => setProfileModalTarget(null)}
-        onStartMessage={(profile) => {
-          setInboxPeerId(profile.id);
-          setActiveTab('inbox');
-        }}
+        onClose={() => setShareToProfilePayload(null)}
         onRequireLogin={() => setLoginModalOpen(true)}
-        onRelationshipChanged={() => setSocialRefreshKey((k) => k + 1)}
+        onShared={() => {
+          if (
+            activeTabRef.current === 'profile' &&
+            activeProfileTarget?.id === cloudAuth.user?.id
+          ) {
+            setProfileRefreshKey((k) => k + 1);
+          }
+        }}
         onToast={showToast}
       />
 

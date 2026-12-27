@@ -1,9 +1,10 @@
-import { Image as ImageIcon, Link2, Share2, X } from 'lucide-react';
+import { Image as ImageIcon, Link2, Share2, UserCircle, X } from 'lucide-react';
 
 interface ShareChoiceModalProps {
   open: boolean;
   title: string;
   url: string;
+  onChooseProfile?: () => void;
   onChooseImage: () => void;
   onChooseLink: () => void;
   onClose: () => void;
@@ -13,6 +14,7 @@ export function ShareChoiceModal({
   open,
   title,
   url,
+  onChooseProfile,
   onChooseImage,
   onChooseLink,
   onClose,
@@ -52,6 +54,27 @@ export function ShareChoiceModal({
         </div>
 
         <div className="p-4 space-y-2.5">
+          {onChooseProfile && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onChooseProfile();
+              }}
+              className="w-full flex items-center gap-3.5 p-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-emerald-400/60 hover:bg-emerald-500/10 text-left transition cursor-pointer group"
+            >
+              <span className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-500 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <UserCircle className="w-5 h-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-[var(--ink)]">Bagikan ke Profil</p>
+                <p className="text-[11.5px] text-[var(--ink-muted)] leading-snug">
+                  Tampilkan di halaman profil Anda dengan catatan renungan
+                </p>
+              </div>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {

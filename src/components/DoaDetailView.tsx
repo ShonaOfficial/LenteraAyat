@@ -21,7 +21,13 @@ import {
 } from 'lucide-react';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
 import { ShareChoiceModal } from './modals/ShareChoiceModal';
-import type { DzikirItem, PublicUserProfile, SocialComment, SocialItemStats } from '../types';
+import type {
+  DzikirItem,
+  PublicUserProfile,
+  ShareToProfilePayload,
+  SocialComment,
+  SocialItemStats,
+} from '../types';
 import {
   extractApiErrorMessage,
   formatBanExpiryId,
@@ -68,6 +74,7 @@ interface DoaDetailViewProps {
   onStatsChanged: (itemId: string, stats: SocialItemStats) => void;
   onOpenInTasbih?: (id: string) => void;
   onOpenUserProfile?: (profile: PublicUserProfile) => void;
+  onShareToProfile?: (payload: ShareToProfilePayload) => void;
   commentsEnabled?: boolean;
   commentBanUntil?: number;
   commentBanReason?: string;
@@ -125,6 +132,7 @@ export function DoaDetailView({
   onStatsChanged,
   onOpenInTasbih,
   onOpenUserProfile,
+  onShareToProfile,
   commentsEnabled = true,
   commentBanUntil = 0,
   commentBanReason = '',
@@ -1185,6 +1193,19 @@ export function DoaDetailView({
         title={item.title}
         url={buildSocialShareUrl(mode, item.id)}
         onClose={() => setShareChoiceOpen(false)}
+        onChooseProfile={
+          onShareToProfile
+            ? () =>
+                onShareToProfile({
+                  itemKind: mode,
+                  itemId: item.id,
+                  title: item.title,
+                  arab: item.arab,
+                  latin: item.latin,
+                  arti: item.arti,
+                })
+            : undefined
+        }
         onChooseImage={() =>
           setQuoteTarget({
             source: item.title,
