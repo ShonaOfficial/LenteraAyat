@@ -38,6 +38,7 @@ import {
   DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
   DEFAULT_PUBLISHER_CONFIG,
+  DEFAULT_QR_CONFIG,
   DEFAULT_SEO_CONFIG,
   DEFAULT_SUPPORT_CONFIG,
   DOA_PRESETS,
@@ -328,6 +329,7 @@ export default function App() {
     seo: { ...DEFAULT_SEO_CONFIG },
     community: { ...DEFAULT_COMMUNITY_CONFIG },
     publisher: { ...DEFAULT_PUBLISHER_CONFIG },
+    qr: { ...DEFAULT_QR_CONFIG },
   });
   const [publisherModalPage, setPublisherModalPage] = useState<PublisherPageId | null>(null);
   const isAdmin = Boolean(cloudAuth.user?.isAdmin);

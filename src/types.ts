@@ -455,6 +455,30 @@ export interface AppPublisherConfig {
   updatedAt?: string;
 }
 
+export interface AppQrConfig {
+  enabled: boolean;
+  apiBaseUrl: string;
+  showLogo: boolean;
+  size: number;
+  fg: string;
+  bg: string;
+  ecc: 'L' | 'M' | 'Q' | 'H';
+  hasApiKey?: boolean;
+  apiKeyPreview?: string;
+}
+
+export interface AppQrConfigInput {
+  enabled?: boolean;
+  apiBaseUrl?: string;
+  showLogo?: boolean;
+  size?: number;
+  fg?: string;
+  bg?: string;
+  ecc?: 'L' | 'M' | 'Q' | 'H';
+  apiKey?: string;
+  clearApiKey?: boolean;
+}
+
 export interface AppConfig {
   announcement: AppAnnouncement;
   changelog: AppChangelog;
@@ -465,6 +489,7 @@ export interface AppConfig {
   seo: AppSeoConfig;
   community?: AppCommunityConfig;
   publisher?: AppPublisherConfig;
+  qr?: AppQrConfig;
 }
 
 export interface AdminUserRow {
@@ -706,6 +731,7 @@ export interface AdminOverviewData {
   seo: AppSeoConfig;
   community?: AppCommunityConfig;
   publisher?: AppPublisherConfig;
+  qr?: AppQrConfig;
   submissions?: DzikirSubmission[];
   commentReports?: CommentReport[];
   profileReports?: ProfileReport[];

@@ -483,6 +483,99 @@ interface AppPublisherConfig {
   updatedAt?: string;
 }
 const CONTACT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+interface StoredQrConfig {
+  enabled: boolean;
+  apiBaseUrl: string;
+  showLogo: boolean;
+  size: number;
+  fg: string;
+  bg: string;
+  ecc: 'L' | 'M' | 'Q' | 'H';
+  apiKey: string;
+}
+const QR_HEX_RE = /^[0-9A-Fa-f]{6}$/;
+const QR_ECC_SET = new Set<string>(['L', 'M', 'Q', 'H']);
+const DEFAULT_QR_CONFIG: StoredQrConfig = {
+  enabled: true,
+  apiBaseUrl: 'https://gariskode.my.id/api/qr',
+  showLogo: true,
+  size: 240,
+  fg: '06211F',
+  bg: 'FFFFFF',
+  ecc: 'H',
+  apiKey: '',
+};
+function sanitizeQrHex(raw: unknown, fallback: string): string {
+  const cleaned = String(raw || '').replace(/^#/, '').trim().toUpperCase();
+  return QR_HEX_RE.test(cleaned) ? cleaned : fallback;
+}
+function sanitizeQrBaseUrl(raw: unknown): string {
+  const val = String(raw || '').trim();
+  if (!val) return DEFAULT_QR_CONFIG.apiBaseUrl;
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString().replace(/\/+$/, '').slice(0, 240);
+    }
+  } catch {
+    // Fallback
+  }
+  return DEFAULT_QR_CONFIG.apiBaseUrl;
+}
+function sanitizeQrStoredConfig(raw: unknown, existing?: StoredQrConfig): StoredQrConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const prev = existing || DEFAULT_QR_CONFIG;
+  const rawSize = Number(obj.size ?? prev.size);
+  const size = Number.isFinite(rawSize)
+    ? Math.max(120, Math.min(500, Math.round(rawSize)))
+    : DEFAULT_QR_CONFIG.size;
+  const rawEcc = String(obj.ecc || prev.ecc || 'H').toUpperCase();
+  const ecc = (QR_ECC_SET.has(rawEcc) ? rawEcc : 'H') as 'L' | 'M' | 'Q' | 'H';
+  let apiKey = prev.apiKey || '';
+  if (obj.clearApiKey === true) {
+    apiKey = '';
+  } else if (typeof obj.apiKey === 'string' && obj.apiKey.trim()) {
+    apiKey = obj.apiKey.trim().replace(/[\r\n]/g, '').slice(0, 200);
+  }
+  return {
+    enabled: obj.enabled !== undefined ? Boolean(obj.enabled) : prev.enabled !== false,
+    apiBaseUrl: sanitizeQrBaseUrl(obj.apiBaseUrl ?? prev.apiBaseUrl),
+    showLogo: obj.showLogo !== undefined ? Boolean(obj.showLogo) : prev.showLogo !== false,
+    size,
+    fg: sanitizeQrHex(obj.fg ?? prev.fg, DEFAULT_QR_CONFIG.fg),
+    bg: sanitizeQrHex(obj.bg ?? prev.bg, DEFAULT_QR_CONFIG.bg),
+    ecc,
+    apiKey,
+  };
+}
+function toPublicQrConfig(stored: unknown) {
+  const clean = sanitizeQrStoredConfig(stored, DEFAULT_QR_CONFIG);
+  const envKey = String(process.env.GARISKODE_API_KEY || '').trim();
+  const effectiveKey = clean.apiKey || envKey;
+  return {
+    enabled: clean.enabled,
+    apiBaseUrl: clean.apiBaseUrl,
+    showLogo: clean.showLogo,
+    size: clean.size,
+    fg: clean.fg,
+    bg: clean.bg,
+    ecc: clean.ecc,
+    hasApiKey: Boolean(effectiveKey),
+  };
+}
+function toAdminQrConfig(stored: unknown) {
+  const pub = toPublicQrConfig(stored);
+  const clean = sanitizeQrStoredConfig(stored, DEFAULT_QR_CONFIG);
+  const effectiveKey = clean.apiKey || String(process.env.GARISKODE_API_KEY || '').trim();
+  return {
+    ...pub,
+    apiKeyPreview: effectiveKey
+      ? effectiveKey.length > 6
+        ? `••••${effectiveKey.slice(-4)}`
+        : '••••'
+      : '',
+  };
+}
 const DEFAULT_PUBLISHER: AppPublisherConfig = {
   siteName: 'Lentera Ayat',
   siteUrl: 'https://lentera-ayat.vercel.app',
@@ -1014,25 +1107,17 @@ function injectSeoIntoHtml(html: string, seo: AppSeoConfig): string {
   addMeta('name', 'msvalidate.01', seo.bingSiteVerification);
   addMeta('name', 'yandex-verification', seo.yandexVerification);
   if (seo.adsenseEnabled && ADSENSE_ID_RE.test(seo.adsenseClientId)) {
+    // Keep ownership meta tag in initial HTML for verification.
+    // Ad scripts (adsbygoogle.js & gpt.js) are loaded dynamically by the app
+    // ONLY on content-rich publisher screens, never on the boot loader or private tabs.
     addMeta('name', 'google-adsense-account', seo.adsenseClientId);
-    tags.push(
-      `<script id="la-adsense-script" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(seo.adsenseClientId)}" crossorigin="anonymous"></script>`
-    );
-  }
-  if (seo.adManagerEnabled && AD_MANAGER_NETWORK_RE.test(seo.adManagerNetworkCode)) {
-    const sraLine = seo.adManagerSingleRequest ? 'googletag.pubads().enableSingleRequest();' : '';
-    const collapseLine = seo.adManagerCollapseEmptyDivs ? 'googletag.pubads().collapseEmptyDivs();' : '';
-    tags.push(
-      `<script id="la-gam-gpt" async src="https://securepubads.g.doubleclick.net/tag/js/gpt.js" crossorigin="anonymous"></script>`,
-      `<script id="la-gam-init">window.googletag=window.googletag||{cmd:[]};googletag.cmd.push(function(){${sraLine}${collapseLine}googletag.enableServices();});</script>`
-    );
   }
   if (seo.enableJsonLd) {
     const schema = {
       '@context': 'https://schema.org',
       '@type': 'WebApplication',
       name: seo.ogSiteName || seo.siteTitle,
-      applicationCategory: 'LifestyleApplication',
+      applicationCategory: 'EducationalApplication',
       operatingSystem: 'All',
       inLanguage: seo.language || 'id',
       ...(seo.canonicalUrl ? { url: seo.canonicalUrl } : {}),
@@ -1205,6 +1290,7 @@ function getAppConfig(): {
   seo: AppSeoConfig;
   community: AppCommunityConfig;
   publisher: AppPublisherConfig;
+  qr: ReturnType<typeof toPublicQrConfig>;
 } {
   const rawAnn = appSettings.get('announcement') as Partial<AppAnnouncement> | undefined;
   const announcement: AppAnnouncement =
@@ -1228,6 +1314,7 @@ function getAppConfig(): {
     seo: sanitizeSeoConfig(appSettings.get('seo')),
     community: sanitizeCommunityConfig(appSettings.get('community')),
     publisher: sanitizePublisherConfig(appSettings.get('publisher')),
+    qr: toPublicQrConfig(appSettings.get('qr')),
   };
 }
 
@@ -1325,6 +1412,60 @@ async function startServer() {
 
   app.get('/api/config', (_req: Request, res: Response) => {
     res.json({ ok: true, ...getAppConfig() });
+  });
+
+  app.get('/api/qr', async (req: Request, res: Response) => {
+    const rawData = String(req.query.data || '').trim();
+    if (!rawData || rawData.length > 600) {
+      res.status(400).json({ ok: false, error: 'INVALID_QR_DATA' });
+      return;
+    }
+    let validatedData = '';
+    try {
+      const parsed = new URL(rawData);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        validatedData = parsed.toString();
+      }
+    } catch {
+      validatedData = '';
+    }
+    if (!validatedData) {
+      res.status(400).json({ ok: false, error: 'INVALID_QR_URL' });
+      return;
+    }
+
+    const qr = sanitizeQrStoredConfig(appSettings.get('qr'), DEFAULT_QR_CONFIG);
+    if (!qr.enabled) {
+      res.status(404).json({ ok: false, error: 'QR_DISABLED' });
+      return;
+    }
+    const effectiveKey = qr.apiKey || String(process.env.GARISKODE_API_KEY || '').trim();
+    const qs = new URLSearchParams({
+      data: validatedData,
+      format: 'png',
+      size: String(qr.size),
+      fg: qr.fg,
+      bg: qr.bg,
+      ecc: qr.showLogo ? 'H' : qr.ecc,
+    });
+    const upstreamUrl = `${qr.apiBaseUrl}${qr.apiBaseUrl.includes('?') ? '&' : '?'}${qs.toString()}`;
+    try {
+      const headers: Record<string, string> = { Accept: 'image/png,image/*,*/*' };
+      if (effectiveKey) headers['X-API-Key'] = effectiveKey;
+      const upstream = await fetch(upstreamUrl, { headers });
+      const ct = upstream.headers.get('content-type') || '';
+      if (!upstream.ok || !ct.startsWith('image/')) {
+        res.status(502).json({ ok: false, error: 'QR_UPSTREAM_FAILED' });
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', ct || 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.status(200).send(buf);
+    } catch {
+      res.status(502).json({ ok: false, error: 'QR_UPSTREAM_ERROR' });
+    }
   });
 
   app.get('/api/google-verify', (req: Request, res: Response) => {
@@ -3914,6 +4055,7 @@ async function startServer() {
       commentReports: listSortedCommentReports(),
       profileReports: listSortedProfileReports(),
       ...getAppConfig(),
+      qr: toAdminQrConfig(appSettings.get('qr')),
     });
   });
 
@@ -4035,6 +4177,17 @@ async function startServer() {
       });
     }
 
+    if (body.qr && typeof body.qr === 'object') {
+      const prevQr = sanitizeQrStoredConfig(appSettings.get('qr'), DEFAULT_QR_CONFIG);
+      const cleanQr = sanitizeQrStoredConfig(body.qr, prevQr);
+      appSettings.set('qr', cleanQr);
+      updated = true;
+      autoNotes.push({
+        title: 'Pengaturan QR Code Kartu Bagikan Diperbarui',
+        desc: `Status QR: ${cleanQr.enabled ? 'Aktif' : 'Nonaktif'} · Logo tengah: ${cleanQr.showLogo ? 'Aktif' : 'Nonaktif'}.`,
+      });
+    }
+
     if (!updated) {
       res.status(400).json({ ok: false, error: 'NOTHING_TO_UPDATE' });
       return;
@@ -4044,7 +4197,7 @@ async function startServer() {
       recordAutoChangelogEntries(autoNotes);
     }
 
-    res.json({ ok: true, ...getAppConfig() });
+    res.json({ ok: true, ...getAppConfig(), qr: toAdminQrConfig(appSettings.get('qr')) });
   });
 
   app.use('/api', (_req: Request, res: Response) => {

@@ -383,34 +383,48 @@ export function applySeoToHead(
   }
 
   // Google Ad Manager (GPT) script (strictly validated network code, safe DOM API)
+  // Gated identically to AdSense: only load on content-rich publisher screens,
+  // never on boot loader, Inbox, Settings, Profile, or Admin screens.
   const gamNetwork = (seo.adManagerNetworkCode || '').trim();
   const validGam = Boolean(seo.adManagerEnabled && AD_MANAGER_NETWORK_RE.test(gamNetwork));
   const existingGamScript = document.head.querySelector('#la-gam-gpt') as
     | HTMLScriptElement
     | null;
+  const win = window as unknown as {
+    googletag?: {
+      cmd?: Array<() => void>;
+      pubads?: () => {
+        enableSingleRequest: () => void;
+        collapseEmptyDivs: () => void;
+      };
+      enableServices?: () => void;
+    };
+    __laGamInitialized?: string;
+  };
 
   if (validGam && allowAds) {
     const gptSrc = 'https://securepubads.g.doubleclick.net/tag/js/gpt.js';
+    const currentNet = existingGamScript?.getAttribute('data-la-network') || '';
     if (!existingGamScript) {
       const s = document.createElement('script');
       s.id = 'la-gam-gpt';
       s.async = true;
       s.src = gptSrc;
       s.crossOrigin = 'anonymous';
+      s.setAttribute('data-la-network', gamNetwork);
+      document.head.appendChild(s);
+    } else if (currentNet !== gamNetwork) {
+      existingGamScript.remove();
+      delete win.__laGamInitialized;
+      const s = document.createElement('script');
+      s.id = 'la-gam-gpt';
+      s.async = true;
+      s.src = gptSrc;
+      s.crossOrigin = 'anonymous';
+      s.setAttribute('data-la-network', gamNetwork);
       document.head.appendChild(s);
     }
 
-    const win = window as unknown as {
-      googletag?: {
-        cmd?: Array<() => void>;
-        pubads?: () => {
-          enableSingleRequest: () => void;
-          collapseEmptyDivs: () => void;
-        };
-        enableServices?: () => void;
-      };
-      __laGamInitialized?: string;
-    };
     const initKey = `${gamNetwork}|${seo.adManagerSingleRequest !== false ? 1 : 0}|${seo.adManagerCollapseEmptyDivs !== false ? 1 : 0}`;
     if (win.__laGamInitialized !== initKey) {
       win.googletag = win.googletag || { cmd: [] };
@@ -427,7 +441,10 @@ export function applySeoToHead(
       });
       win.__laGamInitialized = initKey;
     }
-  } else if (existingGamScript) {
-    existingGamScript.remove();
+  } else {
+    if (existingGamScript) {
+      existingGamScript.remove();
+    }
+    delete win.__laGamInitialized;
   }
 }

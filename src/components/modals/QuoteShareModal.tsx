@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Share2, X } from 'lucide-react';
+import { CLOUDFLARE_API_BASE } from '../../data/constants';
+import { getCachedQrConfig } from '../../utils/cloudSync';
 
 export interface QuoteCardData {
   source: string;
@@ -18,6 +20,60 @@ interface QuoteShareModalProps {
 }
 
 type CardTheme = 'emerald' | 'sepia';
+
+function loadImageSafe(
+  src: string,
+  crossOrigin?: 'anonymous' | 'use-credentials'
+): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    if (crossOrigin) img.crossOrigin = crossOrigin;
+    let settled = false;
+    const done = (val: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => done(null), 5000);
+    img.onload = () => done(img);
+    img.onerror = () => done(null);
+    img.src = src;
+  });
+}
+
+function getHomeDisplayUrl(fullUrl: string): string {
+  if (fullUrl) {
+    try {
+      const parsed = new URL(fullUrl);
+      if (parsed.host) return parsed.host;
+    } catch {
+      // Fallback below
+    }
+  }
+  if (typeof window !== 'undefined' && window.location.host) {
+    return window.location.host;
+  }
+  return 'lentera-ayat.vercel.app';
+}
+
+function resolveFullShareUrl(quoteUrl?: string): string {
+  const trimmed = (quoteUrl || '').trim();
+  if (trimmed) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.toString();
+      }
+    } catch {
+      // Ignore malformed URL
+    }
+  }
+  if (typeof window !== 'undefined' && window.location.origin) {
+    return window.location.origin;
+  }
+  return 'https://lentera-ayat.vercel.app';
+}
 
 function wrapText(
   ctx: CanvasRenderingContext2D,
@@ -77,9 +133,16 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-function drawLanternEmblem(ctx: CanvasRenderingContext2D, cx: number, cy: number, gold: string) {
+function drawLanternEmblem(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  gold: string,
+  scale = 1
+) {
   ctx.save();
   ctx.translate(cx, cy);
+  if (scale !== 1) ctx.scale(scale, scale);
   // Subtle halo
   const halo = ctx.createRadialGradient(0, -6, 2, 0, -6, 42);
   halo.addColorStop(0, 'rgba(253, 230, 138, 0.35)');
@@ -143,12 +206,14 @@ function drawLanternEmblem(ctx: CanvasRenderingContext2D, cx: number, cy: number
 
 export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const renderSeqRef = useRef(0);
   const [theme, setTheme] = useState<CardTheme>('emerald');
   const [rendering, setRendering] = useState(false);
 
   const renderCard = useCallback(async () => {
     const canvas = canvasRef.current;
     if (!canvas || !quote) return;
+    const seq = ++renderSeqRef.current;
     setRendering(true);
 
     try {
@@ -158,6 +223,28 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
     } catch {
       // Ignore font API errors
     }
+
+    const qrCfg = getCachedQrConfig();
+    const fullShareUrl = resolveFullShareUrl(quote.url);
+    const homeDisplayUrl = getHomeDisplayUrl(fullShareUrl);
+
+    // Preload QR image (via server proxy so API key stays private & CORS is clean)
+    let qrImg: HTMLImageElement | null = null;
+    let logoImg: HTMLImageElement | null = null;
+    if (qrCfg.enabled) {
+      const qrEndpoint = `${CLOUDFLARE_API_BASE}/api/qr?data=${encodeURIComponent(fullShareUrl)}`;
+      const tasks: Array<Promise<HTMLImageElement | null>> = [
+        loadImageSafe(qrEndpoint, 'anonymous'),
+      ];
+      if (qrCfg.showLogo) {
+        tasks.push(loadImageSafe('/pwa-192x192.png'));
+      }
+      const results = await Promise.all(tasks);
+      qrImg = results[0] || null;
+      logoImg = results[1] || null;
+    }
+
+    if (seq !== renderSeqRef.current) return;
 
     const W = 1080;
     const H = 1350;
@@ -220,7 +307,7 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
         ? 'KUTIPAN DOA'
         : quote.kind === 'dzikir'
           ? 'DZIKIR & WIRID'
-          : 'KUTIPAN AL-QUR\'AN';
+          : "KUTIPAN AL-QUR'AN";
     ctx.font = '700 22px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillStyle = gold;
     ctx.textAlign = 'center';
@@ -261,7 +348,7 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
     // Arabic verse
     const contentWidth = W - 180;
     const availableTop = dividerY + 34;
-    const availableBottom = H - 190;
+    const availableBottom = qrImg ? H - 236 : H - 196;
     const availableHeight = availableBottom - availableTop;
 
     ctx.direction = 'rtl';
@@ -339,33 +426,95 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
       y += transLineH;
     }
 
-    // Footer watermark with URL
+    // Footer divider
+    const footerLineY = qrImg ? H - 220 : H - 172;
     ctx.strokeStyle = isEmerald ? 'rgba(94, 234, 212, 0.2)' : 'rgba(159, 107, 24, 0.2)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(140, H - 172);
-    ctx.lineTo(W - 140, H - 172);
+    ctx.moveTo(116, footerLineY);
+    ctx.lineTo(W - 116, footerLineY);
     ctx.stroke();
 
-    ctx.font = '800 28px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillStyle = isEmerald ? '#5eead4' : '#0f766e';
-    ctx.fillText('LenteraAyat', W / 2, H - 128);
-    ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillStyle = inkMuted;
-    ctx.fillText('Mushaf Al-Qur\'an Digital & Pendamping Ibadah', W / 2, H - 99);
+    if (qrImg) {
+      // Split editorial footer: clean Home URL on left, compact scannable QR (full deep-link) on right
+      const qrBoxSize = 128;
+      const qrX = W - 116 - qrBoxSize;
+      const qrY = H - 202;
 
-    const rawUrl = (
-      quote.url ||
-      (typeof window !== 'undefined' && window.location.host
-        ? `${window.location.host}${window.location.pathname === '/' ? '' : window.location.pathname}`
-        : 'lentera-ayat.vercel.app')
-    )
-      .replace(/^https?:\/\//i, '')
-      .replace(/\/$/, '');
-    const displayUrl = rawUrl.length > 68 ? `${rawUrl.slice(0, 65)}...` : rawUrl;
-    ctx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillStyle = isEmerald ? 'rgba(240, 200, 105, 0.88)' : 'rgba(146, 64, 14, 0.85)';
-    ctx.fillText(displayUrl, W / 2, H - 72);
+      ctx.textAlign = 'left';
+      ctx.font = '800 30px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillStyle = isEmerald ? '#5eead4' : '#0f766e';
+      ctx.fillText('LenteraAyat', 116, H - 160);
+
+      ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillStyle = inkMuted;
+      ctx.fillText("Mushaf Al-Qur'an Digital & Pendamping Ibadah", 116, H - 130);
+
+      // Display clean HOME URL only (full deep-link is encoded inside the QR code)
+      ctx.font = '700 19px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillStyle = isEmerald ? 'rgba(240, 200, 105, 0.94)' : 'rgba(146, 64, 14, 0.92)';
+      ctx.fillText(homeDisplayUrl, 116, H - 98);
+
+      const scanHint =
+        quote.kind === 'doa'
+          ? 'Pindai QR untuk membuka doa ini langsung'
+          : quote.kind === 'dzikir'
+            ? 'Pindai QR untuk membuka dzikir ini langsung'
+            : 'Pindai QR untuk membuka ayat ini langsung';
+      ctx.font = '500 14.5px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillStyle = inkMuted;
+      ctx.fillText(scanHint, 116, H - 73);
+
+      // QR outer white card (quiet zone + crisp border)
+      drawRoundedRect(ctx, qrX, qrY, qrBoxSize, qrBoxSize, 16);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.strokeStyle = isEmerald ? 'rgba(240, 200, 105, 0.55)' : 'rgba(159, 107, 24, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const pad = 7;
+      const innerSize = qrBoxSize - pad * 2;
+      ctx.save();
+      drawRoundedRect(ctx, qrX + pad, qrY + pad, innerSize, innerSize, 9);
+      ctx.clip();
+      ctx.drawImage(qrImg, qrX + pad, qrY + pad, innerSize, innerSize);
+      ctx.restore();
+
+      // Optional centered LenteraAyat logo badge (safe with ECC=H 30% recovery)
+      if (qrCfg.showLogo) {
+        const badgeSize = 30;
+        const bx = qrX + (qrBoxSize - badgeSize) / 2;
+        const by = qrY + (qrBoxSize - badgeSize) / 2;
+        drawRoundedRect(ctx, bx - 3, by - 3, badgeSize + 6, badgeSize + 6, 8);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+
+        if (logoImg) {
+          ctx.save();
+          drawRoundedRect(ctx, bx, by, badgeSize, badgeSize, 6);
+          ctx.clip();
+          ctx.drawImage(logoImg, bx, by, badgeSize, badgeSize);
+          ctx.restore();
+        } else {
+          drawRoundedRect(ctx, bx, by, badgeSize, badgeSize, 6);
+          ctx.fillStyle = '#06211f';
+          ctx.fill();
+          drawLanternEmblem(ctx, bx + badgeSize / 2, by + badgeSize / 2 + 1, '#f0c869', 0.36);
+        }
+      }
+    } else {
+      ctx.textAlign = 'center';
+      ctx.font = '800 28px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillStyle = isEmerald ? '#5eead4' : '#0f766e';
+      ctx.fillText('LenteraAyat', W / 2, H - 128);
+      ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillStyle = inkMuted;
+      ctx.fillText("Mushaf Al-Qur'an Digital & Pendamping Ibadah", W / 2, H - 99);
+      ctx.font = '600 18px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillStyle = isEmerald ? 'rgba(240, 200, 105, 0.9)' : 'rgba(146, 64, 14, 0.88)';
+      ctx.fillText(homeDisplayUrl, W / 2, H - 72);
+    }
 
     setRendering(false);
   }, [quote, theme]);

@@ -2,6 +2,7 @@ import {
   CLOUDFLARE_API_BASE,
   DEFAULT_COMMUNITY_CONFIG,
   DEFAULT_PUBLISHER_CONFIG,
+  DEFAULT_QR_CONFIG,
   DEFAULT_SEO_CONFIG,
 } from '../data/constants';
 import type {
@@ -15,6 +16,8 @@ import type {
   AppMenuItemConfig,
   AppNotification,
   AppPublisherConfig,
+  AppQrConfig,
+  AppQrConfigInput,
   AppSeoConfig,
   AppSupportConfig,
   BlockedUserItem,
@@ -317,6 +320,20 @@ function mergePublisherConfig(raw?: Partial<AppPublisherConfig>): AppPublisherCo
   };
 }
 
+let cachedQrConfig: AppQrConfig = { ...DEFAULT_QR_CONFIG };
+
+export function getCachedQrConfig(): AppQrConfig {
+  return cachedQrConfig;
+}
+
+export function setCachedQrConfig(qr?: Partial<AppQrConfig> | null): void {
+  if (!qr || typeof qr !== 'object') return;
+  cachedQrConfig = {
+    ...DEFAULT_QR_CONFIG,
+    ...qr,
+  };
+}
+
 export async function fetchAppConfig(): Promise<AppConfig | null> {
   try {
     const res = await fetchWithTimeout(
@@ -327,6 +344,8 @@ export async function fetchAppConfig(): Promise<AppConfig | null> {
     if (!res.ok) return null;
     const data = (await res.json()) as Partial<AppConfig> & { ok?: boolean };
     if (!data || data.ok === false || !data.announcement || !data.changelog) return null;
+    const qr: AppQrConfig = { ...DEFAULT_QR_CONFIG, ...(data.qr || {}) };
+    setCachedQrConfig(qr);
     return {
       announcement: data.announcement,
       changelog: data.changelog,
@@ -337,6 +356,7 @@ export async function fetchAppConfig(): Promise<AppConfig | null> {
       seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
       community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
       publisher: mergePublisherConfig(data.publisher),
+      qr,
     };
   } catch {
     return null;
@@ -375,6 +395,7 @@ export async function fetchAdminOverview(token: string): Promise<AdminOverviewDa
     seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
     community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
     publisher: mergePublisherConfig(data.publisher),
+    qr: { ...DEFAULT_QR_CONFIG, ...(data.qr || {}) },
     submissions: Array.isArray(data.submissions) ? data.submissions : [],
     commentReports: Array.isArray(data.commentReports) ? data.commentReports : [],
     profileReports: Array.isArray(data.profileReports) ? data.profileReports : [],
@@ -393,6 +414,7 @@ export async function saveAdminSettings(
     seo?: AppSeoConfig;
     community?: AppCommunityConfig;
     publisher?: AppPublisherConfig;
+    qr?: AppQrConfigInput;
   }
 ): Promise<AppConfig> {
   if (!token) throw new Error('TOKEN_EXPIRED');
@@ -416,6 +438,8 @@ export async function saveAdminSettings(
   if (!data || data.ok === false) {
     throw new Error('ADMIN_SAVE_FAILED');
   }
+  const qr: AppQrConfig = { ...DEFAULT_QR_CONFIG, ...(data.qr || {}) };
+  setCachedQrConfig(qr);
   return {
     announcement: data.announcement,
     changelog: data.changelog,
@@ -426,6 +450,7 @@ export async function saveAdminSettings(
     seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
     community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
     publisher: mergePublisherConfig(data.publisher),
+    qr,
   };
 }
 

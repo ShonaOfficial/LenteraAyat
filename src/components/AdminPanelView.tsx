@@ -20,12 +20,14 @@ import {
   GripVertical,
   Heart,
   ImageUp,
+  KeyRound,
   LayoutList,
   Lock,
   Megaphone,
   MessageSquare,
   Pencil,
   Plus,
+  QrCode,
   RefreshCw,
   RotateCcw,
   Save,
@@ -44,12 +46,14 @@ import {
 } from 'lucide-react';
 import {
   CHAT_AUTO_DELETE_OPTIONS,
+  CLOUDFLARE_API_BASE,
   DEFAULT_CHANGELOG,
   DEFAULT_COMMUNITY_CONFIG,
   DEFAULT_MENU_BADGES,
   DEFAULT_MENU_ITEMS,
   DEFAULT_MENU_ORDER,
   DEFAULT_PUBLISHER_CONFIG,
+  DEFAULT_QR_CONFIG,
   DEFAULT_SEO_CONFIG,
   DEFAULT_SUPPORT_CONFIG,
   DOA_PRESETS,
@@ -66,6 +70,7 @@ import type {
   AppMemorialConfig,
   AppMenuItemConfig,
   AppPublisherConfig,
+  AppQrConfig,
   AppSeoConfig,
   AppSupportConfig,
   ChatAutoDeleteOption,
@@ -341,6 +346,14 @@ export function AdminPanelView({
   const [publisher, setPublisher] = useState<AppPublisherConfig>({
     ...DEFAULT_PUBLISHER_CONFIG,
   });
+  const [qrConfig, setQrConfig] = useState<AppQrConfig>({
+    ...DEFAULT_QR_CONFIG,
+  });
+  const [qrApiKeyDraft, setQrApiKeyDraft] = useState('');
+  const [qrClearKey, setQrClearKey] = useState(false);
+  const [showQrApiKey, setShowQrApiKey] = useState(false);
+  const [qrPreviewTick, setQrPreviewTick] = useState(0);
+  const [qrPreviewError, setQrPreviewError] = useState(false);
   const [publisherPageTab, setPublisherPageTab] = useState<
     'about' | 'privacy' | 'terms' | 'tajwid' | 'sholat'
   >('about');
@@ -388,6 +401,12 @@ export function AdminPanelView({
       if (res.memorial) setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...res.memorial });
       if (res.seo) setSeo({ ...DEFAULT_SEO_CONFIG, ...res.seo });
       if (res.publisher) setPublisher({ ...DEFAULT_PUBLISHER_CONFIG, ...res.publisher });
+      if (res.qr) {
+        setQrConfig({ ...DEFAULT_QR_CONFIG, ...res.qr });
+        setQrApiKeyDraft('');
+        setQrClearKey(false);
+        setQrPreviewError(false);
+      }
       setMenuOrder(normalizeMenuOrder(res.menuOrder));
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -4296,7 +4315,7 @@ export function AdminPanelView({
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
-                    Menyuntikkan skrip resmi Google Publisher Tag (<code>securepubads.g.doubleclick.net/tag/js/gpt.js</code>) dan konfigurasi <code>googletag</code> secara aman.
+                    Menyuntikkan skrip resmi Google Publisher Tag (<code>securepubads.g.doubleclick.net/tag/js/gpt.js</code>) secara aman <strong>hanya pada halaman berkonten edukasi</strong> (sama seperti AdSense—tidak pernah dimuat pada layar awal memuat, Inbox, Pengaturan, Profil, atau Admin Panel).
                   </p>
                 </div>
                 <input
@@ -4518,16 +4537,48 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                 onToast('Format email pengelola resmi tidak valid.');
                 return;
               }
+              const trimmedQrUrl = (qrConfig.apiBaseUrl || '').trim() || DEFAULT_QR_CONFIG.apiBaseUrl;
+              try {
+                const parsedQr = new URL(trimmedQrUrl);
+                if (parsedQr.protocol !== 'https:' && parsedQr.protocol !== 'http:') {
+                  onToast('URL endpoint API QR harus diawali https:// atau http://.');
+                  return;
+                }
+              } catch {
+                onToast('Format URL endpoint API QR tidak valid.');
+                return;
+              }
+              const cleanFg = qrConfig.fg.replace(/^#/, '').trim().toUpperCase();
+              const cleanBg = qrConfig.bg.replace(/^#/, '').trim().toUpperCase();
+              const cleanSize = Math.min(500, Math.max(120, Math.round(Number(qrConfig.size) || DEFAULT_QR_CONFIG.size)));
               setSaving(true);
               try {
                 const updated = await saveAdminSettings(cloudAuth.token, {
                   publisher: { ...publisher, contactEmail: trimmedEmail },
+                  qr: {
+                    enabled: qrConfig.enabled,
+                    apiBaseUrl: trimmedQrUrl,
+                    showLogo: qrConfig.showLogo,
+                    size: cleanSize,
+                    fg: /^[0-9A-F]{6}$/.test(cleanFg) ? cleanFg : DEFAULT_QR_CONFIG.fg,
+                    bg: /^[0-9A-F]{6}$/.test(cleanBg) ? cleanBg : DEFAULT_QR_CONFIG.bg,
+                    ecc: qrConfig.showLogo ? 'H' : qrConfig.ecc,
+                    ...(qrApiKeyDraft.trim() ? { apiKey: qrApiKeyDraft.trim() } : {}),
+                    ...(qrClearKey && !qrApiKeyDraft.trim() ? { clearApiKey: true } : {}),
+                  },
                 });
                 if (updated.publisher) setPublisher({ ...DEFAULT_PUBLISHER_CONFIG, ...updated.publisher });
+                if (updated.qr) {
+                  setQrConfig({ ...DEFAULT_QR_CONFIG, ...updated.qr });
+                  setQrApiKeyDraft('');
+                  setQrClearKey(false);
+                  setQrPreviewError(false);
+                  setQrPreviewTick((t) => t + 1);
+                }
                 onConfigUpdated(updated);
-                onToast('Pengaturan Halaman & Kontak berhasil disimpan!');
+                onToast('Pengaturan Halaman, Kontak & QR Code berhasil disimpan!');
               } catch {
-                onToast('Gagal menyimpan pengaturan Halaman & Kontak.');
+                onToast('Gagal menyimpan pengaturan Halaman, Kontak & QR Code.');
               } finally {
                 setSaving(false);
               }
@@ -4803,6 +4854,318 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                   </div>
                 );
               })()}
+            </div>
+
+            {/* QR Code API Settings for Shared Quote Cards */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-soft)]/50 p-4 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[var(--ink)] flex items-center gap-2">
+                    <QrCode className="w-4 h-4 text-[var(--primary-ink)]" />
+                    QR Code Kartu Bagikan
+                  </h3>
+                  <p className="text-[11px] text-[var(--ink-muted)] mt-0.5 leading-relaxed">
+                    Gambar bagikan Ayat, Doa, dan Dzikir menampilkan URL beranda singkat sebagai teks, sementara QR Code menyimpan tautan lengkapnya langsung ke ayat/doa tersebut. API Key disimpan aman di sisi server (tidak pernah terlihat oleh pengunjung).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQrConfig((prev) => ({
+                      ...DEFAULT_QR_CONFIG,
+                      hasApiKey: prev.hasApiKey,
+                      apiKeyPreview: prev.apiKeyPreview,
+                    }));
+                    setQrClearKey(false);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-1.5 text-[11px] font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer transition"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Reset Default
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setQrConfig((p) => ({ ...p, enabled: !p.enabled }))}
+                  className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                    qrConfig.enabled
+                      ? 'border-emeraldDeep/40 bg-emeraldDeep/10 text-[var(--ink)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink-muted)]'
+                  }`}
+                >
+                  <div>
+                    <p className="text-xs font-bold">Aktifkan QR Code di Gambar</p>
+                    <p className="text-[10px] text-[var(--ink-muted)] mt-0.5">
+                      {qrConfig.enabled
+                        ? 'QR kecil tampil di footer gambar bagikan'
+                        : 'Hanya menampilkan teks URL beranda'}
+                    </p>
+                  </div>
+                  <span
+                    className={`w-9 h-5 rounded-full p-0.5 transition flex items-center ${
+                      qrConfig.enabled ? 'bg-emeraldDeep justify-end' : 'bg-[var(--border-subtle)] justify-start'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQrConfig((p) => ({
+                      ...p,
+                      showLogo: !p.showLogo,
+                      ecc: !p.showLogo ? 'H' : p.ecc,
+                    }))
+                  }
+                  className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                    qrConfig.showLogo
+                      ? 'border-emeraldDeep/40 bg-emeraldDeep/10 text-[var(--ink)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink-muted)]'
+                  }`}
+                >
+                  <div>
+                    <p className="text-xs font-bold">Logo LenteraAyat di Tengah</p>
+                    <p className="text-[10px] text-[var(--ink-muted)] mt-0.5">
+                      {qrConfig.showLogo
+                        ? 'Aktif (otomatis ECC H 30% agar mudah dipindai)'
+                        : 'QR polos tanpa logo di tengah'}
+                    </p>
+                  </div>
+                  <span
+                    className={`w-9 h-5 rounded-full p-0.5 transition flex items-center ${
+                      qrConfig.showLogo ? 'bg-emeraldDeep justify-end' : 'bg-[var(--border-subtle)] justify-start'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
+                  </span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div className="lg:col-span-2 space-y-3">
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-bold text-[var(--ink-muted)]">URL Endpoint API QR</span>
+                    <input
+                      type="url"
+                      value={qrConfig.apiBaseUrl}
+                      onChange={(e) => setQrConfig((p) => ({ ...p, apiBaseUrl: e.target.value }))}
+                      placeholder="https://gariskode.my.id/api/qr"
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep font-mono"
+                    />
+                  </label>
+
+                  <div className="space-y-1 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[var(--ink-muted)] flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5" />
+                        API Key (<span className="font-mono">X-API-Key</span>, Opsional)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {qrClearKey && !qrApiKeyDraft.trim() ? (
+                          <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                            Key akan dihapus saat disimpan
+                          </span>
+                        ) : qrConfig.hasApiKey ? (
+                          <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                            Tersimpan ({qrConfig.apiKeyPreview || 'aktif'})
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold text-[var(--ink-muted)]">
+                            Mode Publik (Tanpa Key)
+                          </span>
+                        )}
+                        {qrConfig.hasApiKey && !qrClearKey && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQrClearKey(true);
+                              setQrApiKeyDraft('');
+                            }}
+                            className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer"
+                          >
+                            Hapus Key
+                          </button>
+                        )}
+                        {qrClearKey && (
+                          <button
+                            type="button"
+                            onClick={() => setQrClearKey(false)}
+                            className="text-[10px] font-bold text-[var(--primary-ink)] hover:underline cursor-pointer"
+                          >
+                            Batalkan
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={showQrApiKey ? 'text' : 'password'}
+                        value={qrApiKeyDraft}
+                        autoComplete="new-password"
+                        onChange={(e) => {
+                          setQrApiKeyDraft(e.target.value);
+                          if (e.target.value.trim()) setQrClearKey(false);
+                        }}
+                        placeholder="Kosongkan untuk mode publik / biarkan key yang tersimpan"
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] pl-3 pr-9 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowQrApiKey((s) => !s)}
+                        aria-label={showQrApiKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                      >
+                        {showQrApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <label className="block space-y-1 text-xs">
+                      <span className="font-bold text-[var(--ink-muted)]">Warna QR</span>
+                      <div className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2 py-1.5">
+                        <input
+                          type="color"
+                          value={/^[0-9A-Fa-f]{6}$/.test(qrConfig.fg) ? `#${qrConfig.fg}` : '#06211F'}
+                          onChange={(e) =>
+                            setQrConfig((p) => ({ ...p, fg: e.target.value.replace(/^#/, '').toUpperCase() }))
+                          }
+                          className="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0"
+                        />
+                        <input
+                          type="text"
+                          value={qrConfig.fg}
+                          maxLength={6}
+                          onChange={(e) =>
+                            setQrConfig((p) => ({
+                              ...p,
+                              fg: e.target.value.replace(/[^0-9A-Fa-f]/g, '').toUpperCase().slice(0, 6),
+                            }))
+                          }
+                          className="w-full bg-transparent text-[11px] font-mono text-[var(--ink)] outline-none"
+                        />
+                      </div>
+                    </label>
+
+                    <label className="block space-y-1 text-xs">
+                      <span className="font-bold text-[var(--ink-muted)]">Warna Latar</span>
+                      <div className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2 py-1.5">
+                        <input
+                          type="color"
+                          value={/^[0-9A-Fa-f]{6}$/.test(qrConfig.bg) ? `#${qrConfig.bg}` : '#FFFFFF'}
+                          onChange={(e) =>
+                            setQrConfig((p) => ({ ...p, bg: e.target.value.replace(/^#/, '').toUpperCase() }))
+                          }
+                          className="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0"
+                        />
+                        <input
+                          type="text"
+                          value={qrConfig.bg}
+                          maxLength={6}
+                          onChange={(e) =>
+                            setQrConfig((p) => ({
+                              ...p,
+                              bg: e.target.value.replace(/[^0-9A-Fa-f]/g, '').toUpperCase().slice(0, 6),
+                            }))
+                          }
+                          className="w-full bg-transparent text-[11px] font-mono text-[var(--ink)] outline-none"
+                        />
+                      </div>
+                    </label>
+
+                    <label className="block space-y-1 text-xs">
+                      <span className="font-bold text-[var(--ink-muted)]">Ukuran (px)</span>
+                      <input
+                        type="number"
+                        min={120}
+                        max={500}
+                        value={qrConfig.size}
+                        onChange={(e) =>
+                          setQrConfig((p) => ({
+                            ...p,
+                            size: Number(e.target.value) || 240,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                      />
+                    </label>
+
+                    <label className="block space-y-1 text-xs">
+                      <span className="font-bold text-[var(--ink-muted)]">Level ECC</span>
+                      <select
+                        value={qrConfig.showLogo ? 'H' : qrConfig.ecc}
+                        disabled={qrConfig.showLogo}
+                        onChange={(e) =>
+                          setQrConfig((p) => ({
+                            ...p,
+                            ecc: e.target.value as 'L' | 'M' | 'Q' | 'H',
+                          }))
+                        }
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep disabled:opacity-60"
+                      >
+                        <option value="L">L (7%)</option>
+                        <option value="M">M (15%)</option>
+                        <option value="Q">Q (25%)</option>
+                        <option value="H">H (30%)</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Live QR Preview */}
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3 flex flex-col items-center justify-center gap-2 text-center">
+                  <span className="text-[11px] font-bold text-[var(--ink-muted)]">
+                    Pratinjau QR Tersimpan
+                  </span>
+                  <div className="relative w-28 h-28 rounded-xl bg-white border border-[var(--border-subtle)] p-1.5 flex items-center justify-center overflow-hidden">
+                    {!qrPreviewError ? (
+                      <>
+                        <img
+                          key={`qr-preview-${qrPreviewTick}`}
+                          src={`${CLOUDFLARE_API_BASE}/api/qr?data=${encodeURIComponent(
+                            (publisher.siteUrl || 'https://lentera-ayat.vercel.app').trim() ||
+                              'https://lentera-ayat.vercel.app'
+                          )}&v=${qrPreviewTick}`}
+                          alt="Pratinjau QR Code LenteraAyat"
+                          className="w-full h-full object-contain rounded-md"
+                          onError={() => setQrPreviewError(true)}
+                          onLoad={() => setQrPreviewError(false)}
+                        />
+                        {qrConfig.showLogo && (
+                          <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                            <span className="w-7 h-7 rounded-md bg-white p-0.5 shadow-sm flex items-center justify-center">
+                              <img
+                                src="/pwa-192x192.png"
+                                alt=""
+                                className="w-full h-full rounded object-cover"
+                              />
+                            </span>
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-[10px] leading-snug text-[var(--ink-muted)] px-1">
+                        QR belum dapat dimuat dari server proxy.
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQrPreviewError(false);
+                      setQrPreviewTick((t) => t + 1);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[10px] font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer transition"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Muat Ulang
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="flex justify-end pt-1">

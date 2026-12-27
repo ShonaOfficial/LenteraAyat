@@ -891,6 +891,100 @@ const DEFAULT_COMMUNITY = {
 };
 const VALID_CHAT_AUTO_DELETE = new Set(['off', '24h', '3d', '7d', '14d', '30d']);
 const CONTACT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const QR_HEX_RE = /^[0-9A-Fa-f]{6}$/;
+const QR_ECC_SET = new Set(['L', 'M', 'Q', 'H']);
+const DEFAULT_QR_CONFIG = {
+  enabled: true,
+  apiBaseUrl: 'https://gariskode.my.id/api/qr',
+  showLogo: true,
+  size: 240,
+  fg: '06211F',
+  bg: 'FFFFFF',
+  ecc: 'H',
+  apiKey: '',
+};
+
+function sanitizeQrHex(raw, fallback) {
+  const cleaned = String(raw || '').replace(/^#/, '').trim().toUpperCase();
+  return QR_HEX_RE.test(cleaned) ? cleaned : fallback;
+}
+
+function sanitizeQrBaseUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return DEFAULT_QR_CONFIG.apiBaseUrl;
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString().replace(/\/+$/, '').slice(0, 240);
+    }
+  } catch {
+    // Invalid URL falls back to default
+  }
+  return DEFAULT_QR_CONFIG.apiBaseUrl;
+}
+
+function sanitizeQrStoredConfig(raw, existing) {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const prev = existing && typeof existing === 'object' ? existing : DEFAULT_QR_CONFIG;
+  const rawSize = Number(obj.size ?? prev.size);
+  const size = Number.isFinite(rawSize)
+    ? Math.max(120, Math.min(500, Math.round(rawSize)))
+    : DEFAULT_QR_CONFIG.size;
+  const rawEcc = String(obj.ecc || prev.ecc || 'H').toUpperCase();
+  const ecc = QR_ECC_SET.has(rawEcc) ? rawEcc : 'H';
+
+  let apiKey = typeof prev.apiKey === 'string' ? prev.apiKey : '';
+  if (obj.clearApiKey === true) {
+    apiKey = '';
+  } else if (typeof obj.apiKey === 'string' && obj.apiKey.trim()) {
+    apiKey = obj.apiKey.trim().replace(/[\r\n]/g, '').slice(0, 200);
+  }
+
+  return {
+    enabled: obj.enabled !== undefined ? Boolean(obj.enabled) : prev.enabled !== false,
+    apiBaseUrl: sanitizeQrBaseUrl(obj.apiBaseUrl ?? prev.apiBaseUrl),
+    showLogo: obj.showLogo !== undefined ? Boolean(obj.showLogo) : prev.showLogo !== false,
+    size,
+    fg: sanitizeQrHex(obj.fg ?? prev.fg, DEFAULT_QR_CONFIG.fg),
+    bg: sanitizeQrHex(obj.bg ?? prev.bg, DEFAULT_QR_CONFIG.bg),
+    ecc,
+    apiKey,
+  };
+}
+
+function toPublicQrConfig(stored, envKey = '') {
+  const clean = sanitizeQrStoredConfig(stored, DEFAULT_QR_CONFIG);
+  const effectiveKey = clean.apiKey || String(envKey || '').trim();
+  return {
+    enabled: clean.enabled,
+    apiBaseUrl: clean.apiBaseUrl,
+    showLogo: clean.showLogo,
+    size: clean.size,
+    fg: clean.fg,
+    bg: clean.bg,
+    ecc: clean.ecc,
+    hasApiKey: Boolean(effectiveKey),
+  };
+}
+
+function toAdminQrConfig(stored, envKey = '') {
+  const pub = toPublicQrConfig(stored, envKey);
+  const clean = sanitizeQrStoredConfig(stored, DEFAULT_QR_CONFIG);
+  const effectiveKey = clean.apiKey || String(envKey || '').trim();
+  return {
+    ...pub,
+    apiKeyPreview: effectiveKey
+      ? effectiveKey.length > 6
+        ? `••••${effectiveKey.slice(-4)}`
+        : '••••'
+      : '',
+  };
+}
+
+async function readQrStoredConfig(db) {
+  const row = await db.prepare('SELECT value_json FROM la_app_settings WHERE key = ?').bind('qr').first();
+  return sanitizeQrStoredConfig(safeJsonParse(row?.value_json, null), DEFAULT_QR_CONFIG);
+}
 const DEFAULT_PUBLISHER = {
   siteName: 'Lentera Ayat',
   siteUrl: 'https://lentera-ayat.vercel.app',
@@ -1498,8 +1592,8 @@ async function readGlobalStats(db) {
 
 async function readAppConfig(db) {
   const rows = await db
-    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind('announcement', 'changelog', 'doaList', 'support', 'memorial', 'menuOrder', 'seo', 'community', 'publisher')
+    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind('announcement', 'changelog', 'doaList', 'support', 'memorial', 'menuOrder', 'seo', 'community', 'publisher', 'qr')
     .all();
 
   const map = new Map();
@@ -1529,6 +1623,7 @@ async function readAppConfig(db) {
     seo: sanitizeSeoConfig(map.get('seo')),
     community: sanitizeCommunityConfig(map.get('community')),
     publisher: sanitizePublisherConfig(map.get('publisher')),
+    qr: toPublicQrConfig(map.get('qr')),
   };
 }
 
@@ -1546,8 +1641,70 @@ async function handleApi(request, env, path) {
   }
 
   if (path === '/api/config' && request.method === 'GET') {
-    const config = await readAppConfig(env.DB);
-    return jsonResponse(request, { ok: true, ...config });
+    const [config, qrStored] = await Promise.all([
+      readAppConfig(env.DB),
+      readQrStoredConfig(env.DB),
+    ]);
+    return jsonResponse(request, {
+      ok: true,
+      ...config,
+      qr: toPublicQrConfig(qrStored, env?.GARISKODE_API_KEY),
+    });
+  }
+
+  if (path === '/api/qr' && request.method === 'GET') {
+    const url = new URL(request.url);
+    const rawData = String(url.searchParams.get('data') || '').trim();
+    if (!rawData || rawData.length > 600) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_QR_DATA' }, 400);
+    }
+    let validatedData = '';
+    try {
+      const parsed = new URL(rawData);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        validatedData = parsed.toString();
+      }
+    } catch {
+      validatedData = '';
+    }
+    if (!validatedData) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_QR_URL' }, 400);
+    }
+
+    const qr = await readQrStoredConfig(env.DB);
+    if (!qr.enabled) {
+      return jsonResponse(request, { ok: false, error: 'QR_DISABLED' }, 404);
+    }
+    const effectiveKey = qr.apiKey || String(env?.GARISKODE_API_KEY || '').trim();
+    const qs = new URLSearchParams({
+      data: validatedData,
+      format: 'png',
+      size: String(qr.size),
+      fg: qr.fg,
+      bg: qr.bg,
+      ecc: qr.showLogo ? 'H' : qr.ecc,
+    });
+    const upstreamUrl = `${qr.apiBaseUrl}${qr.apiBaseUrl.includes('?') ? '&' : '?'}${qs.toString()}`;
+    try {
+      const headers = { Accept: 'image/png,image/*,*/*' };
+      if (effectiveKey) headers['X-API-Key'] = effectiveKey;
+      const upstream = await fetch(upstreamUrl, { headers });
+      const ct = upstream.headers.get('content-type') || '';
+      if (!upstream.ok || !ct.startsWith('image/')) {
+        return jsonResponse(request, { ok: false, error: 'QR_UPSTREAM_FAILED' }, 502);
+      }
+      const bytes = await upstream.arrayBuffer();
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': ct || 'image/png',
+          'Cache-Control': 'public, max-age=3600',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
+    } catch {
+      return jsonResponse(request, { ok: false, error: 'QR_UPSTREAM_ERROR' }, 502);
+    }
   }
 
   if (path === '/api/google-verify' && request.method === 'GET') {
@@ -3755,8 +3912,9 @@ async function handleApi(request, env, path) {
         };
       });
 
-      const [config, submissions, commentReports, profileReports] = await Promise.all([
+      const [config, qrStored, submissions, commentReports, profileReports] = await Promise.all([
         readAppConfig(env.DB),
+        readQrStoredConfig(env.DB),
         listSubmissionsFromDb(env.DB),
         listCommentReportsDb(env.DB),
         listProfileReportsDb(env.DB),
@@ -3770,6 +3928,7 @@ async function handleApi(request, env, path) {
         commentReports,
         profileReports,
         ...config,
+        qr: toAdminQrConfig(qrStored, env?.GARISKODE_API_KEY),
       });
     }
 
@@ -3926,6 +4085,22 @@ async function handleApi(request, env, path) {
         });
       }
 
+      if (body.qr && typeof body.qr === 'object') {
+        const prevQr = await readQrStoredConfig(env.DB);
+        const cleanQr = sanitizeQrStoredConfig(body.qr, prevQr);
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind('qr', JSON.stringify(cleanQr), now)
+        );
+        autoNotes.push({
+          title: 'Pengaturan QR Code Kartu Bagikan Diperbarui',
+          desc: `Status QR: ${cleanQr.enabled ? 'Aktif' : 'Nonaktif'} · Logo tengah: ${cleanQr.showLogo ? 'Aktif' : 'Nonaktif'}.`,
+        });
+      }
+
       if (statements.length === 0) {
         return jsonResponse(request, { ok: false, error: 'NOTHING_TO_UPDATE' }, 400);
       }
@@ -3967,8 +4142,15 @@ async function handleApi(request, env, path) {
       }
 
       await env.DB.batch(statements);
-      const config = await readAppConfig(env.DB);
-      return jsonResponse(request, { ok: true, ...config });
+      const [config, qrStored] = await Promise.all([
+        readAppConfig(env.DB),
+        readQrStoredConfig(env.DB),
+      ]);
+      return jsonResponse(request, {
+        ok: true,
+        ...config,
+        qr: toAdminQrConfig(qrStored, env?.GARISKODE_API_KEY),
+      });
     }
 
     return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
@@ -4020,25 +4202,17 @@ function injectSeoIntoHtml(html, seo) {
   addMeta('name', 'msvalidate.01', seo.bingSiteVerification);
   addMeta('name', 'yandex-verification', seo.yandexVerification);
   if (seo.adsenseEnabled && ADSENSE_ID_RE.test(seo.adsenseClientId)) {
+    // Keep ownership meta tag in initial HTML for verification.
+    // Ad scripts (adsbygoogle.js & gpt.js) are loaded dynamically by the app
+    // ONLY on content-rich publisher screens, never on the boot loader or private tabs.
     addMeta('name', 'google-adsense-account', seo.adsenseClientId);
-    tags.push(
-      `<script id="la-adsense-script" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(seo.adsenseClientId)}" crossorigin="anonymous"></script>`
-    );
-  }
-  if (seo.adManagerEnabled && AD_MANAGER_NETWORK_RE.test(seo.adManagerNetworkCode)) {
-    const sraLine = seo.adManagerSingleRequest ? 'googletag.pubads().enableSingleRequest();' : '';
-    const collapseLine = seo.adManagerCollapseEmptyDivs ? 'googletag.pubads().collapseEmptyDivs();' : '';
-    tags.push(
-      `<script id="la-gam-gpt" async src="https://securepubads.g.doubleclick.net/tag/js/gpt.js" crossorigin="anonymous"></script>`,
-      `<script id="la-gam-init">window.googletag=window.googletag||{cmd:[]};googletag.cmd.push(function(){${sraLine}${collapseLine}googletag.enableServices();});</script>`
-    );
   }
   if (seo.enableJsonLd) {
     const schema = {
       '@context': 'https://schema.org',
       '@type': 'WebApplication',
       name: seo.ogSiteName || seo.siteTitle,
-      applicationCategory: 'LifestyleApplication',
+      applicationCategory: 'EducationalApplication',
       operatingSystem: 'All',
       inLanguage: seo.language || 'id',
       ...(seo.canonicalUrl ? { url: seo.canonicalUrl } : {}),
@@ -4108,14 +4282,29 @@ export default {
     if (url.pathname === '/sitemap.xml' && request.method === 'GET') {
       const seo = await readSeoSafe(env.DB);
       const base = (seo.canonicalUrl || url.origin).replace(/\/+$/, '');
+      const pages = [
+        { path: '/', freq: 'daily', prio: '1.0' },
+        { path: '/panduan-tajwid.html', freq: 'monthly', prio: '0.8' },
+        { path: '/panduan-sholat.html', freq: 'monthly', prio: '0.8' },
+        { path: '/tentang.html', freq: 'monthly', prio: '0.7' },
+        { path: '/kebijakan-privasi.html', freq: 'yearly', prio: '0.5' },
+        { path: '/syarat-ketentuan.html', freq: 'yearly', prio: '0.5' },
+        { path: '/kontak.html', freq: 'yearly', prio: '0.5' },
+      ];
+      const urlEntries = pages
+        .map(
+          (p) =>
+            `  <url>\n` +
+            `    <loc>${escapeHtmlAttr(`${base}${p.path}`)}</loc>\n` +
+            `    <changefreq>${p.freq}</changefreq>\n` +
+            `    <priority>${p.prio}</priority>\n` +
+            `  </url>`
+        )
+        .join('\n');
       const xml =
         `<?xml version="1.0" encoding="UTF-8"?>\n` +
         `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-        `  <url>\n` +
-        `    <loc>${escapeHtmlAttr(`${base}/`)}</loc>\n` +
-        `    <changefreq>daily</changefreq>\n` +
-        `    <priority>1.0</priority>\n` +
-        `  </url>\n` +
+        `${urlEntries}\n` +
         `</urlset>\n`;
       return new Response(xml, {
         status: 200,
@@ -4142,6 +4331,8 @@ export default {
         lines.push('# Lentera Ayat ads.txt');
         if (pubId) {
           lines.push(`google.com, ${pubId}, DIRECT, f08c47fec0942fa0`);
+        } else if (seo.adManagerEnabled && seo.adManagerNetworkCode) {
+          lines.push('# Tambahkan baris google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0 di Admin Panel.');
         } else {
           lines.push('# Google AdSense belum diaktifkan di Admin Panel.');
         }

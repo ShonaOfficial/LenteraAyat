@@ -1163,12 +1163,74 @@ html:is(.theme-liquid, .theme-blush, .theme-sage) input[type="range"].lentera-ra
   animation: badgePulseAmber 1.9s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
+@keyframes doaDetailIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.animate-doa-detail-in {
+  animation: doaDetailIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes doaDetailOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+}
+.animate-doa-detail-out {
+  animation: doaDetailOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+@keyframes doaListIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-doa-list-in {
+  animation: doaListIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes doaListOut {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.animate-doa-list-out {
+  animation: doaListOut 0.14s cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-inbox-slide-in,
   .animate-notif-slide-in,
   .animate-msg-pop-in,
   .animate-badge-pulse-rose,
-  .animate-badge-pulse-amber {
+  .animate-badge-pulse-amber,
+  .animate-doa-detail-in,
+  .animate-doa-detail-out,
+  .animate-doa-list-in,
+  .animate-doa-list-out {
     animation: none !important;
   }
 }

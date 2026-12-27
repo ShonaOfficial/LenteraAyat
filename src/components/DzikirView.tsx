@@ -125,6 +125,56 @@ export function DzikirView({
   const labelLower = isDoa ? 'doa' : 'dzikir';
 
   const activeItemId = selectedItemId !== undefined ? selectedItemId : internalSelectedId;
+  const [displayedItemId, setDisplayedItemId] = useState<string | null>(activeItemId);
+  const [viewPhase, setViewPhase] = useState<
+    'idle' | 'list-out' | 'detail-in' | 'detail-out' | 'list-in'
+  >(() => (activeItemId ? 'detail-in' : 'idle'));
+  const transitionTimerRef = useRef<number | null>(null);
+
+  const clearTransitionTimer = useCallback(() => {
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearTransitionTimer(), [clearTransitionTimer]);
+
+  // Synchronize external activeItemId changes (deep links, notifications) with smooth animation
+  useEffect(() => {
+    if (activeItemId === displayedItemId) return;
+    clearTransitionTimer();
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    if (activeItemId) {
+      if (reduced || displayedItemId) {
+        setDisplayedItemId(activeItemId);
+        setViewPhase('detail-in');
+      } else {
+        setViewPhase('list-out');
+        transitionTimerRef.current = window.setTimeout(() => {
+          setDisplayedItemId(activeItemId);
+          setViewPhase('detail-in');
+          transitionTimerRef.current = null;
+        }, 140);
+      }
+    } else if (displayedItemId) {
+      if (reduced) {
+        setDisplayedItemId(null);
+        setViewPhase('idle');
+      } else {
+        setViewPhase('detail-out');
+        transitionTimerRef.current = window.setTimeout(() => {
+          setDisplayedItemId(null);
+          setViewPhase('list-in');
+          transitionTimerRef.current = null;
+        }, 190);
+      }
+    }
+  }, [activeItemId, displayedItemId, clearTransitionTimer]);
+
   const setActiveItemId = useCallback(
     (id: string | null, toComments = false) => {
       setScrollDetailComments(toComments);
@@ -372,39 +422,50 @@ export function DzikirView({
   ];
 
   const selectedItem = useMemo(
-    () => (activeItemId ? items.find((i) => i.id === activeItemId) || null : null),
-    [activeItemId, items]
+    () => (displayedItemId ? items.find((i) => i.id === displayedItemId) || null : null),
+    [displayedItemId, items]
   );
 
   if (selectedItem) {
+    const detailAnimClass =
+      viewPhase === 'detail-out' ? 'animate-doa-detail-out' : 'animate-doa-detail-in';
     return (
-      <DoaDetailView
-        mode={mode}
-        item={selectedItem}
-        sourceLabel={getSourceLabel(selectedItem)}
-        initialStats={socialStatsMap[selectedItem.id]}
-        token={token}
-        currentUserId={currentUserId}
-        currentUserName={currentUserName}
-        currentUserPicture={currentUserPicture}
-        isAdmin={isAdmin}
-        scrollToComments={scrollDetailComments}
-        onBack={() => setActiveItemId(null)}
-        onRequireLogin={() => onRequireLogin?.()}
-        onStatsChanged={handleStatsChanged}
-        onOpenInTasbih={onOpenInTasbih}
-        onOpenUserProfile={onOpenUserProfile}
-        onShareToProfile={onShareToProfile}
-        commentsEnabled={commentsEnabled}
-        commentBanUntil={commentBanUntil}
-        commentBanReason={commentBanReason}
-        onToast={onToast}
-      />
+      <div className={`h-full will-change-transform ${detailAnimClass}`}>
+        <DoaDetailView
+          mode={mode}
+          item={selectedItem}
+          sourceLabel={getSourceLabel(selectedItem)}
+          initialStats={socialStatsMap[selectedItem.id]}
+          token={token}
+          currentUserId={currentUserId}
+          currentUserName={currentUserName}
+          currentUserPicture={currentUserPicture}
+          isAdmin={isAdmin}
+          scrollToComments={scrollDetailComments}
+          onBack={() => setActiveItemId(null)}
+          onRequireLogin={() => onRequireLogin?.()}
+          onStatsChanged={handleStatsChanged}
+          onOpenInTasbih={onOpenInTasbih}
+          onOpenUserProfile={onOpenUserProfile}
+          onShareToProfile={onShareToProfile}
+          commentsEnabled={commentsEnabled}
+          commentBanUntil={commentBanUntil}
+          commentBanReason={commentBanReason}
+          onToast={onToast}
+        />
+      </div>
     );
   }
 
+  const listAnimClass =
+    viewPhase === 'list-out'
+      ? 'animate-doa-list-out'
+      : viewPhase === 'list-in'
+        ? 'animate-doa-list-in'
+        : '';
+
   return (
-    <div className="h-full overflow-y-auto px-4 py-5">
+    <div className={`h-full overflow-y-auto px-4 py-5 ${listAnimClass}`}>
       <div className="max-w-[960px] mx-auto space-y-5 pb-6">
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-3">

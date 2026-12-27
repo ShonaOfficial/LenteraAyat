@@ -1299,15 +1299,24 @@ export function DailyInspirationSection({
               </button>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  const origin =
+                    typeof window !== 'undefined' && window.location.origin
+                      ? window.location.origin
+                      : 'https://lentera-ayat.vercel.app';
+                  const fullUrl =
+                    !isAyat && item.doaPresetId
+                      ? `${origin}/?tab=doa&item=${encodeURIComponent(item.doaPresetId)}`
+                      : `${origin}/?tab=quran&surah=${item.surah}&ayat=${item.startAyat}`;
                   setQuoteTarget({
                     source: isAyat ? refLabel : `${item.title} · ${refLabel}`,
                     arabic: item.arab.replace(/\s*۝\s*/g, ' '),
                     latin: item.latin,
                     translation: item.arti,
                     kind: isAyat ? 'ayat' : 'doa',
-                  })
-                }
+                    url: fullUrl,
+                  });
+                }}
                 className="la-soft-btn inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-bold cursor-pointer"
               >
                 <ImageIcon className="w-3.5 h-3.5" />

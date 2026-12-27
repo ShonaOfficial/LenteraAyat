@@ -949,4 +949,17 @@ Niat, berdiri bagi yang mampu, takbiratul ihram, membaca Surah Al-Fatihah di tia
   updatedAt: '',
 };
 
+export const DEFAULT_QR_CONFIG = {
+  enabled: true,
+  apiBaseUrl: 'https://gariskode.my.id/api/qr',
+  showLogo: true,
+  size: 240,
+  fg: '06211F',
+  bg: 'FFFFFF',
+  ecc: 'H' as 'L' | 'M' | 'Q' | 'H',
+  hasApiKey: false,
+  apiKeyPreview: '',
+};
+
+
 
