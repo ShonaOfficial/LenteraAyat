@@ -70,6 +70,7 @@ export default defineConfig(() => {
             /^\/sitemap\.xml$/,
             /^\/ads\.txt$/,
             /^\/google[a-zA-Z0-9_-]{4,64}\.html$/,
+            /^\/(tentang|kebijakan-privasi|syarat-ketentuan|kontak|panduan-tajwid|panduan-sholat)\.html$/i,
           ],
           runtimeCaching: [
             {
@@ -78,6 +79,17 @@ export default defineConfig(() => {
                   url.pathname
                 ),
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ url }) =>
+                /^\/(tentang|kebijakan-privasi|syarat-ketentuan|kontak|panduan-tajwid|panduan-sholat)\.html$/i.test(
+                  url.pathname
+                ),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'static-editorial-pages',
+                networkTimeoutSeconds: 4,
+              },
             },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

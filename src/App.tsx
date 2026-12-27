@@ -207,13 +207,14 @@ export default function App() {
     return null;
   }, []);
 
-  const [showCover, setShowCover] = useState(
-    () => !(initialDeepLink?.itemId || initialDeepLink?.profileUserId || initialDeepLink?.surahNo)
-  );
+  // Do not block initial landing with a full-screen splash overlay so real publisher
+  // content is immediately visible to visitors and search/AdSense crawlers.
+  // Users can still reopen the memorial cover from Settings or Apa yang Baru.
+  const [showCover, setShowCover] = useState(false);
   const [coverDataReady, setCoverDataReady] = useState(false);
   const [coverReopened, setCoverReopened] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<TabId>(() => initialDeepLink?.tab || 'quran');
+  const [activeTab, setActiveTab] = useState<TabId>(() => initialDeepLink?.tab || 'home');
   const [selectedSocialItemId, setSelectedSocialItemId] = useState<string | null>(
     () => initialDeepLink?.itemId || null
   );
@@ -428,12 +429,6 @@ export default function App() {
     }
   }, [cloudAuth.token, cloudAuth.user?.id, handleProfileUpdated, refreshMySubmissions]);
 
-  useEffect(() => {
-    if (appConfig.seo) {
-      applySeoToHead(appConfig.seo);
-    }
-  }, [appConfig.seo]);
-
   // Modals
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [surahModalOpen, setSurahModalOpen] = useState(false);
@@ -445,6 +440,34 @@ export default function App() {
     mode: InfoModalMode;
     comingSoonTitle?: string;
   }>({ open: false, mode: 'support' });
+
+  useEffect(() => {
+    if (!appConfig.seo) return;
+    const adSafeTabs = new Set<TabId>([
+      'home',
+      'quran',
+      'iqra',
+      'doa',
+      'dzikir',
+      'ruqyah',
+      'umroh',
+      'sholat',
+      'jenazah',
+      'kisah_nabi',
+      'kisah_sahabat',
+      'hadits',
+      'kuis',
+      'ramadhan',
+    ]);
+    const allowAds =
+      !showCover &&
+      !loginModalOpen &&
+      !notificationsOpen &&
+      !infoModal.open &&
+      adSafeTabs.has(activeTab);
+    applySeoToHead(appConfig.seo, { allowAds });
+  }, [appConfig.seo, activeTab, showCover, loginModalOpen, notificationsOpen, infoModal.open]);
+
   const [tafsirModal, setTafsirModal] = useState<{
     open: boolean;
     ayat: Ayat | null;

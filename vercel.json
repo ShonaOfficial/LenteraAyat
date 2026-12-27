@@ -9,7 +9,7 @@
       "destination": "/api/google-verify?file=:file"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|.*\\.html$|robots\\.txt$|sitemap\\.xml$|ads\\.txt$|favicon\\.svg$|manifest\\.webmanifest$|sw\\.js$|workbox-|pwa-|apple-touch-icon|assets/).*)",
       "destination": "/index.html"
     }
   ]

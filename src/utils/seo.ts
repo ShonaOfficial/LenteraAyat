@@ -238,8 +238,12 @@ function setCanonicalLink(url: string): void {
  * Safely applies Admin Panel SEO, verification, Schema.org JSON-LD,
  * and Google AdSense settings directly into document.head using safe DOM APIs.
  */
-export function applySeoToHead(seo: AppSeoConfig): void {
+export function applySeoToHead(
+  seo: AppSeoConfig,
+  options?: { allowAds?: boolean }
+): void {
   if (typeof document === 'undefined' || !seo) return;
+  const allowAds = options?.allowAds !== false;
 
   const title = (seo.siteTitle || '').trim();
   if (title) {
@@ -330,6 +334,8 @@ export function applySeoToHead(seo: AppSeoConfig): void {
   }
 
   // Google AdSense meta + script (strictly validated Publisher ID)
+  // Keep ownership meta tag present so AdSense verification succeeds;
+  // only inject adsbygoogle.js on content-rich publisher screens.
   const clientId = (seo.adsenseClientId || '').trim();
   const validAdsense = Boolean(seo.adsenseEnabled && ADSENSE_ID_RE.test(clientId));
   setMetaTag('name', 'google-adsense-account', validAdsense ? clientId : '');
@@ -337,7 +343,7 @@ export function applySeoToHead(seo: AppSeoConfig): void {
   const existingAdScript = document.head.querySelector('#la-adsense-script') as
     | HTMLScriptElement
     | null;
-  if (validAdsense) {
+  if (validAdsense && allowAds) {
     const expectedSrc = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(clientId)}`;
     if (!existingAdScript) {
       const s = document.createElement('script');
@@ -355,7 +361,7 @@ export function applySeoToHead(seo: AppSeoConfig): void {
       s.crossOrigin = 'anonymous';
       document.head.appendChild(s);
     }
-  } else if (existingAdScript) {
+  } else if (existingAdScript && (!validAdsense || !allowAds)) {
     existingAdScript.remove();
   }
 
@@ -366,7 +372,7 @@ export function applySeoToHead(seo: AppSeoConfig): void {
     | HTMLScriptElement
     | null;
 
-  if (validGam) {
+  if (validGam && allowAds) {
     const gptSrc = 'https://securepubads.g.doubleclick.net/tag/js/gpt.js';
     if (!existingGamScript) {
       const s = document.createElement('script');
