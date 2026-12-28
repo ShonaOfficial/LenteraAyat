@@ -397,7 +397,7 @@ export function BekamView({ onBack, onToast }: BekamViewProps) {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`flex items-center justify-center gap-1.5 px-2 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 px-2 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 active:scale-[0.97] cursor-pointer ${
                   active
                     ? 'btn-gold-neu shadow-sm'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-white/5'
@@ -412,7 +412,7 @@ export function BekamView({ onBack, onToast }: BekamViewProps) {
 
         {/* Tab 1: Jadwal Sunnah */}
         {tab === 'jadwal' && (
-          <div className="space-y-4">
+          <div className="space-y-4 animate-bekam-panel-in">
             {/* Filters & Hijri Offset */}
             <div className="glass-panel rounded-2xl p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -422,10 +422,10 @@ export function BekamView({ onBack, onToast }: BekamViewProps) {
                       key={opt.value}
                       type="button"
                       onClick={() => setMonthsAhead(opt.value)}
-                      className={`px-3 py-1.5 rounded-xl text-[11.5px] font-bold transition cursor-pointer border ${
+                      className={`px-3 py-1.5 rounded-xl text-[11.5px] font-bold transition-all duration-200 active:scale-95 cursor-pointer border ${
                         monthsAhead === opt.value
-                          ? 'bg-[var(--primary)] text-white border-[var(--primary)]'
-                          : 'bg-[var(--surface-strong)] text-[var(--ink-muted)] border-[var(--border-subtle)] hover:text-[var(--ink)]'
+                          ? 'bg-[var(--primary)] text-white border-[var(--primary)] shadow-sm'
+                          : 'bg-[var(--surface-strong)] text-[var(--ink-muted)] border-[var(--border-subtle)] hover:text-[var(--ink)] hover:border-[var(--border-strong)]'
                       }`}
                     >
                       {opt.label}
@@ -434,10 +434,10 @@ export function BekamView({ onBack, onToast }: BekamViewProps) {
                   <button
                     type="button"
                     onClick={() => setPriorityOnly((v) => !v)}
-                    className={`px-3 py-1.5 rounded-xl text-[11.5px] font-bold transition cursor-pointer border ${
+                    className={`px-3 py-1.5 rounded-xl text-[11.5px] font-bold transition-all duration-200 active:scale-95 cursor-pointer border ${
                       priorityOnly
-                        ? 'bg-amber-400/20 text-[var(--gold)] border-amber-400/50'
-                        : 'bg-[var(--surface-strong)] text-[var(--ink-muted)] border-[var(--border-subtle)] hover:text-[var(--ink)]'
+                        ? 'bg-amber-400/20 text-[var(--gold)] border-amber-400/50 shadow-sm'
+                        : 'bg-[var(--surface-strong)] text-[var(--ink-muted)] border-[var(--border-subtle)] hover:text-[var(--ink)] hover:border-[var(--border-strong)]'
                     }`}
                   >
                     Sen / Sel / Kam saja
@@ -455,9 +455,9 @@ export function BekamView({ onBack, onToast }: BekamViewProps) {
                         key={off}
                         type="button"
                         onClick={() => setPrefs({ hijriOffset: off })}
-                        className={`px-2 py-1 rounded-lg text-[10.5px] font-bold tabular-nums cursor-pointer transition ${
+                        className={`px-2 py-1 rounded-lg text-[10.5px] font-bold tabular-nums cursor-pointer transition-all duration-200 active:scale-95 ${
                           prefs.hijriOffset === off
-                            ? 'bg-[var(--primary)] text-white'
+                            ? 'bg-[var(--primary)] text-white shadow-sm'
                             : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                         }`}
                         title="Geser tanggal Hijriah untuk menyesuaikan Kemenag RI / hilal lokal"
@@ -479,7 +479,7 @@ export function BekamView({ onBack, onToast }: BekamViewProps) {
 
             {/* Grouped Schedule Cards */}
             {groupedSchedule.length === 0 ? (
-              <div className="glass-panel rounded-2xl p-8 text-center">
+              <div className="glass-panel rounded-2xl p-8 text-center animate-bekam-panel-in">
                 <p className="text-sm font-bold text-[var(--ink)]">
                   Tidak ada jadwal pada rentang ini.
                 </p>
@@ -488,114 +488,131 @@ export function BekamView({ onBack, onToast }: BekamViewProps) {
                 </p>
               </div>
             ) : (
-              groupedSchedule.map(([monthTitle, items]) => (
-                <section key={monthTitle} className="space-y-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <h3 className="text-sm font-extrabold text-[var(--ink)]">{monthTitle}</h3>
-                    <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                      {items.length} tanggal
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {items.map((item) => {
-                      const isLogged = loggedDateSet.has(item.dateKey);
-                      const isToday = item.dayDiff === 0;
-                      return (
-                        <article
-                          key={item.dateKey}
-                          className={`glass-panel rounded-2xl p-4 flex flex-col justify-between gap-3 transition border ${
-                            isToday
-                              ? 'border-amber-400/70 shadow-[0_0_24px_rgba(245,185,81,0.16)]'
-                              : item.isPriorityDay
-                                ? 'border-[var(--border-strong)]'
-                                : 'border-[var(--border-subtle)]'
-                          }`}
-                        >
-                          <div className="flex items-start gap-3">
-                            {/* Big Hijri Day Badge */}
-                            <div
-                              className={`w-12 h-12 rounded-2xl flex flex-col items-center justify-center shrink-0 border tabular-nums ${
-                                isToday || item.isPriorityDay
-                                  ? 'bg-gradient-to-br from-amber-300 to-amber-500 text-amber-950 border-amber-200/70 shadow-sm'
-                                  : 'bg-[var(--primary-soft)] text-[var(--primary-ink)] border-[var(--border-strong)]'
-                              }`}
-                            >
-                              <span className="text-lg font-extrabold leading-none">
-                                {item.hijri.day}
-                              </span>
-                              <span className="text-[8.5px] font-extrabold uppercase tracking-wide mt-0.5 opacity-85">
-                                H
-                              </span>
-                            </div>
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="text-[13px] font-extrabold text-[var(--ink)] truncate">
-                                  {item.hijri.label}
-                                </p>
-                              </div>
-                              <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 truncate">
-                                {item.masehiLabel}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                                <span
-                                  className={`text-[9.5px] font-extrabold px-2 py-0.5 rounded-full ${
-                                    isToday
-                                      ? 'bg-amber-400/25 text-[var(--gold)] border border-amber-400/50'
-                                      : 'bg-[var(--surface-strong)] text-[var(--ink-muted)] border border-[var(--border-subtle)]'
-                                  }`}
-                                >
-                                  {getCountdownLabel(item.dayDiff)}
-                                </span>
-                                {item.isPriorityDay && (
-                                  <span className="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/20 text-[var(--primary-ink)] border border-emerald-400/35">
-                                    Hari Utama
-                                  </span>
-                                )}
-                                {isLogged && (
-                                  <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 border border-emerald-400/40">
-                                    <Check className="w-2.5 h-2.5" />
-                                    Tercatat
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => openNewLogForm(item.dateKey)}
-                            className={`w-full py-2 rounded-xl text-[11.5px] font-bold transition cursor-pointer inline-flex items-center justify-center gap-1.5 border ${
-                              isLogged
-                                ? 'bg-[var(--surface-strong)] border-[var(--border-subtle)] text-[var(--primary-ink)] hover:border-[var(--primary)]'
-                                : 'la-accent-btn'
+              <div
+                key={`${monthsAhead}-${priorityOnly ? 'p' : 'a'}-${prefs.hijriOffset}`}
+                className="space-y-5"
+              >
+                {groupedSchedule.map(([monthTitle, items], groupIdx) => (
+                  <section
+                    key={monthTitle}
+                    className="space-y-2.5 animate-bekam-card-in"
+                    style={{ animationDelay: `${Math.min(groupIdx * 65, 260)}ms` }}
+                  >
+                    <div className="flex items-center justify-between px-1">
+                      <h3 className="text-sm font-extrabold text-[var(--ink)] flex items-center gap-2">
+                        <span
+                          className="w-1.5 h-4 rounded-full bg-[var(--primary-ink)]/80"
+                          aria-hidden="true"
+                        />
+                        {monthTitle}
+                      </h3>
+                      <span className="text-[11px] font-semibold text-[var(--ink-muted)] px-2 py-0.5 rounded-full bg-[var(--surface-strong)] border border-[var(--border-subtle)] tabular-nums">
+                        {items.length} tanggal
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {items.map((item, itemIdx) => {
+                        const isLogged = loggedDateSet.has(item.dateKey);
+                        const isToday = item.dayDiff === 0;
+                        const staggerMs = Math.min((groupIdx * 3 + itemIdx) * 38, 360);
+                        return (
+                          <article
+                            key={item.dateKey}
+                            style={{ animationDelay: `${staggerMs}ms` }}
+                            className={`glass-panel bekam-schedule-card animate-bekam-card-in rounded-2xl p-4 flex flex-col justify-between gap-3 border group ${
+                              isToday
+                                ? 'bekam-schedule-card-today border-amber-400/75'
+                                : item.isPriorityDay
+                                  ? 'bekam-schedule-card-priority border-[var(--border-strong)]'
+                                  : 'border-[var(--border-subtle)]'
                             }`}
                           >
-                            {isLogged ? (
-                              <>
-                                <Plus className="w-3.5 h-3.5" />
-                                Tambah Log Lagi
-                              </>
-                            ) : (
-                              <>
-                                <CalendarCheck className="w-3.5 h-3.5" />
-                                Catat Log Bekam
-                              </>
-                            )}
-                          </button>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))
+                            <div className="flex items-start gap-3">
+                              {/* Big Hijri Day Badge */}
+                              <div
+                                className={`bekam-day-badge w-12 h-12 rounded-2xl flex flex-col items-center justify-center shrink-0 border tabular-nums ${
+                                  isToday || item.isPriorityDay
+                                    ? 'bg-gradient-to-br from-amber-300 to-amber-500 text-amber-950 border-amber-200/70 shadow-sm'
+                                    : 'bg-[var(--primary-soft)] text-[var(--primary-ink)] border-[var(--border-strong)]'
+                                }`}
+                              >
+                                <span className="text-lg font-extrabold leading-none">
+                                  {item.hijri.day}
+                                </span>
+                                <span className="text-[8.5px] font-extrabold uppercase tracking-wide mt-0.5 opacity-85">
+                                  H
+                                </span>
+                              </div>
+
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <p className="text-[13px] font-extrabold text-[var(--ink)] truncate group-hover:text-[var(--primary-ink)] transition-colors duration-200">
+                                    {item.hijri.label}
+                                  </p>
+                                </div>
+                                <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 truncate">
+                                  {item.masehiLabel}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                                  <span
+                                    className={`text-[9.5px] font-extrabold px-2 py-0.5 rounded-full transition-colors duration-200 ${
+                                      isToday
+                                        ? 'bg-amber-400/25 text-[var(--gold)] border border-amber-400/50'
+                                        : 'bg-[var(--surface-strong)] text-[var(--ink-muted)] border border-[var(--border-subtle)]'
+                                    }`}
+                                  >
+                                    {getCountdownLabel(item.dayDiff)}
+                                  </span>
+                                  {item.isPriorityDay && (
+                                    <span className="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/20 text-[var(--primary-ink)] border border-emerald-400/35">
+                                      Hari Utama
+                                    </span>
+                                  )}
+                                  {isLogged && (
+                                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 border border-emerald-400/40">
+                                      <Check className="w-2.5 h-2.5" />
+                                      Tercatat
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => openNewLogForm(item.dateKey)}
+                              className={`group/btn w-full py-2 rounded-xl text-[11.5px] font-bold transition-all duration-200 active:scale-[0.98] cursor-pointer inline-flex items-center justify-center gap-1.5 border ${
+                                isLogged
+                                  ? 'bg-[var(--surface-strong)] border-[var(--border-subtle)] text-[var(--primary-ink)] hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]'
+                                  : 'la-accent-btn'
+                              }`}
+                            >
+                              {isLogged ? (
+                                <>
+                                  <Plus className="w-3.5 h-3.5 transition-transform duration-200 group-hover/btn:rotate-90" />
+                                  Tambah Log Lagi
+                                </>
+                              ) : (
+                                <>
+                                  <CalendarCheck className="w-3.5 h-3.5 transition-transform duration-200 group-hover/btn:scale-110" />
+                                  Catat Log Bekam
+                                </>
+                              )}
+                            </button>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
+              </div>
             )}
           </div>
         )}
 
         {/* Tab 2: Log Bekam */}
         {tab === 'log' && (
-          <div className="space-y-4">
+          <div className="space-y-4 animate-bekam-panel-in">
             {/* Add/Edit Log Card */}
             {formOpen ? (
               <form
@@ -908,7 +925,7 @@ export function BekamView({ onBack, onToast }: BekamViewProps) {
 
         {/* Tab 3: Panduan & Dalil */}
         {tab === 'panduan' && (
-          <div className="space-y-4">
+          <div className="space-y-4 animate-bekam-panel-in">
             <section className="glass-panel rounded-2xl p-4 sm:p-5 space-y-3">
               <h3 className="text-sm sm:text-base font-extrabold text-[var(--ink)] flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-[var(--primary-ink)]" />

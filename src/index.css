@@ -1310,6 +1310,124 @@ html:is(.theme-liquid, .theme-blush, .theme-sage) .la-mini-player-surface {
   }
 }
 
+/* BekamView smooth transitions & modern interactive hover cards */
+@keyframes bekamPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.animate-bekam-panel-in {
+  animation: bekamPanelIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes bekamCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.animate-bekam-card-in {
+  animation: bekamCardIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes bekamTodayGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.45), 0 10px 26px rgba(245, 185, 81, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.78), 0 14px 32px rgba(245, 185, 81, 0.26);
+  }
+}
+
+.bekam-schedule-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.25s ease,
+              box-shadow 0.28s ease,
+              background 0.25s ease;
+  will-change: transform;
+}
+.bekam-schedule-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.08) 46%,
+    rgba(255, 255, 255, 0.02) 56%,
+    transparent 78%
+  );
+  transform: translateX(-115%);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+.bekam-schedule-card > * {
+  position: relative;
+  z-index: 1;
+}
+.bekam-schedule-card-today {
+  animation: bekamCardIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both,
+             bekamTodayGlow 3.2s ease-in-out infinite;
+}
+.bekam-day-badge {
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+              box-shadow 0.25s ease;
+}
+.bekam-schedule-card:active {
+  transform: scale(0.986);
+}
+
+@media (hover: hover) {
+  .bekam-schedule-card:hover {
+    transform: translateY(-4px);
+    border-color: var(--glass-border-strong);
+    box-shadow: 0 18px 34px -10px rgba(0, 0, 0, 0.38),
+                0 0 22px rgba(45, 212, 191, 0.16),
+                inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  .bekam-schedule-card-priority:hover {
+    border-color: rgba(251, 191, 36, 0.6);
+    box-shadow: 0 18px 34px -10px rgba(0, 0, 0, 0.38),
+                0 0 24px rgba(245, 185, 81, 0.2),
+                inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  }
+  .bekam-schedule-card:hover::before {
+    transform: translateX(115%);
+  }
+  .bekam-schedule-card:hover .bekam-day-badge {
+    transform: scale(1.07) rotate(-2.5deg);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.24);
+  }
+
+  html.theme-sepia .bekam-schedule-card:hover {
+    box-shadow: 0 16px 30px -10px rgba(120, 74, 15, 0.2),
+                0 0 0 1px rgba(180, 120, 40, 0.42);
+  }
+  html:is(.theme-liquid, .theme-blush, .theme-sage) .bekam-schedule-card::before {
+    background: linear-gradient(
+      115deg,
+      transparent 20%,
+      rgba(255, 255, 255, 0.42) 48%,
+      transparent 78%
+    );
+  }
+  html:is(.theme-liquid, .theme-blush, .theme-sage) .bekam-schedule-card:hover {
+    box-shadow: var(--glass-hover-shadow);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-inbox-slide-in,
   .animate-notif-slide-in,
@@ -1320,9 +1438,18 @@ html:is(.theme-liquid, .theme-blush, .theme-sage) .la-mini-player-surface {
   .animate-doa-detail-out,
   .animate-doa-list-in,
   .animate-doa-list-out,
-  .animate-mini-player-in {
+  .animate-mini-player-in,
+  .animate-bekam-panel-in,
+  .animate-bekam-card-in,
+  .bekam-schedule-card-today {
     animation: none !important;
   }
+  .bekam-schedule-card,
+  .bekam-schedule-card::before,
+  .bekam-day-badge {
+    transition: none !important;
+  }
 }
+
 
 
