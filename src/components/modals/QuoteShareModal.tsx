@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Share2, X } from 'lucide-react';
 import { CLOUDFLARE_API_BASE } from '../../data/constants';
 import { getCachedQrConfig } from '../../utils/cloudSync';
+import { hasEmbeddedCenterLogo, isLightQrBackground } from '../../utils/qrVisual';
 
 export interface QuoteCardData {
   source: string;
@@ -251,6 +252,9 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
         }
       };
       qrImg = await loadQrFromProxy();
+      if (qrImg && !logoAppliedByServer && hasEmbeddedCenterLogo(qrImg, qrCfg.fg, qrCfg.bg)) {
+        logoAppliedByServer = true;
+      }
 
       // Only load fallback overlay logo if server did not embed one natively
       if (qrImg && qrCfg.showLogo && !logoAppliedByServer) {
@@ -383,7 +387,7 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
     // Arabic verse
     const contentWidth = W - 180;
     const availableTop = dividerY + 34;
-    const availableBottom = qrImg ? H - 236 : H - 196;
+    const availableBottom = qrImg ? H - 324 : H - 196;
     const availableHeight = availableBottom - availableTop;
 
     ctx.direction = 'rtl';
@@ -462,7 +466,7 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
     }
 
     // Footer divider
-    const footerLineY = qrImg ? H - 220 : H - 172;
+    const footerLineY = qrImg ? H - 304 : H - 172;
     ctx.strokeStyle = isEmerald ? 'rgba(94, 234, 212, 0.2)' : 'rgba(159, 107, 24, 0.2)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -471,24 +475,25 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
     ctx.stroke();
 
     if (qrImg) {
-      // Split editorial footer: clean Home URL on left, compact scannable QR (full deep-link) on right
-      const qrBoxSize = 128;
-      const qrX = W - 116 - qrBoxSize;
-      const qrY = H - 202;
+      // Split editorial footer: clean Home URL on left, large crisp scannable QR (full deep-link) on right
+      const qrBoxSize = 208;
+      const qrX = W - 104 - qrBoxSize;
+      const qrY = H - 284;
+      const maxLeftTextW = Math.max(260, qrX - 116 - 28);
 
       ctx.textAlign = 'left';
-      ctx.font = '800 30px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = '800 32px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.fillStyle = isEmerald ? '#5eead4' : '#0f766e';
-      ctx.fillText('LenteraAyat', 116, H - 160);
+      ctx.fillText('LenteraAyat', 116, H - 222, maxLeftTextW);
 
-      ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = '500 18.5px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.fillStyle = inkMuted;
-      ctx.fillText("Mushaf Al-Qur'an Digital & Pendamping Ibadah", 116, H - 130);
+      ctx.fillText("Mushaf Al-Qur'an Digital & Pendamping Ibadah", 116, H - 188, maxLeftTextW);
 
       // Display clean HOME URL only (full deep-link is encoded inside the QR code)
-      ctx.font = '700 19px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.fillStyle = isEmerald ? 'rgba(240, 200, 105, 0.94)' : 'rgba(146, 64, 14, 0.92)';
-      ctx.fillText(homeDisplayUrl, 116, H - 98);
+      ctx.fillText(homeDisplayUrl, 116, H - 150, maxLeftTextW);
 
       const scanHint =
         quote.kind === 'doa'
@@ -496,36 +501,38 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
           : quote.kind === 'dzikir'
             ? 'Pindai QR untuk membuka dzikir ini langsung'
             : 'Pindai QR untuk membuka ayat ini langsung';
-      ctx.font = '500 14.5px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = '500 15.5px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.fillStyle = inkMuted;
-      ctx.fillText(scanHint, 116, H - 73);
+      ctx.fillText(scanHint, 116, H - 120, maxLeftTextW);
 
-      // QR outer white card (quiet zone + crisp border)
+      // QR outer quiet-zone card (clean high-contrast frame, no clipping over the QR matrix)
+      const qrCardBg = isLightQrBackground(qrCfg.bg) ? `#${qrCfg.bg.replace(/^#/, '')}` : '#FFFFFF';
       drawRoundedRect(ctx, qrX, qrY, qrBoxSize, qrBoxSize, 16);
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = qrCardBg;
       ctx.fill();
       ctx.strokeStyle = isEmerald ? 'rgba(240, 200, 105, 0.55)' : 'rgba(159, 107, 24, 0.45)';
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      const pad = 7;
+      const pad = 8;
       const innerSize = qrBoxSize - pad * 2;
       ctx.save();
-      drawRoundedRect(ctx, qrX + pad, qrY + pad, innerSize, innerSize, 9);
-      ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(qrImg, qrX + pad, qrY + pad, innerSize, innerSize);
       ctx.restore();
 
       // Optional centered logo badge fallback (skipped if server already embedded logo natively)
       if (qrCfg.showLogo && !logoAppliedByServer) {
-        const badgeSize = 30;
+        const badgeSize = Math.round(innerSize * 0.16);
+        const halo = 2;
         const bx = qrX + (qrBoxSize - badgeSize) / 2;
         const by = qrY + (qrBoxSize - badgeSize) / 2;
         const shape = qrCfg.logoShape || 'rounded';
-        const outerRadius = shape === 'circle' ? (badgeSize + 6) / 2 : shape === 'square' ? 3 : 8;
+        const outerRadius = shape === 'circle' ? (badgeSize + halo * 2) / 2 : shape === 'square' ? 3 : 8;
         const innerRadius = shape === 'circle' ? badgeSize / 2 : shape === 'square' ? 2 : 6;
-        drawRoundedRect(ctx, bx - 3, by - 3, badgeSize + 6, badgeSize + 6, outerRadius);
-        ctx.fillStyle = '#FFFFFF';
+        drawRoundedRect(ctx, bx - halo, by - halo, badgeSize + halo * 2, badgeSize + halo * 2, outerRadius);
+        ctx.fillStyle = qrCardBg;
         ctx.fill();
 
         if (logoImg) {

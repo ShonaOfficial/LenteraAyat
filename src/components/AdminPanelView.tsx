@@ -60,6 +60,7 @@ import {
   DZIKIR_PRESETS,
   MEMORIAL_INFO,
 } from '../data/constants';
+import { hasEmbeddedCenterLogo } from '../utils/qrVisual';
 import type {
   AdminOverviewData,
   AppAnnouncement,
@@ -5309,19 +5310,19 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
 
                   <label className="block space-y-1 text-[11px]">
                     <span className="font-semibold text-[var(--ink-muted)]">
-                      Ukuran Logo (<span className="font-mono">logoSize</span>, opsional)
+                      Ukuran Logo (<span className="font-mono">logoSize</span> %, 12–22)
                     </span>
                     <input
                       type="text"
                       value={qrConfig.logoSize || ''}
-                      maxLength={6}
+                      maxLength={4}
                       onChange={(e) =>
                         setQrConfig((p) => ({
                           ...p,
-                          logoSize: e.target.value.replace(/[^0-9.]/g, ''),
+                          logoSize: e.target.value.replace(/[^0-9]/g, ''),
                         }))
                       }
-                      placeholder="Otomatis (mis. 0.22)"
+                      placeholder="Otomatis (18 = 18%, maks 22)"
                       className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-soft)]/50 px-2.5 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep font-mono"
                     />
                   </label>
@@ -5464,13 +5465,13 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                       <span className="font-bold text-[var(--ink-muted)]">Ukuran (px)</span>
                       <input
                         type="number"
-                        min={120}
+                        min={240}
                         max={500}
                         value={qrConfig.size}
                         onChange={(e) =>
                           setQrConfig((p) => ({
                             ...p,
-                            size: Number(e.target.value) || 240,
+                            size: Number(e.target.value) || 480,
                           }))
                         }
                         className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-2 text-xs text-[var(--ink)] outline-none focus:border-emeraldDeep"
@@ -5504,18 +5505,26 @@ collapseEmptyDivs: ${seo.adManagerCollapseEmptyDivs !== false ? 'true' : 'false'
                   <span className="text-[11px] font-bold text-[var(--ink-muted)]">
                     Pratinjau QR Tersimpan
                   </span>
-                  <div className="relative w-28 h-28 rounded-xl bg-white border border-[var(--border-subtle)] p-1.5 flex items-center justify-center overflow-hidden">
+                  <div className="relative w-36 h-36 rounded-xl bg-white border border-[var(--border-subtle)] p-1.5 flex items-center justify-center overflow-hidden">
                     {!qrPreviewError && qrPreviewObjectUrl ? (
                       <>
                         <img
                           src={qrPreviewObjectUrl}
                           alt="Pratinjau QR Code LenteraAyat"
-                          className="w-full h-full object-contain rounded-md"
+                          onLoad={(e) => {
+                            if (
+                              !qrPreviewNativeLogo &&
+                              hasEmbeddedCenterLogo(e.currentTarget, qrConfig.fg, qrConfig.bg)
+                            ) {
+                              setQrPreviewNativeLogo(true);
+                            }
+                          }}
+                          className="w-full h-full object-contain"
                         />
                         {qrConfig.showLogo && !qrPreviewNativeLogo && (
                           <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
                             <span
-                              className={`w-7 h-7 bg-white p-0.5 shadow-sm flex items-center justify-center overflow-hidden ${
+                              className={`w-6 h-6 bg-white p-0.5 shadow-sm flex items-center justify-center overflow-hidden ${
                                 (qrConfig.logoShape || 'rounded') === 'circle'
                                   ? 'rounded-full'
                                   : (qrConfig.logoShape || 'rounded') === 'square'

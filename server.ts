@@ -509,9 +509,9 @@ const DEFAULT_QR_CONFIG: StoredQrConfig = {
   showLogo: true,
   logoUrl: '',
   logoPreset: '',
-  logoSize: '',
+  logoSize: '18',
   logoShape: 'rounded',
-  size: 240,
+  size: 480,
   fg: '06211F',
   bg: 'FFFFFF',
   ecc: 'H',
@@ -536,12 +536,32 @@ function sanitizeQrLogoSize(raw: unknown): string {
   const s = String(raw ?? '').trim();
   if (!s || !QR_LOGO_SIZE_RE.test(s)) return '';
   const num = Number(s);
-  if (!Number.isFinite(num) || num <= 0 || num > 150) return '';
-  return s;
+  if (!Number.isFinite(num) || num <= 0) return '';
+  // GarisKode expects integer percentage (12-22). Convert legacy decimal inputs like 0.18 -> 18.
+  const pct = num < 1 ? Math.round(num * 100) : Math.round(num);
+  return String(Math.max(12, Math.min(22, pct)));
 }
 function sanitizeQrLogoShape(raw: unknown): 'rounded' | 'circle' | 'square' {
   const s = String(raw || '').trim().toLowerCase();
   return (QR_LOGO_SHAPE_SET.has(s) ? s : 'rounded') as 'rounded' | 'circle' | 'square';
+}
+function qrHexLuminance(hex: string): number {
+  const r = parseInt(hex.slice(0, 2), 16) / 255;
+  const g = parseInt(hex.slice(2, 4), 16) / 255;
+  const b = parseInt(hex.slice(4, 6), 16) / 255;
+  const ch = (v: number) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+}
+function ensureQrContrast(fgHex: string, bgHex: string): { fg: string; bg: string } {
+  const fg = sanitizeQrHex(fgHex, DEFAULT_QR_CONFIG.fg);
+  const bg = sanitizeQrHex(bgHex, DEFAULT_QR_CONFIG.bg);
+  const lFg = qrHexLuminance(fg);
+  const lBg = qrHexLuminance(bg);
+  const ratio = (Math.max(lFg, lBg) + 0.05) / (Math.min(lFg, lBg) + 0.05);
+  if (ratio < 4.5 || lFg >= lBg) {
+    return { fg: '06211F', bg: 'FFFFFF' };
+  }
+  return { fg, bg };
 }
 function buildQrUpstreamUrl(
   baseUrl: string,
@@ -562,14 +582,14 @@ function buildQrUpstreamUrl(
   const params = new URLSearchParams({
     data,
     format: opts.format || 'png',
-    size: String(opts.size || 300),
-    fg: opts.fg || '000000',
+    size: String(opts.size || 480),
+    fg: opts.fg || '06211F',
     bg: opts.bg || 'FFFFFF',
     ecc: hasLogo ? 'H' : opts.ecc || 'M',
   });
   if (opts.logoPreset) params.set('logoPreset', opts.logoPreset);
   if (opts.logo) params.set('logo', opts.logo);
-  if (opts.logoSize) params.set('logoSize', String(opts.logoSize));
+  if (opts.logoSize && hasLogo) params.set('logoSize', String(opts.logoSize));
   if (opts.logoShape && hasLogo) params.set('logoShape', opts.logoShape);
   return `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${params.toString()}`;
 }
@@ -1525,13 +1545,14 @@ async function startServer() {
       return;
     }
     const effectiveKey = qr.apiKey || String(process.env.GARISKODE_API_KEY || '').trim();
+    const { fg: safeFg, bg: safeBg } = ensureQrContrast(qr.fg, qr.bg);
     const baseOpts = {
       format: 'png',
-      size: qr.size,
-      fg: qr.fg,
-      bg: qr.bg,
+      size: Math.max(400, qr.size || 480),
+      fg: safeFg,
+      bg: safeBg,
       ecc: qr.showLogo ? 'H' : qr.ecc,
-      logoSize: qr.logoSize,
+      logoSize: qr.showLogo ? (qr.logoSize || '18') : '',
       logoShape: qr.logoShape || 'rounded',
     };
 
