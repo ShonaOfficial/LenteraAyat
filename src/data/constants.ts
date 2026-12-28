@@ -29,6 +29,8 @@ export const STORAGE_KEYS = {
   GLOBAL_CACHE: 'mushaf_global_dzikir_cache_v1',
   KHATAM: 'mushaf_khatam_tracker_v1',
   MUROTTAL_STATS: 'mushaf_murottal_stats_v1',
+  BEKAM_LOG: 'mushaf_bekam_log_v1',
+  BEKAM_PREFS: 'mushaf_bekam_prefs_v1',
 } as const;
 
 export const TOTAL_QURAN_AYAT = 6236;
@@ -69,9 +71,15 @@ export const DEFAULT_SUPPORT_CONFIG = {
 };
 
 export const DEFAULT_CHANGELOG: AppChangelog = {
-  version: '0.0.2',
+  version: '0.0.3',
   autoTrack: true,
   items: [
+    {
+      title: 'Menu Jadwal Sunnah Bekam',
+      desc: 'Tersedia menu baru daftar jadwal Sunnah bekam (tanggal 17, 19, dan 21 Hijriah) lengkap dengan tanggal Masehi & Hijriah, koreksi ±1/±2 hari Kemenag RI, penanda hari utama (Senin, Selasa, Kamis), panduan dalil & titik bekam, serta pencatat Log Bekam pribadi.',
+      date: '2026-12-28',
+      source: 'auto',
+    },
     {
       title: 'Ayat Harian, Doa Harian & Murottal',
       desc: 'Tersedia kartu Ayat Harian (lengkap dengan warna Tajwid & sorotan Tartil per kata) dan Doa Harian di Beranda beserta murottal Qari pilihan, mode ulangi, navigasi harian/acak, berbagi gambar, tautan langsung ke Mushaf rujukan, serta pencatatan akurat ke statistik murottal.',
@@ -166,6 +174,7 @@ export const DEFAULT_MENU_ITEMS = [
   { id: 'ruqyah', label: 'Ruqyah', subtitle: "Audio & ayat syifa'" },
   { id: 'kuis_hadits', label: 'Kuis Hadits', subtitle: 'Uji wawasan' },
   { id: 'ramadhan', label: 'Ramadhan', subtitle: 'Imsakiyah, Zakat & Khatam' },
+  { id: 'bekam', label: 'Sunnah Bekam', subtitle: 'Jadwal 17, 19, 21 H & Log' },
   { id: 'kiblat', label: 'Arah Kiblat', subtitle: "Kompas & derajat Ka'bah" },
   { id: 'umroh', label: 'Panduan Umroh', subtitle: 'Manasik & Thawaf' },
   { id: 'sholat', label: 'Panduan Sholat', subtitle: 'Panduan lengkap' },
@@ -178,6 +187,7 @@ export const DEFAULT_MENU_ITEMS = [
 export const DEFAULT_MENU_BADGES: Record<string, MenuBadge> = {
   kuis_hadits: 'new',
   ramadhan: 'new',
+  bekam: 'new',
   kiblat: 'new',
   umroh: 'new',
   sholat: 'new',

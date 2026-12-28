@@ -7,6 +7,7 @@ import {
   CircleDot,
   Compass,
   Download,
+  Droplets,
   FileQuestion,
   Heart,
   HelpCircle,
@@ -475,6 +476,14 @@ export function Sidebar({
                 {...getLabelBadge('ramadhan')}
                 icon={<Moon className="w-4 h-4" />}
                 onClick={() => handlePick(() => onSelectTab('ramadhan'))}
+              />
+              <NavRow
+                active={activeTab === 'bekam'}
+                title="Sunnah Bekam"
+                subtitle="Jadwal 17, 19, 21 H & Log"
+                {...getLabelBadge('bekam')}
+                icon={<Droplets className="w-4 h-4" />}
+                onClick={() => handlePick(() => onSelectTab('bekam'))}
               />
               <NavRow
                 active={activeTab === 'kiblat'}

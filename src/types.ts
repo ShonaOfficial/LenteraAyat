@@ -10,6 +10,7 @@ export type TabId =
   | 'kuis'
   | 'hadits'
   | 'ramadhan'
+  | 'bekam'
   | 'kiblat'
   | 'umroh'
   | 'sholat'

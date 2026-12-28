@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminPanelView } from './components/AdminPanelView';
+import { BekamView } from './components/BekamView';
 import { DashboardHomeView } from './components/DashboardHomeView';
 import { DzikirView } from './components/DzikirView';
 import { GuideView, RamadhanView } from './components/GuideView';
@@ -2209,6 +2210,10 @@ export default function App() {
             onSelectTab={handleSelectTab}
             onBack={() => setActiveTab('home')}
           />
+        )}
+
+        {activeTab === 'bekam' && (
+          <BekamView onBack={() => setActiveTab('home')} onToast={showToast} />
         )}
 
         {(activeTab === 'umroh' || activeTab === 'sholat' || activeTab === 'jenazah') && (

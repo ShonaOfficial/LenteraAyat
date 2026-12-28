@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CircleDot,
   Compass,
+  Droplets,
   FileQuestion,
   Heart,
   HelpCircle,
@@ -337,6 +338,14 @@ export function DashboardHomeView({
       tone: 'gold',
       icon: <Moon className="w-5 h-5" strokeWidth={1.8} />,
       onClick: () => onSelectTab('ramadhan'),
+    },
+    {
+      id: 'bekam',
+      title: 'Sunnah Bekam',
+      subtitle: 'Jadwal 17, 19, 21 H & Log',
+      tone: 'emerald',
+      icon: <Droplets className="w-5 h-5" strokeWidth={1.8} />,
+      onClick: () => onSelectTab('bekam'),
     },
     {
       id: 'kiblat',
