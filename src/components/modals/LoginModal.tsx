@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Cloud, Lock, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { GOOGLE_CLIENT_ID } from '../../data/constants';
 import type { CloudAuth, ThemeMode } from '../../types';
+import {
+  ensureGsiInitialized,
+  ensureGsiScriptLoaded,
+  renderGoogleSignInButton,
+  setGoogleCredentialHandler,
+  triggerGooglePrompt,
+} from '../../utils/googleAuth';
 import { BrandLogo } from '../BrandLogo';
 
 interface LoginModalProps {
@@ -26,6 +33,9 @@ export function LoginModal({
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
   const [gsiStatus, setGsiStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [retryTick, setRetryTick] = useState(0);
+  const [gsiNotice, setGsiNotice] = useState('');
+  const onGoogleCredRef = useRef(onGoogleCredential);
+  onGoogleCredRef.current = onGoogleCredential;
 
   // Close on Escape key
   useEffect(() => {
@@ -44,60 +54,50 @@ export function LoginModal({
     }
   }, [open, cloudAuth.user, onClose]);
 
-  // Render Google Identity Services button directly inside the popup
+  useEffect(() => {
+    setGoogleCredentialHandler((credential) => onGoogleCredRef.current(credential));
+  }, [onGoogleCredential]);
+
+  // Render Google Identity Services button directly inside the popup using singleton init
   useEffect(() => {
     if (!open || cloudAuth.user || !googleBtnRef.current) return;
     let cancelled = false;
-    let attempts = 0;
-    let timerId: number | undefined;
-    const maxAttempts = 20;
-
     setGsiStatus('loading');
+    setGsiNotice('');
 
-    const tryInitGoogle = () => {
+    ensureGsiScriptLoaded(retryTick > 0).then((loaded) => {
       if (cancelled || !googleBtnRef.current) return;
-      const gsi = window.google?.accounts?.id;
-      if (gsi) {
-        try {
-          gsi.initialize({
-            client_id: GOOGLE_CLIENT_ID,
-            callback: (response) => {
-              if (response.credential) {
-                onGoogleCredential(response.credential);
-              }
-            },
-            auto_select: false,
-          });
-          googleBtnRef.current.innerHTML = '';
-          gsi.renderButton(googleBtnRef.current, {
-            theme: themeMode === 'theme-sepia' ? 'outline' : 'filled_black',
-            size: 'large',
-            shape: 'pill',
-            text: 'signin_with',
-            locale: 'id',
-            width: 280,
-          });
-          setGsiStatus('ready');
-        } catch {
-          setGsiStatus('unavailable');
-        }
-        return;
-      }
-
-      attempts += 1;
-      if (attempts >= maxAttempts) {
+      if (!loaded) {
         setGsiStatus('unavailable');
         return;
       }
-      timerId = window.setTimeout(tryInitGoogle, 400);
-    };
+      try {
+        const initOk = ensureGsiInitialized(GOOGLE_CLIENT_ID, (credential) =>
+          onGoogleCredRef.current(credential)
+        );
+        if (!initOk) {
+          setGsiStatus('unavailable');
+          return;
+        }
+        const rendered = renderGoogleSignInButton(googleBtnRef.current, {
+          theme:
+            themeMode === 'default' || themeMode === 'theme-night'
+              ? 'filled_black'
+              : 'outline',
+          size: 'large',
+          width: 280,
+          onClick: () => setGsiNotice('Membuka jendela login Google...'),
+        });
+        setGsiStatus(rendered ? 'ready' : 'unavailable');
+      } catch {
+        setGsiStatus('unavailable');
+      }
+    });
 
-    tryInitGoogle();
     return () => {
       cancelled = true;
-      if (timerId !== undefined) window.clearTimeout(timerId);
     };
-  }, [open, cloudAuth.user, themeMode, onGoogleCredential, retryTick]);
+  }, [open, cloudAuth.user, themeMode, retryTick]);
 
   if (!open) return null;
 
@@ -172,13 +172,39 @@ export function LoginModal({
           </div>
 
           {/* Google Sign-In Container */}
-          <div className="rounded-2xl neu-inset px-4 py-5 flex flex-col items-center justify-center gap-3 min-h-[86px]">
-            <div ref={googleBtnRef} className="flex justify-center" />
+          <div className="rounded-2xl neu-inset px-4 py-5 flex flex-col items-center justify-center gap-3 min-h-[88px]">
+            <div
+              ref={googleBtnRef}
+              className="relative z-10 isolate [transform:translateZ(0)] flex justify-center min-h-[44px]"
+            />
 
             {gsiStatus === 'loading' && (
               <p className="text-xs text-[var(--ink-muted)] font-medium animate-pulse">
                 Menyiapkan tombol Masuk dengan Google...
               </p>
+            )}
+
+            {gsiStatus === 'ready' && !syncing && (
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGsiNotice('');
+                    triggerGooglePrompt((msg) => setGsiNotice(msg));
+                  }}
+                  className="font-bold text-[var(--primary-ink)] hover:underline cursor-pointer"
+                >
+                  Tombol tidak merespon? Login alternatif
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRetryTick((n) => n + 1)}
+                  className="inline-flex items-center gap-1 font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Muat ulang
+                </button>
+              </div>
             )}
 
             {gsiStatus === 'unavailable' && (
@@ -195,6 +221,12 @@ export function LoginModal({
                   Muat Ulang
                 </button>
               </div>
+            )}
+
+            {gsiNotice && !syncing && (
+              <p className="text-[11px] font-medium la-amber-text leading-relaxed">
+                {gsiNotice}
+              </p>
             )}
 
             {syncing && (

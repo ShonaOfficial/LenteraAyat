@@ -47,23 +47,13 @@ import {
   sumMurottalDays,
 } from '../utils/helpers';
 
-declare global {
-  interface Window {
-    google?: {
-      accounts?: {
-        id?: {
-          initialize: (config: {
-            client_id: string;
-            callback: (res: { credential?: string }) => void;
-            auto_select?: boolean;
-          }) => void;
-          renderButton: (el: HTMLElement, options: Record<string, unknown>) => void;
-          disableAutoSelect?: () => void;
-        };
-      };
-    };
-  }
-}
+import {
+  ensureGsiInitialized,
+  ensureGsiScriptLoaded,
+  renderGoogleSignInButton,
+  setGoogleCredentialHandler,
+  triggerGooglePrompt,
+} from '../utils/googleAuth';
 
 interface SettingsViewProps {
   themeMode: ThemeMode;
@@ -135,6 +125,9 @@ export function SettingsView({
   const [dateTick, setDateTick] = useState(() => new Date().toDateString());
   const [gsiStatus, setGsiStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [gsiRetryTick, setGsiRetryTick] = useState(0);
+  const [gsiNotice, setGsiNotice] = useState('');
+  const onGoogleCredRef = useRef(onGoogleCredential);
+  onGoogleCredRef.current = onGoogleCredential;
   const [downloadingLogo, setDownloadingLogo] = useState<number | null>(null);
   const [logoNotice, setLogoNotice] = useState('');
 
@@ -323,60 +316,51 @@ export function SettingsView({
   const deathInfo = splitPlaceDate(mem.death);
 
   useEffect(() => {
+    setGoogleCredentialHandler((credential) => onGoogleCredRef.current(credential));
+  }, [onGoogleCredential]);
+
+  useEffect(() => {
     if (cloudAuth.user || !googleBtnRef.current) return;
     let cancelled = false;
-    let attempts = 0;
-    let timerId: number | undefined;
-    const maxAttempts = 24;
-
     setGsiStatus('loading');
+    setGsiNotice('');
 
-    const tryInitGoogle = () => {
+    const forceReload = gsiRetryTick > 0;
+    ensureGsiScriptLoaded(forceReload).then((loaded) => {
       if (cancelled || !googleBtnRef.current) return;
-      const gsi = window.google?.accounts?.id;
-      if (gsi) {
-        try {
-          gsi.initialize({
-            client_id: GOOGLE_CLIENT_ID,
-            callback: (response) => {
-              if (response.credential) {
-                onGoogleCredential(response.credential);
-              }
-            },
-            auto_select: false,
-          });
-          googleBtnRef.current.innerHTML = '';
-          gsi.renderButton(googleBtnRef.current, {
-            theme:
-              themeMode === 'default' || themeMode === 'theme-night'
-                ? 'filled_black'
-                : 'outline',
-            size: 'medium',
-            shape: 'pill',
-            text: 'signin_with',
-            locale: 'id',
-          });
-          setGsiStatus('ready');
-        } catch {
-          setGsiStatus('unavailable');
-        }
-        return;
-      }
-
-      attempts += 1;
-      if (attempts >= maxAttempts) {
+      if (!loaded) {
         setGsiStatus('unavailable');
         return;
       }
-      timerId = window.setTimeout(tryInitGoogle, 500);
-    };
+      try {
+        const initOk = ensureGsiInitialized(GOOGLE_CLIENT_ID, (credential) =>
+          onGoogleCredRef.current(credential)
+        );
+        if (!initOk) {
+          setGsiStatus('unavailable');
+          return;
+        }
+        const availW = googleBtnRef.current.parentElement?.clientWidth || 268;
+        const btnW = Math.min(280, Math.max(220, availW));
+        const rendered = renderGoogleSignInButton(googleBtnRef.current, {
+          theme:
+            themeMode === 'default' || themeMode === 'theme-night'
+              ? 'filled_black'
+              : 'outline',
+          size: 'large',
+          width: btnW,
+          onClick: () => setGsiNotice('Membuka jendela login Google...'),
+        });
+        setGsiStatus(rendered ? 'ready' : 'unavailable');
+      } catch {
+        setGsiStatus('unavailable');
+      }
+    });
 
-    tryInitGoogle();
     return () => {
       cancelled = true;
-      if (timerId !== undefined) window.clearTimeout(timerId);
     };
-  }, [cloudAuth.user, themeMode, onGoogleCredential, gsiRetryTick]);
+  }, [cloudAuth.user, themeMode, gsiRetryTick]);
 
   const todaySec = Number(murottalStats.dailySec[getTodayDateKey()] || 0);
   const weekSec = sumMurottalDays(murottalStats, 7);
@@ -859,22 +843,57 @@ export function SettingsView({
                 Masuk dengan akun Google untuk menyinkronkan data bacaan, penanda, khatam, tasbih, murottal, dzikir kustom, dan pengaturan secara otomatis di berbagai perangkat.
               </p>
 
-              <div className="flex flex-wrap items-center gap-2.5 min-h-[40px]">
-                <div ref={googleBtnRef} className="min-h-[38px]" />
+              <div className="space-y-2.5">
+                <div className="relative z-10 isolate [transform:translateZ(0)] min-h-[44px] flex items-center">
+                  <div ref={googleBtnRef} className="min-h-[44px] w-full max-w-[280px]" />
+                </div>
+
                 {gsiStatus === 'loading' && (
-                  <span className="text-[11.5px] text-[var(--ink-muted)]">
-                    Memuat tombol Google...
-                  </span>
+                  <p className="text-[11.5px] text-[var(--ink-muted)] animate-pulse">
+                    Memuat tombol Login Google...
+                  </p>
                 )}
+
+                {gsiStatus === 'ready' && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGsiNotice('');
+                        triggerGooglePrompt((msg) => setGsiNotice(msg));
+                      }}
+                      className="font-bold text-[var(--primary-ink)] hover:underline cursor-pointer"
+                    >
+                      Tombol tidak merespon? Coba login alternatif
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGsiRetryTick((n) => n + 1)}
+                      className="inline-flex items-center gap-1 font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Muat ulang
+                    </button>
+                  </div>
+                )}
+
                 {gsiStatus === 'unavailable' && (
-                  <button
-                    type="button"
-                    onClick={() => setGsiRetryTick((n) => n + 1)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-bold text-[var(--ink)] cursor-pointer hover:border-[var(--primary)]"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Muat Ulang Tombol Google
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setGsiRetryTick((n) => n + 1)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-bold text-[var(--ink)] cursor-pointer hover:border-[var(--primary)]"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Muat Ulang Tombol Google
+                    </button>
+                  </div>
+                )}
+
+                {gsiNotice && (
+                  <p className="text-[11px] font-medium la-amber-text leading-relaxed">
+                    {gsiNotice}
+                  </p>
                 )}
               </div>
             </div>

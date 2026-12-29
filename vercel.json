@@ -20,5 +20,16 @@
       "src": "^/(?!api/|.*\\.html$|robots\\.txt$|sitemap\\.xml$|ads\\.txt$|favicon\\.svg$|manifest\\.webmanifest$|sw\\.js$|workbox-|pwa-|apple-touch-icon|assets/).*",
       "dest": "/index.html"
     }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin-allow-popups"
+        }
+      ]
+    }
   ]
 }
