@@ -393,64 +393,198 @@ export function SettingsView({
           className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 space-y-4"
           style={{ boxShadow: 'var(--shadow-soft)' }}
         >
-          <div>
-            <h2 className="text-[14px] font-bold text-[var(--ink)] mb-2.5">
-              Tema Tampilan
-            </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {[
+          <div className="space-y-3">
+            {(() => {
+              const themeOptions: Array<{
+                id: ThemeMode;
+                label: string;
+                bannerBg: string;
+                bannerBgEnd: string;
+                domeBg: string;
+                brandMain: string;
+                brandAccent: string;
+                skeletonBg: string;
+                cardBorder: string;
+                activeFrame: string;
+              }> = [
                 {
-                  id: 'default' as ThemeMode,
-                  label: 'Glass Neu',
-                  swatch: 'from-teal-400 to-emerald-700',
+                  id: 'default',
+                  label: 'Glass Neumorphism',
+                  bannerBg: '#5eead4',
+                  bannerBgEnd: '#0f766e',
+                  domeBg: '#176660',
+                  brandMain: '#f0fdfa',
+                  brandAccent: '#99f6e4',
+                  skeletonBg: 'rgba(204, 251, 241, 0.36)',
+                  cardBorder: 'border-[#99f6e4]/45',
+                  activeFrame: 'border-[#5eead4]',
                 },
                 {
-                  id: 'theme-liquid' as ThemeMode,
+                  id: 'theme-liquid',
                   label: 'Ocean Sky',
-                  swatch: 'from-sky-400 to-indigo-500',
+                  bannerBg: '#3b82f6',
+                  bannerBgEnd: '#1d4ed8',
+                  domeBg: '#f8fbff',
+                  brandMain: '#0f172a',
+                  brandAccent: '#2563eb',
+                  skeletonBg: 'rgba(59, 130, 246, 0.2)',
+                  cardBorder: 'border-[#bfdbfe]',
+                  activeFrame: 'border-[#2563eb]',
                 },
                 {
-                  id: 'theme-blush' as ThemeMode,
+                  id: 'theme-blush',
                   label: 'Blush Pastel',
-                  swatch: 'from-rose-400 to-orange-300',
+                  bannerBg: '#fb7185',
+                  bannerBgEnd: '#e11d48',
+                  domeBg: '#fff9fa',
+                  brandMain: '#1e293b',
+                  brandAccent: '#e11d48',
+                  skeletonBg: 'rgba(225, 29, 72, 0.18)',
+                  cardBorder: 'border-[#f4cac6]',
+                  activeFrame: 'border-[#e11d48]',
                 },
                 {
-                  id: 'theme-sage' as ThemeMode,
+                  id: 'theme-sage',
                   label: 'Soft Sage',
-                  swatch: 'from-emerald-400 to-lime-300',
+                  bannerBg: '#10b981',
+                  bannerBgEnd: '#047857',
+                  domeBg: '#f6fcf9',
+                  brandMain: '#0f172a',
+                  brandAccent: '#059669',
+                  skeletonBg: 'rgba(5, 150, 105, 0.2)',
+                  cardBorder: 'border-[#a7f3d0]',
+                  activeFrame: 'border-[#059669]',
                 },
                 {
-                  id: 'theme-sepia' as ThemeMode,
+                  id: 'theme-sepia',
                   label: 'Sepia Hangat',
-                  swatch: 'from-amber-400 to-amber-800',
+                  bannerBg: '#b45309',
+                  bannerBgEnd: '#78350f',
+                  domeBg: '#fcf7ec',
+                  brandMain: '#271a0c',
+                  brandAccent: '#b45309',
+                  skeletonBg: 'rgba(146, 64, 14, 0.2)',
+                  cardBorder: 'border-[#d9c19a]',
+                  activeFrame: 'border-[#92400e]',
                 },
                 {
-                  id: 'theme-night' as ThemeMode,
+                  id: 'theme-night',
                   label: 'Mode Malam',
-                  swatch: 'from-emerald-900 to-slate-950',
+                  bannerBg: '#1e293b',
+                  bannerBgEnd: '#0f172a',
+                  domeBg: '#060a12',
+                  brandMain: '#f1f5f9',
+                  brandAccent: '#fbbf24',
+                  skeletonBg: 'rgba(148, 163, 184, 0.28)',
+                  cardBorder: 'border-[#64748b]/35',
+                  activeFrame: 'border-[#fbbf24]',
                 },
-              ].map(({ id, label, swatch }) => {
-                const active = themeMode === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onSetTheme(id)}
-                    className={`flex items-center justify-center gap-2 rounded-2xl py-3 px-3 border text-[12px] font-bold cursor-pointer transition-all ${
-                      active
-                        ? 'bg-[var(--primary)] text-white border-transparent shadow-md -translate-y-0.5'
-                        : 'la-soft-btn hover:-translate-y-0.5'
-                    }`}
+              ];
+              const current = themeOptions.find((t) => t.id === themeMode) || themeOptions[0];
+
+              return (
+                <>
+                  <h2 className="text-[14px] font-bold text-[var(--ink)]">
+                    Tema Tampilan ·{' '}
+                    <span className="text-[var(--primary-ink)]">{current.label}</span>
+                  </h2>
+
+                  {/* Compact rounded-rectangle miniature dome preview cards */}
+                  <div
+                    role="radiogroup"
+                    aria-label="Pilihan warna tema tampilan"
+                    className="grid grid-cols-3 sm:grid-cols-6 gap-2.5"
                   >
-                    <span
-                      aria-hidden="true"
-                      className={`w-3 h-3 rounded-full bg-gradient-to-tr ${swatch} shrink-0 ring-1 ring-white/60`}
-                    />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
+                    {themeOptions.map((opt) => {
+                      const active = themeMode === opt.id;
+                      const gradId = `la-theme-grad-${opt.id}`;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => onSetTheme(opt.id)}
+                          className="flex flex-col items-center justify-start gap-1.5 group cursor-pointer focus:outline-none"
+                        >
+                          <span
+                            className={`w-full p-[2.5px] rounded-[14px] border-2 transition-all duration-200 ${
+                              active
+                                ? `${opt.activeFrame} shadow-sm`
+                                : 'border-transparent group-hover:border-[var(--border-strong)]'
+                            } group-focus-visible:ring-2 group-focus-visible:ring-[var(--primary-ink)]`}
+                          >
+                            <span
+                              className={`block w-full aspect-[1.45/1] rounded-[10px] border overflow-hidden shadow-sm transition-transform duration-200 group-hover:-translate-y-0.5 ${opt.cardBorder}`}
+                            >
+                              <svg
+                                viewBox="0 0 180 124"
+                                className="w-full h-full block"
+                                aria-hidden="true"
+                                preserveAspectRatio="xMidYMid slice"
+                              >
+                                <defs>
+                                  <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stopColor={opt.bannerBg} />
+                                    <stop offset="100%" stopColor={opt.bannerBgEnd} />
+                                  </linearGradient>
+                                </defs>
+                                {/* Banner sky */}
+                                <rect width="180" height="124" fill={`url(#${gradId})`} />
+                                {/* Scalloped Islamic dome / cloud-arch silhouette */}
+                                <path
+                                  d="M 8 124 C 6 96, 16 74, 34 73 C 38 56, 52 46, 65 48 C 72 34, 84 28, 90 15 C 96 28, 108 34, 115 48 C 128 46, 142 56, 146 73 C 164 74, 174 96, 172 124 Z"
+                                  fill={opt.domeBg}
+                                />
+                                {/* Brand wordmark */}
+                                <text
+                                  x="90"
+                                  y="76"
+                                  textAnchor="middle"
+                                  fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
+                                  fontSize="17"
+                                  fontWeight="800"
+                                  letterSpacing="-0.4"
+                                >
+                                  <tspan fill={opt.brandMain}>Lentera</tspan>
+                                  <tspan fill={opt.brandAccent}>Ayat</tspan>
+                                </text>
+                                {/* Subtle miniature content lines */}
+                                <rect
+                                  x="54"
+                                  y="89"
+                                  width="72"
+                                  height="7"
+                                  rx="3.5"
+                                  fill={opt.skeletonBg}
+                                />
+                                <rect
+                                  x="66"
+                                  y="101"
+                                  width="48"
+                                  height="7"
+                                  rx="3.5"
+                                  fill={opt.skeletonBg}
+                                />
+                              </svg>
+                            </span>
+                          </span>
+                          <span
+                            className={`text-[10.5px] sm:text-[11px] leading-snug text-center transition-colors ${
+                              active
+                                ? 'font-extrabold text-[var(--primary-ink)]'
+                                : 'font-semibold text-[var(--ink-muted)] group-hover:text-[var(--ink)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-4">
