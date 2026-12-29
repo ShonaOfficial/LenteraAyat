@@ -2487,6 +2487,7 @@ export default function App() {
               })
             }
             onRequireLogin={() => setLoginModalOpen(true)}
+            onProfileUpdated={handleProfileUpdated}
             onSocialMutated={() => setSocialRefreshKey((k) => k + 1)}
             onToast={showToast}
           />

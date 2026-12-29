@@ -179,6 +179,7 @@ export interface CloudUser {
   email: string;
   name: string;
   picture?: string;
+  coverPicture?: string;
   isAdmin?: boolean;
   moderation?: UserModerationStatus;
 }
@@ -580,6 +581,7 @@ export interface PublicUserProfile {
   id: string;
   name: string;
   picture: string;
+  coverPicture?: string;
   isAdmin?: boolean;
   createdAt?: number;
 }

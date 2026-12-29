@@ -1014,7 +1014,7 @@ export async function fetchMyProfile(
 
 export async function updateMyProfile(
   token: string,
-  payload: { name?: string; picture?: string }
+  payload: { name?: string; picture?: string; coverPicture?: string }
 ): Promise<CloudUser> {
   if (!token) throw new Error('TOKEN_EXPIRED');
   const res = await fetchWithTimeout(

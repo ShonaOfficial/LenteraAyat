@@ -162,6 +162,7 @@ interface StoredUser {
   email: string;
   name: string;
   picture: string;
+  coverPicture?: string;
   pictureCustomized?: boolean;
   nameCustomized?: boolean;
   socialSettings?: {
@@ -2167,6 +2168,16 @@ async function startServer() {
     return '';
   }
 
+  function isSafeCoverUrl(raw: string): string {
+    const val = raw.trim();
+    if (!val) return '';
+    if (/^https:\/\//i.test(val) && val.length <= 500) return val;
+    if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 380000) {
+      return val;
+    }
+    return '';
+  }
+
   function sanitizeDisplayName(raw: unknown): string {
     return String(raw || '')
       .replace(/[\u0000-\u001F\u007F]/g, '')
@@ -2947,6 +2958,7 @@ async function startServer() {
         email: auth.user.email,
         name: auth.user.name,
         picture: auth.user.picture,
+        coverPicture: auth.user.coverPicture || '',
         isAdmin: isAdminEmail(auth.user.email),
         moderation: getUserModerationSnapshot(auth.user.id),
       },
@@ -3037,6 +3049,28 @@ async function startServer() {
       }
     }
 
+    if (body.coverPicture !== undefined) {
+      const rawCover = String(body.coverPicture || '').trim();
+      if (rawCover === '') {
+        auth.user.coverPicture = '';
+        auth.user.updatedAt = now;
+        changed = true;
+      } else {
+        const safeCover = isSafeCoverUrl(rawCover);
+        if (!safeCover) {
+          res.status(400).json({
+            ok: false,
+            error: 'INVALID_COVER',
+            detail: 'Format foto sampul tidak valid. Gunakan gambar JPG/PNG/WebP atau tautan HTTPS.',
+          });
+          return;
+        }
+        auth.user.coverPicture = safeCover;
+        auth.user.updatedAt = now;
+        changed = true;
+      }
+    }
+
     if (changed) {
       usersById.set(auth.user.id, auth.user);
       propagateUserIdentity(auth.user.id, auth.user.name, auth.user.picture);
@@ -3049,6 +3083,7 @@ async function startServer() {
         email: auth.user.email,
         name: auth.user.name,
         picture: auth.user.picture,
+        coverPicture: auth.user.coverPicture || '',
         isAdmin: admin,
         moderation: getUserModerationSnapshot(auth.user.id),
       },
@@ -3194,6 +3229,7 @@ async function startServer() {
         id: target.id,
         name: target.name,
         picture: target.picture,
+        coverPicture: target.coverPicture || '',
         isAdmin: isAdminEmail(target.email),
         createdAt: target.createdAt,
       },

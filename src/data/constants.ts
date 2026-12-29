@@ -71,9 +71,21 @@ export const DEFAULT_SUPPORT_CONFIG = {
 };
 
 export const DEFAULT_CHANGELOG: AppChangelog = {
-  version: '0.0.3',
+  version: '0.0.4',
   autoTrack: true,
   items: [
+    {
+      title: 'Edit Foto Profil & Sampul di Halaman Profil',
+      desc: 'Pengguna kini dapat mengganti atau menghapus foto profil dan foto sampul (banner) langsung dari halaman Profil dengan kompresi otomatis tanpa perlu berpindah ke Pengaturan.',
+      date: '2026-12-29',
+      source: 'auto',
+    },
+    {
+      title: 'Tema Glass Neumorphism, Pemilih Kubah & QR Code',
+      desc: 'Pilihan tema di Pengaturan kini tampil sebagai kartu kubah ringkas, nama tema diperjelas menjadi Glass Neumorphism dengan tampilan kaca toska yang kontras dari Mode Malam, serta peningkatan ukuran dan ketajaman QR Code kartu kutipan agar lebih mudah dipindai.',
+      date: '2026-12-29',
+      source: 'auto',
+    },
     {
       title: 'Menu Jadwal Sunnah Bekam',
       desc: 'Tersedia menu baru daftar jadwal Sunnah bekam (tanggal 17, 19, dan 21 Hijriah) lengkap dengan tanggal Masehi & Hijriah, koreksi ±1/±2 hari Kemenag RI, penanda hari utama (Senin, Selasa, Kamis), panduan dalil & titik bekam, serta pencatat Log Bekam pribadi.',

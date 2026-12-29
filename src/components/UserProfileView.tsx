@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
@@ -6,10 +6,12 @@ import {
   BookMarked,
   BookOpen,
   Calendar,
+  Camera,
   ExternalLink,
   Flag,
   Headphones,
   Heart,
+  ImagePlus,
   Link2,
   Loader2,
   Lock,
@@ -21,6 +23,7 @@ import {
   Shield,
   Sparkles,
   Trash2,
+  Upload,
   UserCheck,
   UserMinus,
   UserPlus,
@@ -32,12 +35,20 @@ import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
 import { ShareChoiceModal } from './modals/ShareChoiceModal';
 import type {
   CloudAuth,
+  CloudUser,
   ProfilePost,
   ProfilePostKind,
   PublicUserProfile,
   UserProfileDetail,
 } from '../types';
-import { extractApiErrorMessage, formatRelativeTimeId, isSafeAvatarUrl } from '../utils/avatar';
+import {
+  compressAvatarFile,
+  compressCoverFile,
+  extractApiErrorMessage,
+  formatRelativeTimeId,
+  isSafeAvatarUrl,
+  isSafeCoverUrl,
+} from '../utils/avatar';
 import {
   buildUserProfileUrl,
   deleteProfilePost,
@@ -49,6 +60,7 @@ import {
   sendFriendRequest,
   setUserBlockStatus,
   toggleSocialLike,
+  updateMyProfile,
 } from '../utils/cloudSync';
 import { formatDurationCompact } from '../utils/helpers';
 
@@ -75,6 +87,7 @@ interface UserProfileViewProps {
   onOpenSocialItem: (kind: 'doa' | 'dzikir', itemId: string) => void;
   onOpenUserProfile?: (profile: PublicUserProfile) => void;
   onRequireLogin: () => void;
+  onProfileUpdated?: (user: CloudUser) => void;
   onSocialMutated?: () => void;
   onToast: (msg: string) => void;
 }
@@ -110,6 +123,7 @@ export function UserProfileView({
   onOpenSocialItem,
   onOpenUserProfile,
   onRequireLogin,
+  onProfileUpdated,
   onSocialMutated,
   onToast,
 }: UserProfileViewProps) {
@@ -133,6 +147,14 @@ export function UserProfileView({
   const [reason, setReason] = useState(REPORT_REASONS[0]);
   const [note, setNote] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
+
+  // Self avatar & cover photo editing
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const [mediaBusy, setMediaBusy] = useState<'avatar' | 'cover' | null>(null);
+  const [photoEditorTarget, setPhotoEditorTarget] = useState<'avatar' | 'cover' | null>(null);
+  const [photoUrlDraft, setPhotoUrlDraft] = useState('');
+  const [coverImgBroken, setCoverImgBroken] = useState(false);
 
   const resolvedTargetId = targetProfile?.id || cloudAuth.user?.id || '';
   const isViewerAdmin = Boolean(cloudAuth.user?.isAdmin);
@@ -197,6 +219,7 @@ export function UserProfileView({
       id: cloudAuth.user?.id || '',
       name: cloudAuth.user?.name || 'Pengguna',
       picture: cloudAuth.user?.picture || '',
+      coverPicture: cloudAuth.user?.coverPicture || '',
       isAdmin: cloudAuth.user?.isAdmin,
     };
 
@@ -214,7 +237,112 @@ export function UserProfileView({
     : '';
 
   const showAvatar = isSafeAvatarUrl(displayProfile.picture);
+  const activeCoverUrl =
+    isSafeCoverUrl(displayProfile.coverPicture) && !coverImgBroken
+      ? String(displayProfile.coverPicture || '').trim()
+      : '';
   const initial = (displayProfile.name || 'P').trim().slice(0, 1).toUpperCase();
+
+  useEffect(() => {
+    setCoverImgBroken(false);
+  }, [displayProfile.coverPicture]);
+
+  const applyUpdatedUser = useCallback(
+    (updated: CloudUser) => {
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              profile: {
+                ...prev.profile,
+                name: updated.name || prev.profile.name,
+                picture: updated.picture ?? prev.profile.picture,
+                coverPicture: updated.coverPicture ?? prev.profile.coverPicture,
+              },
+            }
+          : prev
+      );
+      onProfileUpdated?.(updated);
+      onSocialMutated?.();
+    },
+    [onProfileUpdated, onSocialMutated]
+  );
+
+  const handleSaveMedia = async (kind: 'avatar' | 'cover', nextValue: string) => {
+    if (!cloudAuth.token) {
+      onRequireLogin();
+      return;
+    }
+    setMediaBusy(kind);
+    try {
+      const payload =
+        kind === 'avatar' ? { picture: nextValue } : { coverPicture: nextValue };
+      const updated = await updateMyProfile(cloudAuth.token, payload);
+      applyUpdatedUser(updated);
+      if (kind === 'avatar') {
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.authorId === (updated.id || cloudAuth.user?.id)
+              ? { ...p, authorPicture: updated.picture || '' }
+              : p
+          )
+        );
+      } else {
+        setCoverImgBroken(false);
+      }
+      setPhotoEditorTarget(null);
+      setPhotoUrlDraft('');
+      onToast(
+        nextValue === ''
+          ? kind === 'avatar'
+            ? 'Foto profil dihapus.'
+            : 'Foto sampul dihapus.'
+          : kind === 'avatar'
+            ? 'Foto profil berhasil diperbarui.'
+            : 'Foto sampul berhasil diperbarui.'
+      );
+    } catch (err) {
+      onToast(
+        extractApiErrorMessage(
+          err,
+          kind === 'avatar' ? 'Gagal memperbarui foto profil.' : 'Gagal memperbarui foto sampul.'
+        )
+      );
+    } finally {
+      setMediaBusy(null);
+    }
+  };
+
+  const handleMediaFileSelected = async (
+    kind: 'avatar' | 'cover',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setMediaBusy(kind);
+    try {
+      const compressed =
+        kind === 'avatar' ? await compressAvatarFile(file) : await compressCoverFile(file);
+      await handleSaveMedia(kind, compressed);
+    } catch (err) {
+      setMediaBusy(null);
+      onToast(extractApiErrorMessage(err, 'Gagal memproses file gambar.'));
+    }
+  };
+
+  const handleApplyMediaUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!photoEditorTarget) return;
+    const trimmed = photoUrlDraft.trim();
+    const isValid =
+      photoEditorTarget === 'avatar' ? isSafeAvatarUrl(trimmed) : isSafeCoverUrl(trimmed);
+    if (!isValid || !/^https:\/\//i.test(trimmed)) {
+      onToast('Masukkan tautan gambar HTTPS yang valid.');
+      return;
+    }
+    await handleSaveMedia(photoEditorTarget, trimmed);
+  };
 
   const handleCopyProfileLink = async () => {
     if (!displayProfile.id) return;
@@ -480,34 +608,111 @@ export function UserProfileView({
         <section className="glass-panel rounded-[28px] overflow-hidden border border-[var(--border-subtle)] shadow-xl">
           {/* Cover Banner */}
           <div
-            className="h-28 sm:h-36 relative cover-foil-pattern"
+            className="h-32 sm:h-44 relative cover-foil-pattern overflow-hidden"
             style={{
               background:
                 'linear-gradient(135deg, rgba(15, 118, 110, 0.72) 0%, rgba(6, 33, 31, 0.92) 58%, rgba(180, 130, 35, 0.42) 100%)',
             }}
           >
-            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+            {activeCoverUrl && (
+              <img
+                src={activeCoverUrl}
+                alt={`Foto sampul ${displayProfile.name}`}
+                referrerPolicy="no-referrer"
+                onError={() => setCoverImgBroken(true)}
+                className="w-full h-full object-cover"
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
+
+            {isSelf && (
+              <>
+                <input
+                  ref={coverInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => handleMediaFileSelected('cover', e)}
+                  className="hidden"
+                />
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => handleMediaFileSelected('avatar', e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={mediaBusy !== null}
+                  onClick={() => {
+                    setPhotoUrlDraft(
+                      displayProfile.coverPicture && /^https:\/\//i.test(displayProfile.coverPicture)
+                        ? displayProfile.coverPicture
+                        : ''
+                    );
+                    setPhotoEditorTarget((cur) => (cur === 'cover' ? null : 'cover'));
+                  }}
+                  className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-xl bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/25 px-3 py-1.5 text-[11px] font-bold text-white shadow-md cursor-pointer transition disabled:opacity-60"
+                  title="Edit foto sampul"
+                >
+                  {mediaBusy === 'cover' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {activeCoverUrl ? 'Ganti Sampul' : 'Tambah Sampul'}
+                  </span>
+                  <span className="sm:hidden">Sampul</span>
+                </button>
+              </>
+            )}
           </div>
 
           <div className="px-5 sm:px-7 pb-6">
             {/* Avatar + Action Row */}
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12 sm:-mt-14 relative z-10">
               <div className="flex items-end gap-4 min-w-0">
-                {showAvatar ? (
-                  <img
-                    src={displayProfile.picture}
-                    alt={displayProfile.name}
-                    referrerPolicy="no-referrer"
-                    className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl object-cover border-4 border-[var(--bg-canvas)] shadow-xl shrink-0"
-                  />
-                ) : (
-                  <div
-                    className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl text-3xl sm:text-4xl font-extrabold flex items-center justify-center border-4 border-[var(--bg-canvas)] shadow-xl shrink-0"
-                    style={{ background: 'var(--cta-grad)', color: 'var(--cta-ink)' }}
-                  >
-                    {initial}
-                  </div>
-                )}
+                <div className="relative shrink-0">
+                  {showAvatar ? (
+                    <img
+                      src={displayProfile.picture}
+                      alt={displayProfile.name}
+                      referrerPolicy="no-referrer"
+                      className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl object-cover border-4 border-[var(--bg-canvas)] shadow-xl block"
+                    />
+                  ) : (
+                    <div
+                      className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl text-3xl sm:text-4xl font-extrabold flex items-center justify-center border-4 border-[var(--bg-canvas)] shadow-xl"
+                      style={{ background: 'var(--cta-grad)', color: 'var(--cta-ink)' }}
+                    >
+                      {initial}
+                    </div>
+                  )}
+                  {isSelf && (
+                    <button
+                      type="button"
+                      disabled={mediaBusy !== null}
+                      onClick={() => {
+                        setPhotoUrlDraft(
+                          displayProfile.picture && /^https:\/\//i.test(displayProfile.picture)
+                            ? displayProfile.picture
+                            : ''
+                        );
+                        setPhotoEditorTarget((cur) => (cur === 'avatar' ? null : 'avatar'));
+                      }}
+                      aria-label="Edit foto profil"
+                      title="Edit foto profil"
+                      className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-[var(--primary)] hover:opacity-95 text-white border-2 border-[var(--bg-canvas)] shadow-lg flex items-center justify-center cursor-pointer transition disabled:opacity-60"
+                    >
+                      {mediaBusy === 'avatar' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
                 <div className="min-w-0 pb-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--ink)] tracking-tight truncate">
@@ -661,6 +866,92 @@ export function UserProfileView({
                 )}
               </div>
             </div>
+
+            {/* Inline Avatar / Cover Photo Editor Panel (Self only) */}
+            {isSelf && photoEditorTarget && (
+              <div className="animate-notif-slide-in mt-4 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-strong)] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-extrabold text-[var(--ink)] flex items-center gap-1.5">
+                    {photoEditorTarget === 'avatar' ? (
+                      <>
+                        <Camera className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
+                        Edit Foto Profil
+                      </>
+                    ) : (
+                      <>
+                        <ImagePlus className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
+                        Edit Foto Sampul
+                      </>
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotoEditorTarget(null);
+                      setPhotoUrlDraft('');
+                    }}
+                    className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                    aria-label="Tutup editor foto"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={mediaBusy !== null}
+                    onClick={() =>
+                      (photoEditorTarget === 'avatar' ? avatarInputRef : coverInputRef).current?.click()
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] hover:opacity-95 text-white px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                  >
+                    {mediaBusy === photoEditorTarget ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    Upload Gambar
+                  </button>
+
+                  {((photoEditorTarget === 'avatar' && showAvatar) ||
+                    (photoEditorTarget === 'cover' && Boolean(displayProfile.coverPicture))) && (
+                    <button
+                      type="button"
+                      disabled={mediaBusy !== null}
+                      onClick={() => handleSaveMedia(photoEditorTarget, '')}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 px-3 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {photoEditorTarget === 'avatar' ? 'Hapus Foto' : 'Hapus Sampul'}
+                    </button>
+                  )}
+
+                  <span className="text-[10.5px] text-[var(--ink-muted)]">
+                    {photoEditorTarget === 'avatar'
+                      ? 'JPG/PNG/WebP · otomatis dipotong 1:1'
+                      : 'JPG/PNG/WebP · otomatis dipotong 3:1 (banner)'}
+                  </span>
+                </div>
+
+                <form onSubmit={handleApplyMediaUrl} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    value={photoUrlDraft}
+                    onChange={(e) => setPhotoUrlDraft(e.target.value)}
+                    placeholder="Atau tempel tautan gambar HTTPS..."
+                    className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)] outline-none focus:border-[var(--primary)]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={mediaBusy !== null || !photoUrlDraft.trim()}
+                    className="la-soft-btn px-3.5 py-2 rounded-xl text-xs font-bold text-[var(--ink)] cursor-pointer disabled:opacity-50"
+                  >
+                    Terapkan Tautan
+                  </button>
+                </form>
+              </div>
+            )}
 
             {/* Inline Report Form */}
             {reportOpen && !isSelf && (

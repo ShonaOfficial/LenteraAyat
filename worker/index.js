@@ -641,6 +641,7 @@ async function ensureSchema(db) {
       email TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
       picture TEXT DEFAULT '',
+      cover_picture TEXT DEFAULT '',
       picture_customized INTEGER NOT NULL DEFAULT 0,
       name_customized INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL DEFAULT 0,
@@ -875,6 +876,11 @@ async function ensureSchema(db) {
   }
   try {
     await db.prepare("ALTER TABLE la_users ADD COLUMN social_settings_json TEXT NOT NULL DEFAULT '{}'").run();
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db.prepare("ALTER TABLE la_users ADD COLUMN cover_picture TEXT DEFAULT ''").run();
   } catch {
     // Column already exists
   }
@@ -1240,6 +1246,16 @@ function isSafeAvatarUrl(raw) {
   if (!val) return '';
   if (/^https:\/\//i.test(val) && val.length <= 500) return val;
   if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 240000) {
+    return val;
+  }
+  return '';
+}
+
+function isSafeCoverUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^https:\/\//i.test(val) && val.length <= 500) return val;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 380000) {
     return val;
   }
   return '';
@@ -1658,7 +1674,7 @@ async function requireSession(request, db) {
   const tokenHash = await sha256Hex(token);
   const row = await db
     .prepare(
-      `SELECT s.token_hash, s.user_id, s.expires_at, u.email, u.name, u.picture
+      `SELECT s.token_hash, s.user_id, s.expires_at, u.email, u.name, u.picture, u.cover_picture
        FROM la_sessions s
        JOIN la_users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
@@ -1884,13 +1900,14 @@ async function handleApi(request, env, path) {
 
     const now = Date.now();
     let user = await env.DB.prepare(
-      'SELECT id, email, name, picture, picture_customized, name_customized FROM la_users WHERE google_sub = ? OR email = ? LIMIT 1'
+      'SELECT id, email, name, picture, cover_picture, picture_customized, name_customized FROM la_users WHERE google_sub = ? OR email = ? LIMIT 1'
     )
       .bind(googleUser.sub, googleUser.email)
       .first();
 
     if (user) {
       const existingPic = String(user.picture || '');
+      const existingCover = String(user.cover_picture || '');
       const existingName = String(user.name || '');
       // Preserve custom uploaded photo (data:image/*), explicitly customized photo, or explicitly deleted photo ('')
       const keepCustomPic =
@@ -1919,6 +1936,7 @@ async function handleApi(request, env, path) {
         email: googleUser.email,
         name: finalName,
         picture: finalPic,
+        coverPicture: existingCover,
         isAdmin: isAdminEmail(googleUser.email, env),
       };
     } else {
@@ -2711,6 +2729,7 @@ async function handleApi(request, env, path) {
         email: session.email,
         name: session.name,
         picture: session.picture || '',
+        coverPicture: String(session.cover_picture || ''),
         isAdmin: isAdminEmail(session.email, env),
         moderation,
       },
@@ -2727,9 +2746,11 @@ async function handleApi(request, env, path) {
     const now = Date.now();
     let nextName = String(session.name || '');
     let nextPicture = String(session.picture || '');
+    let nextCover = String(session.cover_picture || '');
     let changed = false;
     let nameChanged = false;
     let pictureChanged = false;
+    let coverChanged = false;
 
     if (body.name !== undefined) {
       const cleaned = sanitizeDisplayName(body.name);
@@ -2787,19 +2808,43 @@ async function handleApi(request, env, path) {
       }
     }
 
+    if (body.coverPicture !== undefined) {
+      const rawCover = String(body.coverPicture || '').trim();
+      if (rawCover === '') {
+        nextCover = '';
+        coverChanged = true;
+        changed = true;
+      } else {
+        const safeCover = isSafeCoverUrl(rawCover);
+        if (!safeCover) {
+          return jsonResponse(request, {
+            ok: false,
+            error: 'INVALID_COVER',
+            detail: 'Format foto sampul tidak valid. Gunakan gambar JPG/PNG/WebP atau tautan HTTPS.',
+          }, 400);
+        }
+        nextCover = safeCover;
+        coverChanged = true;
+        changed = true;
+      }
+    }
+
     if (changed) {
       await env.DB.prepare(
         `UPDATE la_users
          SET name = ?,
              picture = ?,
+             cover_picture = CASE WHEN ? = 1 THEN ? ELSE cover_picture END,
              name_customized = CASE WHEN ? = 1 THEN 1 ELSE name_customized END,
              picture_customized = CASE WHEN ? = 1 THEN 1 ELSE picture_customized END,
              updated_at = ?
          WHERE id = ?`
       )
-        .bind(nextName, nextPicture, nameChanged ? 1 : 0, pictureChanged ? 1 : 0, now, session.user_id)
+        .bind(nextName, nextPicture, coverChanged ? 1 : 0, nextCover, nameChanged ? 1 : 0, pictureChanged ? 1 : 0, now, session.user_id)
         .run();
-      await propagateUserIdentityDb(env.DB, session.user_id, nextName, nextPicture);
+      if (nameChanged || pictureChanged) {
+        await propagateUserIdentityDb(env.DB, session.user_id, nextName, nextPicture);
+      }
     }
 
     const moderation = await getUserModerationSnapshotDb(env.DB, session.user_id);
@@ -2810,6 +2855,7 @@ async function handleApi(request, env, path) {
         email: session.email,
         name: nextName,
         picture: nextPicture,
+        coverPicture: nextCover,
         isAdmin,
         moderation,
       },
@@ -2867,7 +2913,7 @@ async function handleApi(request, env, path) {
     const urlObj = new URL(request.url);
     const targetId = String(urlObj.searchParams.get('userId') || '').trim() || session.user_id;
     const target = await env.DB.prepare(
-      'SELECT id, name, email, picture, created_at, social_settings_json FROM la_users WHERE id = ? LIMIT 1'
+      'SELECT id, name, email, picture, cover_picture, created_at, social_settings_json FROM la_users WHERE id = ? LIMIT 1'
     )
       .bind(targetId)
       .first();
@@ -2969,6 +3015,7 @@ async function handleApi(request, env, path) {
         id: String(target.id),
         name: String(target.name || ''),
         picture: String(target.picture || ''),
+        coverPicture: String(target.cover_picture || ''),
         isAdmin: isAdminEmail(String(target.email || ''), env),
         createdAt: Number(target.created_at || 0),
       },
