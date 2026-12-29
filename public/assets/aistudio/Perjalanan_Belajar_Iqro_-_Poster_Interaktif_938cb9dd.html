@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Perjalanan Belajar Iqro — Meniti Tangga Naik Demi Langkah Menuju Al-Qur'an</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Fredoka (Judul), Plus Jakarta Sans (Teks), Amiri (Arab) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Fredoka"', 'sans-serif'],
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            arabic: ['"Amiri"', 'serif'],
+          },
+          colors: {
+            sage: '#5c8d71',
+            olive: '#768c45',
+            caramel: '#d97736',
+            steel: '#3e6d9c',
+            terracotta: '#b85042',
+            plum: '#7a4f7b',
+            quranGreen: '#1e5f4d',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background: linear-gradient(180deg, #b8e1f5 0%, #dcf0fa 32%, #f4f9ec 68%, #e4f0d0 100%);
+      color: #1f2937;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Awan lembut bergerak pelan */
+    @keyframes floatCloud {
+      0%, 100% { transform: translateX(0px); }
+      50% { transform: translateX(14px); }
+    }
+    .cloud-slow {
+      animation: floatCloud 11s ease-in-out infinite;
+    }
+    .cloud-slower {
+      animation: floatCloud 16s ease-in-out infinite reverse;
+    }
+
+    /* Kilau cahaya di puncak Al-Qur'an */
+    @keyframes glowPulse {
+      0%, 100% { opacity: 0.7; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.06); }
+    }
+    .peak-glow {
+      animation: glowPulse 4.5s ease-in-out infinite;
+      transform-origin: center;
+    }
+
+    /* Efek kartu Iqro */
+    .iqro-card {
+      background: #fffdf8;
+      border: 2.5px solid #e7dec8;
+      box-shadow: 0 12px 26px rgba(45, 58, 39, 0.14), 0 3px 0 rgba(214, 200, 170, 0.9);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+    }
+    .iqro-card:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 18px 34px rgba(45, 58, 39, 0.2), 0 5px 0 rgba(196, 179, 145, 0.95);
+    }
+    .iqro-card.is-completed {
+      border-color: #2f9e66;
+      box-shadow: 0 14px 28px rgba(47, 158, 102, 0.22), 0 3px 0 rgba(47, 158, 102, 0.65);
+    }
+
+    /* Teks Arab yang besar dan jelas */
+    .arabic-text {
+      font-family: 'Amiri', serif;
+      direction: rtl;
+      line-height: 1.85;
+    }
+
+    /* Anak tangga emas saat selesai */
+    .stair-step {
+      transition: fill 0.45s ease, stroke 0.45s ease, filter 0.45s ease;
+    }
+    .stair-step.lit {
+      fill: #fde68a !important;
+      stroke: #d97706 !important;
+      filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.75));
+    }
+
+    /* Modal animasi */
+    .modal-backdrop {
+      transition: opacity 0.25s ease;
+    }
+    .modal-box {
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-emerald-200 selection:text-emerald-950">
+
+  <!-- Indikator Progres Mengambang Ringkas -->
+  <aside class="fixed top-3 right-3 sm:top-5 sm:right-5 z-40">
+    <div class="bg-white/90 backdrop-blur-md border-2 border-emerald-200 shadow-lg rounded-full px-3.5 py-2 flex items-center gap-2.5">
+      <div class="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+        <!-- SVG Centang -->
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 6L9 17l-5-5" />
+        </svg>
+      </div>
+      <div class="leading-tight">
+        <p id="progress-text" class="text-xs font-extrabold text-emerald-900">0/6 Selesai</p>
+        <div class="w-16 h-1.5 bg-emerald-100 rounded-full overflow-hidden mt-0.5">
+          <div id="progress-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+      </div>
+      <button id="btn-reset-open" type="button" title="Reset Progres" class="ml-1 p-1.5 rounded-full text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition">
+        <!-- SVG Reset -->
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
+      </button>
+    </div>
+  </aside>
+
+  <!-- Pembungkus Poster Utama -->
+  <div class="relative max-w-6xl mx-auto px-3 sm:px-6 pt-16 sm:pt-10 pb-14">
+
+    <!-- Dekorasi Awan Langit -->
+    <div class="pointer-events-none select-none overflow-hidden absolute inset-x-0 top-0 h-80 -z-10" aria-hidden="true">
+      <svg class="cloud-slow absolute top-8 left-2 sm:left-10 w-36 sm:w-48 opacity-90" viewBox="0 0 200 70" fill="none">
+        <path d="M30 60h140c18 0 28-12 24-26-3-11-14-18-26-16-6-12-20-18-34-15-9-11-28-12-39 0-12-4-26 3-31 15-16-2-32 8-34 22-2 11 8 20 20 20z" fill="#ffffff"/>
+      </svg>
+      <svg class="cloud-slower absolute top-20 right-0 sm:right-12 w-40 sm:w-52 opacity-85" viewBox="0 0 200 70" fill="none">
+        <path d="M30 60h140c18 0 28-12 24-26-3-11-14-18-26-16-6-12-20-18-34-15-9-11-28-12-39 0-12-4-26 3-31 15-16-2-32 8-34 22-2 11 8 20 20 20z" fill="#ffffff"/>
+      </svg>
+    </div>
+
+    <!-- Judul Poster -->
+    <header class="text-center mb-6 sm:mb-8 relative z-10">
+      <h1 class="font-display text-3xl sm:text-5xl font-bold tracking-tight text-quranGreen drop-shadow-[0_2px_0_rgba(255,255,255,0.9)]">
+        PERJALANAN BELAJAR IQRO
+      </h1>
+      <p class="mt-1.5 text-sm sm:text-lg font-semibold text-emerald-900/80">
+        Meniti Tangga Naik Demi Langkah Menuju Al-Qur'an
+      </p>
+    </header>
+
+    <!-- Area Puncak: Banner Hijau-Emas & Ilustrasi Al-Qur'an Terbuka di Atas Rehal -->
+    <section class="relative z-10 flex flex-col items-center mb-4 sm:mb-2">
+      <!-- Banner Melengkung -->
+      <div class="relative w-full max-w-xl px-2 mb-1">
+        <svg viewBox="0 0 560 96" class="w-full h-auto drop-shadow-md" aria-label="Puncak Al-Qur'anul Karim">
+          <!-- Ujung pita kiri & kanan -->
+          <path d="M18 32 L78 24 L78 72 L18 78 L34 54 Z" fill="#144437" />
+          <path d="M542 32 L482 24 L482 72 L542 78 L526 54 Z" fill="#144437" />
+          <!-- Badan pita melengkung -->
+          <path d="M62 24 Q280 0 498 24 L498 76 Q280 52 62 76 Z" fill="#1e5f4d" stroke="#e5b94c" stroke-width="4" />
+          <!-- Teks Banner -->
+          <text x="280" y="42" text-anchor="middle" fill="#fff9e6" font-family="Fredoka, sans-serif" font-weight="700" font-size="22" letter-spacing="0.8">
+            PUNCAK: AL-QUR'ANUL KARIM
+          </text>
+          <text x="280" y="61" text-anchor="middle" fill="#fde68a" font-family="Plus Jakarta Sans, sans-serif" font-weight="600" font-size="12.5">
+            Membaca Lancar, Tartil &amp; Sesuai Tajwid
+          </text>
+        </svg>
+      </div>
+
+      <!-- Ilustrasi SVG Al-Qur'an di Atas Rehal Bercahaya -->
+      <div class="relative w-56 sm:w-64 h-36 sm:h-40 flex items-center justify-center">
+        <svg viewBox="0 0 260 170" class="w-full h-full overflow-visible">
+          <!-- Kilau Cahaya Emas -->
+          <g class="peak-glow">
+            <circle cx="130" cy="72" r="64" fill="url(#sunGlow)" />
+            <g stroke="#f59e0b" stroke-width="2.5" stroke-linecap="round" opacity="0.75">
+              <line x1="130" y1="2" x2="130" y2="18" />
+              <line x1="76" y1="20" x2="86" y2="33" />
+              <line x1="184" y1="20" x2="174" y2="33" />
+              <line x1="46" y1="62" x2="62" y2="66" />
+              <line x1="214" y1="62" x2="198" y2="66" />
+            </g>
+          </g>
+          <defs>
+            <radialGradient id="sunGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#fef08a" stop-opacity="0.95" />
+              <stop offset="55%" stop-color="#fde047" stop-opacity="0.38" />
+              <stop offset="100%" stop-color="#fde047" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+
+          <!-- Awan kecil mengapit puncak -->
+          <path d="M22 126 h44 c8 0 12-5 10-12 -1-5-6-8-12-7 -3-5-10-8-16-6 -5-5-14-5-19 1 -7 0-12 5-12 12 0 7 4 12 5 12z" fill="#ffffff" opacity="0.92" />
+          <path d="M192 128 h44 c8 0 12-5 10-12 -1-5-6-8-12-7 -3-5-10-8-16-6 -5-5-14-5-19 1 -7 0-12 5-12 12 0 7 4 12 5 12z" fill="#ffffff" opacity="0.92" />
+
+          <!-- Rehal Kayu (X Stand) -->
+          <g stroke="#5c3317" stroke-width="2.5" stroke-linejoin="round">
+            <path d="M84 148 L158 84 L172 94 L98 158 Z" fill="#a46331" />
+            <path d="M176 148 L102 84 L88 94 L162 158 Z" fill="#8b4f24" />
+          </g>
+
+          <!-- Al-Qur'an Terbuka -->
+          <g transform="translate(0, -4)">
+            <!-- Sampul hijau bawah -->
+            <path d="M56 76 Q92 92 130 100 Q168 92 204 76 L208 86 Q168 103 130 110 Q92 103 52 86 Z" fill="#1e5f4d" stroke="#144437" stroke-width="2" />
+            <!-- Halaman kiri -->
+            <path d="M60 58 Q94 46 130 62 L130 98 Q94 84 60 76 Z" fill="#fffdf5" stroke="#d4c49c" stroke-width="2" />
+            <!-- Halaman kanan -->
+            <path d="M200 58 Q166 46 130 62 L130 98 Q166 84 200 76 Z" fill="#fffdf5" stroke="#d4c49c" stroke-width="2" />
+            <!-- Garis teks kaligrafi lembut -->
+            <g stroke="#c2b086" stroke-width="2" stroke-linecap="round">
+              <line x1="72" y1="62" x2="118" y2="66" />
+              <line x1="72" y1="70" x2="118" y2="74" />
+              <line x1="72" y1="78" x2="110" y2="81" />
+              <line x1="142" y1="66" x2="188" y2="62" />
+              <line x1="142" y1="74" x2="188" y2="70" />
+              <line x1="150" y1="81" x2="188" y2="78" />
+            </g>
+            <!-- Ornamen tengah emas -->
+            <line x1="130" y1="60" x2="130" y2="100" stroke="#e5b94c" stroke-width="2.5" />
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         LAYOUT DESKTOP: Bukit & Tangga Zig-Zag di Tengah + Kartu Kiri & Kanan
+         ========================================================= -->
+    <section class="hidden lg:block relative w-full min-h-[790px]">
+      <!-- SVG Latar Bukit, Rumput, Bunga, Tangga Batu Zig-Zag -->
+      <svg viewBox="0 0 1100 790" class="w-full h-full select-none pointer-events-none" aria-hidden="true">
+        <!-- Bukit Belakang Lembut -->
+        <path d="M0 640 Q220 510 420 590 T860 560 T1100 620 L1100 790 L0 790 Z" fill="#c5e09b" />
+        <!-- Bukit Utama (Batu Berlapis) -->
+        <path d="M220 790 L370 290 L460 120 Q550 18 640 120 L735 295 L895 790 Z" fill="#c89f72" stroke="#8f6741" stroke-width="3" />
+        <!-- Lapisan Bayangan Bukit -->
+        <path d="M550 68 Q620 85 640 120 L735 295 L895 790 L575 790 L535 450 L550 68 Z" fill="#b3885c" opacity="0.55" />
+        <!-- Lapisan Rumput Hijau di Puncak & Sisi Bukit -->
+        <path d="M446 135 Q550 40 654 135 Q610 155 585 130 Q550 165 510 132 Q478 152 446 135 Z" fill="#7cb357" stroke="#538236" stroke-width="2.5" />
+        <path d="M350 340 Q420 315 470 355 Q410 385 335 375 Z" fill="#7cb357" />
+        <path d="M640 315 Q700 295 745 330 Q720 365 655 348 Z" fill="#7cb357" />
+        <path d="M275 565 Q360 535 420 580 Q350 615 260 600 Z" fill="#7cb357" />
+        <path d="M695 540 Q785 515 835 560 Q790 595 710 578 Z" fill="#7cb357" />
+
+        <!-- Semak & Rumput Bawah -->
+        <path d="M0 735 Q120 675 260 725 T560 745 T870 720 T1100 735 L1100 790 L0 790 Z" fill="#7cb357" />
+        <path d="M0 760 Q200 720 410 762 T820 755 T1100 768 L1100 790 L0 790 Z" fill="#639a42" />
+
+        <!-- Jalur Tangga Batu Zig-Zag Menanjak (Bisa Menyala Emas saat Selesai) -->
+        <!-- Step 1 (Bawah Kiri -> Tengah) -->
+        <g id="desktop-stairs">
+          <rect class="stair-step" data-step="1" x="455" y="695" width="110" height="28" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+          <rect class="stair-step" data-step="1" x="475" y="665" width="108" height="28" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+          <rect class="stair-step" data-step="1" x="500" y="635" width="106" height="28" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+
+          <!-- Step 2 (Menuju Kanan) -->
+          <rect class="stair-step" data-step="2" x="530" y="595" width="104" height="28" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+          <rect class="stair-step" data-step="2" x="558" y="562" width="102" height="28" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+          <rect class="stair-step" data-step="2" x="535" y="528" width="102" height="28" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+
+          <!-- Step 3 (Menuju Kiri) -->
+          <rect class="stair-step" data-step="3" x="492" y="488" width="100" height="28" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+          <rect class="stair-step" data-step="3" x="455" y="454" width="100" height="28" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+          <rect class="stair-step" data-step="3" x="478" y="420" width="98" height="28" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+
+          <!-- Step 4 (Menuju Kanan) -->
+          <rect class="stair-step" data-step="4" x="516" y="382" width="96" height="27" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+          <rect class="stair-step" data-step="4" x="546" y="348" width="95" height="27" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+          <rect class="stair-step" data-step="4" x="525" y="314" width="94" height="27" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+
+          <!-- Step 5 (Menuju Kiri) -->
+          <rect class="stair-step" data-step="5" x="490" y="276" width="92" height="26" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+          <rect class="stair-step" data-step="5" x="468" y="242" width="90" height="26" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+          <rect class="stair-step" data-step="5" x="492" y="208" width="90" height="26" rx="7" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+
+          <!-- Step 6 (Menuju Puncak) -->
+          <rect class="stair-step" data-step="6" x="515" y="170" width="88" height="25" rx="6" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+          <rect class="stair-step" data-step="6" x="506" y="138" width="88" height="25" rx="6" fill="#efe2c6" stroke="#9e7f56" stroke-width="2.5" />
+        </g>
+
+        <!-- Bunga-bunga kecil -->
+        <g>
+          <circle cx="320" cy="740" r="6" fill="#fde047" />
+          <circle cx="320" cy="740" r="2.5" fill="#d97706" />
+          <circle cx="350" cy="755" r="5" fill="#fbcfe8" />
+          <circle cx="350" cy="755" r="2" fill="#be185d" />
+          <circle cx="775" cy="748" r="6" fill="#ffffff" />
+          <circle cx="775" cy="748" r="2.5" fill="#f59e0b" />
+          <circle cx="810" cy="735" r="5.5" fill="#fde047" />
+          <circle cx="810" cy="735" r="2.2" fill="#b45309" />
+          <circle cx="150" cy="758" r="5.5" fill="#ffffff" />
+          <circle cx="150" cy="758" r="2.2" fill="#f59e0b" />
+        </g>
+
+        <!-- Papan Kayu "MULAI" -->
+        <g transform="translate(380, 680)">
+          <rect x="34" y="28" width="12" height="58" rx="3" fill="#7c4a21" stroke="#532f13" stroke-width="2" />
+          <path d="M4 6 L74 6 L88 22 L74 38 L4 38 Z" fill="#b5743c" stroke="#532f13" stroke-width="2.5" stroke-linejoin="round" />
+          <text x="41" y="27" text-anchor="middle" fill="#fffbeb" font-family="Fredoka, sans-serif" font-weight="700" font-size="14" letter-spacing="1">MULAI</text>
+        </g>
+
+        <!-- Lentera Taman di Tengah Bukit -->
+        <g transform="translate(418, 430)">
+          <rect x="6" y="18" width="14" height="22" rx="3" fill="#fde68a" stroke="#532f13" stroke-width="2" />
+          <path d="M2 18 L13 6 L24 18 Z" fill="#374151" />
+          <rect x="9" y="40" width="8" height="26" fill="#374151" />
+        </g>
+        <g transform="translate(652, 290)">
+          <rect x="6" y="18" width="14" height="22" rx="3" fill="#fde68a" stroke="#532f13" stroke-width="2" />
+          <path d="M2 18 L13 6 L24 18 Z" fill="#374151" />
+          <rect x="9" y="40" width="8" height="26" fill="#374151" />
+        </g>
+      </svg>
+
+      <!-- Karakter Anak Laki-laki (Berpeci) & Perempuan (Berhijab) di Bawah Kiri -->
+      <div class="absolute bottom-6 left-10 w-56 h-48 pointer-events-none select-none">
+        <svg viewBox="0 0 220 190" class="w-full h-full drop-shadow-md">
+          <!-- Anak Laki-laki (Berpeci & Baju Koko) -->
+          <g transform="translate(18, 36)">
+            <!-- Sepatu & Kaki -->
+            <ellipse cx="32" cy="136" rx="10" ry="6" fill="#5c3317" />
+            <ellipse cx="56" cy="136" rx="10" ry="6" fill="#5c3317" />
+            <!-- Celana -->
+            <rect x="24" y="106" width="16" height="28" rx="6" fill="#4b5563" />
+            <rect x="48" y="106" width="16" height="28" rx="6" fill="#4b5563" />
+            <!-- Baju Koko -->
+            <path d="M20 74 Q44 66 68 74 L74 114 L14 114 Z" fill="#5fa8a3" stroke="#2c6965" stroke-width="2.5" stroke-linejoin="round" />
+            <line x1="44" y1="72" x2="44" y2="100" stroke="#e6fffa" stroke-width="2" />
+            <!-- Tangan melambai ceria -->
+            <path d="M18 82 L2 66" stroke="#fcd5b5" stroke-width="10" stroke-linecap="round" />
+            <path d="M70 82 L84 96" stroke="#fcd5b5" stroke-width="10" stroke-linecap="round" />
+            <!-- Kepala -->
+            <circle cx="44" cy="46" r="26" fill="#fcd5b5" stroke="#d49e7a" stroke-width="2" />
+            <!-- Peci Putih -->
+            <path d="M18 38 Q44 10 70 38 Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+            <!-- Wajah Ceria -->
+            <circle cx="35" cy="47" r="3" fill="#1f2937" />
+            <circle cx="53" cy="47" r="3" fill="#1f2937" />
+            <circle cx="29" cy="54" r="4" fill="#fca5a5" opacity="0.6" />
+            <circle cx="59" cy="54" r="4" fill="#fca5a5" opacity="0.6" />
+            <path d="M36 56 Q44 64 52 56" fill="none" stroke="#991b1b" stroke-width="2.2" stroke-linecap="round" />
+          </g>
+
+          <!-- Anak Perempuan (Berhijab Pink Soft) -->
+          <g transform="translate(106, 44)">
+            <!-- Sepatu -->
+            <ellipse cx="32" cy="128" rx="9" ry="5.5" fill="#7c2d12" />
+            <ellipse cx="56" cy="128" rx="9" ry="5.5" fill="#7c2d12" />
+            <!-- Gamis -->
+            <path d="M22 68 Q44 60 66 68 L76 126 L12 126 Z" fill="#9bd0c2" stroke="#3f8f7c" stroke-width="2.5" stroke-linejoin="round" />
+            <!-- Tangan menunjuk tangga -->
+            <path d="M66 78 L88 58" stroke="#fcd5b5" stroke-width="9" stroke-linecap="round" />
+            <path d="M20 78 L8 92" stroke="#fcd5b5" stroke-width="9" stroke-linecap="round" />
+            <!-- Hijab -->
+            <path d="M16 42 Q44 8 72 42 L78 82 Q44 98 10 82 Z" fill="#f49fb0" stroke="#c9687c" stroke-width="2.5" stroke-linejoin="round" />
+            <!-- Wajah -->
+            <circle cx="44" cy="44" r="21" fill="#fcd5b5" stroke="#d49e7a" stroke-width="1.5" />
+            <circle cx="36" cy="44" r="2.8" fill="#1f2937" />
+            <circle cx="52" cy="44" r="2.8" fill="#1f2937" />
+            <circle cx="30" cy="50" r="3.8" fill="#fb7185" opacity="0.55" />
+            <circle cx="58" cy="50" r="3.8" fill="#fb7185" opacity="0.55" />
+            <path d="M37 52 Q44 59 51 52" fill="none" stroke="#9f1239" stroke-width="2" stroke-linecap="round" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- Container Kartu Desktop (Absolute Kiri & Kanan) -->
+      <div id="desktop-cards-layer" class="absolute inset-0 pointer-events-none">
+        <!-- Diisi oleh JavaScript -->
+      </div>
+    </section>
+
+    <!-- =========================================================
+         LAYOUT MOBILE & TABLET: Vertikal Rapi Tanpa Teks Terpotong
+         ========================================================= -->
+    <section class="lg:hidden relative mt-4">
+      <div class="relative pl-7 space-y-5">
+        <!-- Garis Tangga Vertikal Mobile -->
+        <div class="absolute left-2.5 top-3 bottom-3 w-1.5 rounded-full bg-amber-200 border border-amber-400/70"></div>
+        <div id="mobile-cards-layer" class="space-y-5">
+          <!-- Diisi oleh JavaScript -->
+        </div>
+      </div>
+
+      <!-- Papan Mulai & Karakter Mini di Bawah (Mobile) -->
+      <div class="mt-8 flex items-center justify-center gap-3 text-center">
+        <div class="px-4 py-1.5 rounded-lg bg-amber-700 border-2 border-amber-900 text-amber-50 font-display font-bold text-sm shadow">
+          MULAI DARI IQRO 1
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Modal Detail Latihan Iqro -->
+  <div id="detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" aria-hidden="true">
+    <div id="modal-backdrop" class="modal-backdrop absolute inset-0 bg-emerald-950/60 backdrop-blur-sm opacity-0"></div>
+    <div id="modal-box" class="modal-box relative w-full max-w-md bg-[#fffdf8] border-4 border-[#e5d9be] rounded-3xl shadow-2xl overflow-hidden opacity-0 scale-95">
+      <!-- Header Pita Modal -->
+      <div id="modal-header" class="px-6 py-4 text-white flex items-center justify-between">
+        <div>
+          <span id="modal-badge" class="text-[11px] font-bold uppercase tracking-wider opacity-90 block">Tahap 1</span>
+          <h2 id="modal-title" class="font-display text-xl font-bold leading-tight">IQRO 1</h2>
+        </div>
+        <button id="btn-close-modal" type="button" class="p-1.5 rounded-full bg-black/15 hover:bg-black/25 transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 6L6 18" /><path d="M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Isi Modal -->
+      <div class="p-6 space-y-4">
+        <!-- Contoh Arab -->
+        <div class="bg-[#f8f3e6] border-2 border-[#e4d6b5] rounded-2xl p-4 text-center">
+          <p id="modal-arabic" class="arabic-text text-3xl sm:text-4xl font-bold text-slate-900"></p>
+          <p id="modal-desc" class="text-xs font-medium text-slate-600 mt-1"></p>
+        </div>
+
+        <!-- Fokus Utama -->
+        <div class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3.5">
+          <p class="text-xs font-extrabold uppercase tracking-wider text-emerald-800 mb-1">Fokus Utama</p>
+          <p id="modal-focus" class="text-sm text-slate-700 leading-relaxed"></p>
+        </div>
+
+        <!-- Tips Praktis -->
+        <div class="bg-amber-50/80 border border-amber-200 rounded-2xl p-3.5">
+          <p class="text-xs font-extrabold uppercase tracking-wider text-amber-800 mb-1">Tips Praktis</p>
+          <p id="modal-tips" class="text-sm text-slate-700 leading-relaxed"></p>
+        </div>
+
+        <!-- Tombol Tandai Selesai -->
+        <button id="btn-toggle-complete" type="button" class="w-full py-3 px-5 rounded-2xl font-display font-bold text-base flex items-center justify-center gap-2 transition shadow-md">
+          <!-- Diisi oleh JS -->
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Konfirmasi Reset -->
+  <div id="reset-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-emerald-950/60 backdrop-blur-sm">
+    <div class="bg-[#fffdf8] border-4 border-[#e5d9be] rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl">
+      <div class="w-12 h-12 mx-auto mb-3 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
+        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+        </svg>
+      </div>
+      <h3 class="font-display text-lg font-bold text-slate-800 mb-1">Reset Progres Belajar?</h3>
+      <p class="text-sm text-slate-600 mb-5">Semua tanda selesai pada tangga Iqro akan dikembalikan ke 0/6.</p>
+      <div class="flex gap-3">
+        <button id="btn-reset-cancel" type="button" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition">Batal</button>
+        <button id="btn-reset-confirm" type="button" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm transition">Ya, Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const IQRO_DATA = [
+      {
+        id: 1,
+        title: '1. IQRO 1: Huruf Tunggal & Fathah',
+        shortTitle: 'IQRO 1',
+        ribbonColor: '#5c8d71',
+        arabic: 'ا ب ت ث ج ح خ',
+        description: "Mengenal bentuk huruf tunggal & bunyi pendek 'a'",
+        focus: 'Mengenal seluruh huruf hijaiyah tunggal (terpisah) dengan tanda baca fathah serta melatih kelancaran membaca cepat dan tegas tanpa mengeja.',
+        tips: 'Ucapkan setiap huruf dengan pendek 1 harakat dan konsisten. Perhatikan perbedaan titik pada huruf yang berbentuk mirip seperti ba-ta-tsa dan ja-ha-kho.',
+        desktopPos: { right: '4%', top: '615px' } // Kanan Bawah
+      },
+      {
+        id: 2,
+        title: '2. IQRO 2: Huruf Sambung & Mad Dasar',
+        shortTitle: 'IQRO 2',
+        ribbonColor: '#768c45',
+        arabic: 'بَتَثَ — بَا تَا',
+        description: 'Merangkai huruf bersambung & bacaan panjang (Alif)',
+        focus: 'Memahami perubahan bentuk huruf hijaiyah ketika disambung di awal, tengah, dan akhir kata, serta pengenalan bacaan panjang 2 harakat (fathah bertemu alif).',
+        tips: 'Latih kepekaan telinga untuk membedakan bacaan pendek dan panjang. Ketuk meja perlahan 2 ketukan setiap menemui mad alif.',
+        desktopPos: { right: '4%', top: '420px' } // Kanan Tengah
+      },
+      {
+        id: 3,
+        title: '3. IQRO 3: Kasrah, Dhammah & Mad',
+        shortTitle: 'IQRO 3',
+        ribbonColor: '#d97736',
+        arabic: 'ـِ ـُ (إِيْ أُوْ)',
+        description: "Variasi vokal 'i' & 'u' serta bacaan panjang (Ya & Wawu)",
+        focus: 'Menguasai harakat kasrah (bunyi "i") dan dhammah (bunyi "u"), lengkap dengan bacaan panjang 2 harakat saat bertemu Ya sukun dan Wawu sukun.',
+        tips: 'Saat membaca dhammah ("u"), bibir dimonyongkan sempurna. Saat kasrah ("i"), tarik sedikit sudut bibir agar bunyi terdengar jernih.',
+        desktopPos: { left: '4%', top: '445px' } // Kiri Bawah-Tengah
+      },
+      {
+        id: 4,
+        title: '4. IQRO 4: Tanwin, Sukun & Qalqalah',
+        shortTitle: 'IQRO 4',
+        ribbonColor: '#3e6d9c',
+        arabic: '(ق ط ب ج د) ـً ـٍ ـٌ',
+        description: 'Bunyi tanwin, konsonan mati (sukun) & pantulan qalqalah',
+        focus: 'Belajar melafalkan tanwin (an, in, un), huruf mati/sukun, serta pantulan suara (qalqalah) pada 5 huruf: Qaf, Tha, Ba, Jim, dan Dal.',
+        tips: 'Ingat singkatan "Ba-Ju-Di-To-Qo" untuk menghafal huruf qalqalah. Pastikan pantulannya ringan dan tidak terdengar seperti menambahkan vokal baru.',
+        desktopPos: { right: '4%', top: '230px' } // Kanan Atas-Tengah
+      },
+      {
+        id: 5,
+        title: "5. IQRO 5: Tasydid, Al-Ta'rif & Idgham",
+        shortTitle: 'IQRO 5',
+        ribbonColor: '#b85042',
+        arabic: 'ـّ ال (ـَّ ـِّ ـُّ)',
+        description: 'Huruf ganda/tasydid, Al-Qamariyah/Syamsiyah & dengung',
+        focus: 'Menggabungkan kata dengan Alif Lam (Qamariyah dibaca jelas, Syamsiyah dilebur), huruf bertasydid (ditekan ganda), serta pengenalan awal hukum idgham (dengung).',
+        tips: 'Berikan penekanan mantap saat bertemu tasydid. Mulai biasakan mengatur napas dan berhenti di tanda waqaf sederhana.',
+        desktopPos: { left: '4%', top: '250px' } // Kiri Atas-Tengah
+      },
+      {
+        id: 6,
+        title: '6. IQRO 6: Iqlab, Ikhfa & Waqaf',
+        shortTitle: 'IQRO 6',
+        ribbonColor: '#7a4f7b',
+        arabic: 'بِمَنْ — تَعْلَمُوْنَ',
+        description: 'Hukum tajwid praktis, dengung samar & tanda berhenti (waqaf)',
+        focus: 'Penyempurnaan tajwid praktis termasuk iqlab, ikhfa (dengung samar), tata cara berhenti (waqaf) pada berbagai akhiran ayat, serta huruf muqatha\'ah.',
+        tips: 'Baca dengan tenang dan perlahan (tartil). Pastikan dengung pada ikhfa dan iqlab ditahan sekitar 2–3 harakat sebelum lanjut ke huruf berikutnya.',
+        desktopPos: { right: '4%', top: '45px' } // Kanan Puncak
+      }
+    ];
+
+    const STORAGE_KEY = 'iqro_poster_progress_v1';
+    let completedIds = [];
+    let currentModalId = null;
+
+    // Muat progres dari localStorage
+    function loadProgress() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) completedIds = parsed;
+        }
+      } catch (e) {
+        console.warn('localStorage tidak tersedia:', e);
+      }
+    }
+
+    function saveProgress() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(completedIds));
+      } catch (e) {
+        console.warn('Gagal menyimpan progres:', e);
+      }
+    }
+
+    // Buat HTML Kartu Iqro
+    function createCardHTML(item, isDesktop) {
+      const done = completedIds.includes(item.id);
+      const posStyle = isDesktop
+        ? `style="${Object.entries(item.desktopPos).map(([k, v]) => `${k}: ${v};`).join(' ')}"`
+        : '';
+
+      const wrapperClass = isDesktop
+        ? `iqro-card pointer-events-auto absolute w-[310px] rounded-2xl overflow-hidden cursor-pointer text-left ${done ? 'is-completed' : ''}`
+        : `iqro-card relative w-full rounded-2xl overflow-hidden cursor-pointer text-left ${done ? 'is-completed' : ''}`;
+
+      return `
+        <button type="button" onclick="openDetailModal(${item.id})" ${posStyle} class="${wrapperClass}">
+          <!-- Header Pita Berwarna -->
+          <div class="px-3.5 py-2 text-white flex items-center justify-between gap-2" style="background-color: ${item.ribbonColor};">
+            <span class="font-display text-[13px] font-bold leading-snug tracking-wide">
+              ${item.title}
+            </span>
+            ${done
+              ? `<span class="shrink-0 w-5 h-5 rounded-full bg-white text-emerald-600 flex items-center justify-center shadow-sm" title="Selesai">
+                   <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+                 </span>`
+              : ''
+            }
+          </div>
+          <!-- Isi Kartu -->
+          <div class="p-3.5 text-center">
+            <div class="bg-[#faf5e8] border border-[#e6dac0] rounded-xl py-2 px-3 mb-2">
+              <p class="arabic-text text-2xl sm:text-[26px] font-bold text-slate-900">${item.arabic}</p>
+            </div>
+            <p class="text-xs font-medium text-slate-700 leading-snug">${item.description}</p>
+          </div>
+        </button>
+      `;
+    }
+
+    // Render Desktop & Mobile
+    function renderAll() {
+      const desktopLayer = document.getElementById('desktop-cards-layer');
+      desktopLayer.innerHTML = IQRO_DATA.map(item => createCardHTML(item, true)).join('');
+
+      const mobileLayer = document.getElementById('mobile-cards-layer');
+      mobileLayer.innerHTML = IQRO_DATA.map(item => {
+        const done = completedIds.includes(item.id);
+        return `
+          <div class="relative">
+            <!-- Titik penanda pada tangga vertikal -->
+            <span class="absolute -left-[25px] top-5 w-4 h-4 rounded-full border-2 flex items-center justify-center ${done ? 'bg-amber-300 border-amber-600 shadow' : 'bg-[#fffdf8] border-emerald-600'}"></span>
+            ${createCardHTML(item, false)}
+          </div>
+        `;
+      }).join('');
+
+      // Nyalakan anak tangga SVG sesuai jilid yang selesai
+      document.querySelectorAll('.stair-step').forEach(stepEl => {
+        const stepId = parseInt(stepEl.getAttribute('data-step'), 10);
+        if (completedIds.includes(stepId)) {
+          stepEl.classList.add('lit');
+        } else {
+          stepEl.classList.remove('lit');
+        }
+      });
+
+      // Update indikator progres mengambang
+      const doneCount = completedIds.length;
+      document.getElementById('progress-text').textContent = `${doneCount}/6 Selesai`;
+      document.getElementById('progress-bar').style.width = `${Math.round((doneCount / 6) * 100)}%`;
+    }
+
+    // Buka Modal Detail
+    function openDetailModal(id) {
+      const item = IQRO_DATA.find(d => d.id === id);
+      if (!item) return;
+      currentModalId = id;
+
+      document.getElementById('modal-header').style.backgroundColor = item.ribbonColor;
+      document.getElementById('modal-badge').textContent = `Tangga ${item.id} dari 6`;
+      document.getElementById('modal-title').textContent = item.title;
+      document.getElementById('modal-arabic').textContent = item.arabic;
+      document.getElementById('modal-desc').textContent = item.description;
+      document.getElementById('modal-focus').textContent = item.focus;
+      document.getElementById('modal-tips').textContent = item.tips;
+
+      updateModalButton();
+
+      const modal = document.getElementById('detail-modal');
+      const backdrop = document.getElementById('modal-backdrop');
+      const box = document.getElementById('modal-box');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      requestAnimationFrame(() => {
+        backdrop.classList.remove('opacity-0');
+        box.classList.remove('opacity-0', 'scale-95');
+      });
+    }
+
+    function updateModalButton() {
+      const btn = document.getElementById('btn-toggle-complete');
+      const isDone = completedIds.includes(currentModalId);
+      if (isDone) {
+        btn.className = 'w-full py-3 px-5 rounded-2xl font-display font-bold text-base flex items-center justify-center gap-2 transition shadow-md bg-emerald-100 text-emerald-800 hover:bg-emerald-200 border border-emerald-300';
+        btn.innerHTML = `
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+          <span>Sudah Selesai (Ketuk untuk Batal)</span>
+        `;
+      } else {
+        btn.className = 'w-full py-3 px-5 rounded-2xl font-display font-bold text-base flex items-center justify-center gap-2 transition shadow-md bg-emerald-600 text-white hover:bg-emerald-700';
+        btn.innerHTML = `
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>
+          <span>Tandai Selesai</span>
+        `;
+      }
+    }
+
+    function closeDetailModal() {
+      const modal = document.getElementById('detail-modal');
+      const backdrop = document.getElementById('modal-backdrop');
+      const box = document.getElementById('modal-box');
+      backdrop.classList.add('opacity-0');
+      box.classList.add('opacity-0', 'scale-95');
+      setTimeout(() => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }, 240);
+    }
+
+    // Event Listeners
+    document.getElementById('btn-close-modal').addEventListener('click', closeDetailModal);
+    document.getElementById('modal-backdrop').addEventListener('click', closeDetailModal);
+
+    document.getElementById('btn-toggle-complete').addEventListener('click', () => {
+      if (currentModalId === null) return;
+      const idx = completedIds.indexOf(currentModalId);
+      if (idx === -1) {
+        completedIds.push(currentModalId);
+      } else {
+        completedIds.splice(idx, 1);
+      }
+      saveProgress();
+      renderAll();
+      updateModalButton();
+    });
+
+    // Reset Modal
+    const resetModal = document.getElementById('reset-modal');
+    document.getElementById('btn-reset-open').addEventListener('click', () => {
+      resetModal.classList.remove('hidden');
+      resetModal.classList.add('flex');
+    });
+    document.getElementById('btn-reset-cancel').addEventListener('click', () => {
+      resetModal.classList.add('hidden');
+      resetModal.classList.remove('flex');
+    });
+    document.getElementById('btn-reset-confirm').addEventListener('click', () => {
+      completedIds = [];
+      saveProgress();
+      renderAll();
+      resetModal.classList.add('hidden');
+      resetModal.classList.remove('flex');
+    });
+
+    // Inisialisasi
+    window.addEventListener('DOMContentLoaded', () => {
+      loadProgress();
+      renderAll();
+    });
+  </script>
+</body>
+</html>

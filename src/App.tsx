@@ -675,10 +675,8 @@ export default function App() {
       html.classList.add(prefs.themeMode);
     } else if (prefs.themeMode === 'theme-night') {
       html.classList.add('theme-night', 'dark');
-    } else {
-      // Default Glass Neu Dark Emerald theme
-      html.classList.add('dark');
     }
+    // Default 'Langit & Taman' pastoral poster theme stays bright (no .dark class)
 
     html.classList.remove('font-sm', 'font-md', 'font-lg');
     html.classList.add(prefs.fontLevel);
@@ -1982,7 +1980,35 @@ export default function App() {
           <div className="orb orb-3" />
         </div>
       )}
-      {(prefs.themeMode === 'default' || prefs.themeMode === 'theme-night') && (
+      {prefs.themeMode === 'default' && (
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+          <div className="absolute -top-24 left-1/2 -translate-x-1/2 h-72 w-[38rem] rounded-full bg-[#fff8dc]/55 blur-[95px]" />
+          <svg
+            className="cloud-slow absolute top-10 left-[6%] w-40 sm:w-56 text-white/65"
+            viewBox="0 0 220 72"
+            fill="currentColor"
+          >
+            <path d="M36 62h148c16 0 28-11 28-25 0-13-10-23-23-24-5-10-16-16-29-16-14 0-26 8-31 19-4-2-9-3-14-3-13 0-24 9-27 21-3-1-6-2-9-2-12 0-22 9-23 20-9 1-16 8-16 17 0 1 0 2 0 3h16z" />
+          </svg>
+          <svg
+            className="cloud-slower absolute top-28 right-[4%] w-32 sm:w-44 text-white/55"
+            viewBox="0 0 220 72"
+            fill="currentColor"
+          >
+            <path d="M36 62h148c16 0 28-11 28-25 0-13-10-23-23-24-5-10-16-16-29-16-14 0-26 8-31 19-4-2-9-3-14-3-13 0-24 9-27 21-3-1-6-2-9-2-12 0-22 9-23 20-9 1-16 8-16 17 0 1 0 2 0 3h16z" />
+          </svg>
+          <svg
+            className="cloud-slow absolute top-[44%] left-[-3%] w-28 sm:w-40 text-white/40 hidden md:block"
+            viewBox="0 0 220 72"
+            fill="currentColor"
+          >
+            <path d="M36 62h148c16 0 28-11 28-25 0-13-10-23-23-24-5-10-16-16-29-16-14 0-26 8-31 19-4-2-9-3-14-3-13 0-24 9-27 21-3-1-6-2-9-2-12 0-22 9-23 20-9 1-16 8-16 17 0 1 0 2 0 3h16z" />
+          </svg>
+          <div className="absolute -bottom-28 right-0 h-80 w-[34rem] rounded-full bg-[#b7d98c]/30 blur-[110px]" />
+          <div className="absolute -bottom-24 -left-16 h-72 w-80 rounded-full bg-[#9ec8a8]/28 blur-[100px]" />
+        </div>
+      )}
+      {prefs.themeMode === 'theme-night' && (
         <>
           <div
             aria-hidden="true"

@@ -46,6 +46,7 @@ import type {
   TabId,
 } from '../types';
 import { fetchWithTimeout, getTodayDateKey } from '../utils/helpers';
+import { getMenuPalette } from '../utils/menuIconTheme';
 import { BrandLogo } from './BrandLogo';
 import { DailyInspirationSection } from './DailyInspirationSection';
 
@@ -465,8 +466,8 @@ export function DashboardHomeView({
               onClick={() => onSelectTab('iqra')}
               className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
             >
-              <div className="la-accent-btn h-9 w-9 rounded-xl flex items-center justify-center shrink-0 pointer-events-none">
-                <Info className="w-4 h-4" />
+              <div className="la-icon-tile la-tile-caramel h-10 w-10 rounded-xl flex items-center justify-center shrink-0 pointer-events-none">
+                <Info className="w-4.5 h-4.5" strokeWidth={2.3} />
               </div>
               <div className="min-w-0">
                 <p className="text-xs sm:text-[13px] font-bold tracking-wide text-[var(--ink)] uppercase truncate">
@@ -684,8 +685,8 @@ export function DashboardHomeView({
             <section className="glass-panel la-resume-bar rounded-[24px] p-4 sm:p-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-300/25 to-amber-500/15 border border-amber-300/40 la-amber-text flex items-center justify-center shrink-0">
-                    <BookOpen className="w-5 h-5" />
+                  <div className="la-icon-tile la-tile-amber w-12 h-12 rounded-2xl flex items-center justify-center shrink-0">
+                    <BookOpen className="w-5 h-5" strokeWidth={2.2} />
                   </div>
                   <div className="min-w-0">
                     <div className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] la-amber-text">
@@ -794,12 +795,7 @@ export function DashboardHomeView({
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
               {filteredTiles.map((tile) => {
-                const iconBoxClass =
-                  tile.tone === 'rose'
-                    ? 'la-icon-rose'
-                    : tile.tone === 'gold'
-                      ? 'icon-neu-box la-icon-gold'
-                      : 'icon-neu-box text-[var(--primary-ink)]';
+                const palette = getMenuPalette(tile.id);
 
                 return (
                   <button
@@ -813,40 +809,48 @@ export function DashboardHomeView({
                           : 'Segera hadir'
                         : undefined
                     }
-                    className={`glass-card rounded-[22px] p-4 sm:p-5 flex flex-col items-center justify-center text-center relative group focus:outline-none focus:ring-2 focus:ring-teal-300/40 min-h-[144px] cursor-pointer ${
+                    className={`glass-card rounded-[22px] overflow-hidden flex flex-col items-center justify-center text-center relative group focus:outline-none focus:ring-2 focus:ring-emerald-500/40 min-h-[150px] cursor-pointer ${
                       tile.comingSoon && !isAdmin ? 'opacity-80' : ''
                     }`}
                   >
+                    {/* Poster-style colored ribbon bar at top of each menu card */}
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 top-0 h-2"
+                      style={{ backgroundColor: palette.ribbonHex }}
+                    />
                     {tile.badge && (
-                      <span className="absolute top-3 right-3 text-[9px] font-extrabold tracking-wider uppercase px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shadow-[0_2px_10px_rgba(245,185,81,0.4)]">
+                      <span className="absolute top-3.5 right-3 text-[9px] font-extrabold tracking-wider uppercase px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shadow-[0_2px_8px_rgba(217,119,6,0.35)]">
                         {tile.badge}
                       </span>
                     )}
-                    <div
-                      className={`h-12 w-12 rounded-2xl ${iconBoxClass} flex items-center justify-center mb-3`}
-                    >
-                      {tile.icon}
-                    </div>
-                    <h3 className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors leading-snug">
-                      {tile.title}
-                    </h3>
-                    {tile.comingSoon ? (
-                      <div className="mt-2 flex flex-col items-center gap-0.5">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-200/90 text-amber-950 shadow-sm">
-                          {!isAdmin && <Lock className="w-2.5 h-2.5" />}
-                          Coming Soon
-                        </span>
-                        {isAdmin && (
-                          <span className="text-[9.5px] font-medium text-[var(--primary-ink)]/85">
-                            Pratinjau Admin
-                          </span>
-                        )}
+                    <div className="p-4 sm:p-5 pt-6 flex flex-col items-center justify-center w-full">
+                      <div
+                        className={`la-icon-tile ${palette.tileClass} h-13 w-13 rounded-2xl flex items-center justify-center mb-3`}
+                      >
+                        {tile.icon}
                       </div>
-                    ) : (
-                      <p className="text-[11px] text-[var(--ink-muted)] mt-0.5 line-clamp-1">
-                        {tile.subtitle}
-                      </p>
-                    )}
+                      <h3 className="font-display text-[15px] font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors leading-snug">
+                        {tile.title}
+                      </h3>
+                      {tile.comingSoon ? (
+                        <div className="mt-1.5 flex flex-col items-center gap-0.5">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-200/90 text-amber-950 shadow-sm">
+                            {!isAdmin && <Lock className="w-2.5 h-2.5" />}
+                            Coming Soon
+                          </span>
+                          {isAdmin && (
+                            <span className="text-[9.5px] font-medium text-[var(--primary-ink)]/85">
+                              Pratinjau Admin
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] font-medium text-[var(--ink-muted)] mt-0.5 line-clamp-1">
+                          {tile.subtitle}
+                        </p>
+                      )}
+                    </div>
                   </button>
                 );
               })}
@@ -878,11 +882,11 @@ export function DashboardHomeView({
                 }}
                 className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--primary)] p-4 flex items-start gap-3 transition no-underline"
               >
-                <span className="w-10 h-10 rounded-xl icon-neu-box flex items-center justify-center text-[var(--primary-ink)] shrink-0">
-                  <BookText className="w-5 h-5" />
+                <span className="w-10 h-10 rounded-xl la-icon-tile la-tile-steel flex items-center justify-center shrink-0">
+                  <BookText className="w-5 h-5" strokeWidth={2.2} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors">
+                  <h3 className="font-display text-[15px] font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors">
                     {publisher?.tajwidTitle || 'Panduan Lengkap Ilmu Tajwid Dasar'}
                   </h3>
                   <p className="text-xs text-[var(--ink-muted)] mt-1 leading-relaxed">
@@ -901,8 +905,8 @@ export function DashboardHomeView({
                 }}
                 className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--primary)] p-4 flex items-start gap-3 transition no-underline"
               >
-                <span className="w-10 h-10 rounded-xl icon-neu-box flex items-center justify-center text-[var(--primary-ink)] shrink-0">
-                  <BookOpen className="w-5 h-5" />
+                <span className="w-10 h-10 rounded-xl la-icon-tile la-tile-sage flex items-center justify-center shrink-0">
+                  <BookOpen className="w-5 h-5" strokeWidth={2.2} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <h3 className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors">
@@ -934,7 +938,7 @@ export function DashboardHomeView({
           <button
             type="button"
             onClick={onOpenSupport}
-            className="shrink-0 bg-gradient-to-r from-teal-400 to-emerald-400 text-emerald-950 hover:brightness-110 shadow-[0_6px_18px_rgba(45,212,191,0.28)] text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl transition inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="shrink-0 btn-gold-neu text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl transition inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             Support
             <ChevronRight className="w-4 h-4" />

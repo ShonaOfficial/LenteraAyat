@@ -331,54 +331,54 @@ export function UserProfileModal({
         {stats && !reportOpen && (
           <div className="space-y-2.5">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-black/15 px-3 py-2.5 text-center">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2.5 text-center">
                 <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                  <Sparkles className="w-3 h-3 text-amber-300" />
+                  <Sparkles className="w-3 h-3 text-amber-600 dark:text-amber-300" />
                   Dzikir
                 </div>
                 <p className="text-base font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
                   {stats.totalDzikir.toLocaleString('id-ID')}
                 </p>
               </div>
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-black/15 px-3 py-2.5 text-center">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2.5 text-center">
                 <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                  <Headphones className="w-3 h-3 text-teal-300" />
+                  <Headphones className="w-3 h-3 text-teal-700 dark:text-teal-300" />
                   Murottal
                 </div>
                 <p className="text-base font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
                   {formatDurationCompact(stats.murotalSeconds)}
                 </p>
               </div>
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-black/15 px-3 py-2.5 text-center">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2.5 text-center">
                 <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                  <Users className="w-3 h-3 text-emerald-300" />
+                  <Users className="w-3 h-3 text-emerald-700 dark:text-emerald-300" />
                   Teman
                 </div>
                 <p className="text-base font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
                   {stats.friendsCount.toLocaleString('id-ID')}
                 </p>
               </div>
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-black/15 px-3 py-2.5 text-center">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2.5 text-center">
                 <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                  <MessageCircle className="w-3 h-3 text-sky-300" />
+                  <MessageCircle className="w-3 h-3 text-sky-700 dark:text-sky-300" />
                   Komentar
                 </div>
                 <p className="text-base font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
                   {stats.commentsGivenCount.toLocaleString('id-ID')}
                 </p>
               </div>
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-black/15 px-3 py-2.5 text-center">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2.5 text-center">
                 <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                  <Heart className="w-3 h-3 text-rose-300" />
+                  <Heart className="w-3 h-3 text-rose-600 dark:text-rose-300" />
                   Like
                 </div>
                 <p className="text-base font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
                   {stats.likesGivenCount.toLocaleString('id-ID')}
                 </p>
               </div>
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-black/15 px-3 py-2.5 text-center">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2.5 text-center">
                 <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                  <BookOpen className="w-3 h-3 text-amber-200" />
+                  <BookOpen className="w-3 h-3 text-orange-700 dark:text-amber-200" />
                   Kustom
                 </div>
                 <p className="text-base font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
@@ -388,7 +388,7 @@ export function UserProfileModal({
             </div>
 
             {(stats.bookmarkCount > 0 || stats.lastRead) && (
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-black/15 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
                 <span className="inline-flex items-center gap-1.5 text-[var(--ink-muted)]">
                   <BookMarked className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
                   {stats.bookmarkCount} Penanda Ayat
@@ -412,7 +412,7 @@ export function UserProfileModal({
               <div className="flex gap-2">
                 {friendStatus === 'none' &&
                   (detail?.relationship.allowFriendRequests === false ? (
-                    <div className="flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold border border-[var(--border-subtle)] bg-black/15 text-[var(--ink-muted)] text-center">
+                    <div className="flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] text-center">
                       Permintaan teman dinonaktifkan
                     </div>
                   ) : (
@@ -420,7 +420,7 @@ export function UserProfileModal({
                       type="button"
                       disabled={actionBusy}
                       onClick={() => handleFriendAction('request')}
-                      className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition"
+                      className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-[#1e5f4d] hover:bg-[#174d3e] text-white flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition"
                     >
                       {actionBusy ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -435,7 +435,7 @@ export function UserProfileModal({
                     type="button"
                     disabled={actionBusy}
                     onClick={() => handleFriendAction('cancel')}
-                    className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold border border-amber-300/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition"
+                    className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold border border-amber-500/40 bg-amber-400/15 text-amber-800 dark:text-amber-200 hover:bg-amber-400/25 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition"
                   >
                     <UserMinus className="w-3.5 h-3.5" />
                     Batalkan Permintaan
@@ -456,7 +456,7 @@ export function UserProfileModal({
                       type="button"
                       disabled={actionBusy}
                       onClick={() => handleFriendAction('decline')}
-                      className="px-4 py-2.5 rounded-xl text-xs font-bold border border-[var(--border-subtle)] bg-black/20 text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer disabled:opacity-60 transition"
+                      className="px-4 py-2.5 rounded-xl text-xs font-bold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer disabled:opacity-60 transition"
                     >
                       Tolak
                     </button>
@@ -467,7 +467,7 @@ export function UserProfileModal({
                     type="button"
                     disabled={actionBusy}
                     onClick={() => handleFriendAction('remove')}
-                    className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold border border-emerald-400/45 bg-emerald-500/15 text-emerald-200 hover:bg-rose-500/15 hover:text-rose-200 hover:border-rose-400/45 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition"
+                    className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold border border-emerald-500/45 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 hover:bg-rose-500/15 hover:text-rose-700 dark:hover:text-rose-200 hover:border-rose-400/45 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition"
                   >
                     <UserCheck className="w-3.5 h-3.5" />
                     Berteman &bull; Hapus
@@ -499,8 +499,8 @@ export function UserProfileModal({
                 onClick={handleToggleBlock}
                 className={`py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition cursor-pointer disabled:opacity-60 ${
                   blockedByMe
-                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                    : 'border-amber-400/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/25'
+                    : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20'
                 }`}
               >
                 <Ban className="w-3.5 h-3.5" />
@@ -509,7 +509,7 @@ export function UserProfileModal({
               <button
                 type="button"
                 onClick={() => setReportOpen(true)}
-                className="py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-rose-400/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 transition cursor-pointer"
+                className="py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 transition cursor-pointer"
               >
                 <Flag className="w-3.5 h-3.5" />
                 Laporkan

@@ -80,10 +80,7 @@ export function LoginModal({
           return;
         }
         const rendered = renderGoogleSignInButton(googleBtnRef.current, {
-          theme:
-            themeMode === 'default' || themeMode === 'theme-night'
-              ? 'filled_black'
-              : 'outline',
+          theme: themeMode === 'theme-night' ? 'filled_black' : 'outline',
           size: 'large',
           width: 280,
           onClick: () => setGsiNotice('Membuka jendela login Google...'),

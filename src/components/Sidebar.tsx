@@ -29,6 +29,7 @@ import {
 import { DEFAULT_MENU_BADGES } from '../data/constants';
 import type { AppMenuItemConfig, CloudAuth, MenuBadge, QuizMode, TabId } from '../types';
 import { isSafeAvatarUrl } from '../utils/avatar';
+import { getMenuPalette } from '../utils/menuIconTheme';
 import { BrandLogo } from './BrandLogo';
 
 interface SidebarProps {
@@ -65,6 +66,7 @@ interface NavRowProps {
   badgeTone?: 'new' | 'soon';
   pulseBadge?: boolean;
   isAdmin?: boolean;
+  menuId?: string;
   icon: React.ReactNode;
   onClick: () => void;
 }
@@ -77,11 +79,13 @@ function NavRow({
   badgeTone = 'new',
   pulseBadge = false,
   isAdmin,
+  menuId,
   icon,
   onClick,
 }: NavRowProps) {
   const isLockedSoon = badgeTone === 'soon' && !isAdmin;
   const showBadge = Boolean(badge) && (!active || badgeTone === 'soon');
+  const tilePalette = getMenuPalette(menuId || 'home');
   return (
     <button
       type="button"
@@ -99,7 +103,9 @@ function NavRow({
     >
       <span
         className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-all ${
-          active ? 'la-nav-icon-active' : 'la-nav-icon'
+          active
+            ? 'la-nav-icon-active'
+            : `la-icon-tile la-nav-icon-tile ${tilePalette.tileClass}`
         }`}
       >
         {icon}
@@ -344,43 +350,48 @@ export function Sidebar({
               </div>
               <NavRow
                 active={activeTab === 'home'}
+                menuId="home"
                 title="Beranda"
                 subtitle="Jadwal sholat & menu"
-                icon={<Home className="w-4 h-4" />}
+                icon={<Home className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('home'))}
               />
               <NavRow
                 active={activeTab === 'statistik'}
+                menuId="statistik"
                 title="Statistik"
                 subtitle="Grafik & progres khatam"
-                icon={<BarChart3 className="w-4 h-4" />}
+                icon={<BarChart3 className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('statistik'))}
               />
               <NavRow
                 active={activeTab === 'inbox'}
+                menuId="inbox"
                 title="Pesan Langsung"
                 subtitle="Obrolan antar pengguna"
                 badge={unreadDm > 0 ? String(unreadDm > 99 ? '99+' : unreadDm) : undefined}
                 badgeTone="new"
                 pulseBadge={unreadDm > 0}
-                icon={<MessageSquare className="w-4 h-4" />}
+                icon={<MessageSquare className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => (onOpenInbox ? onOpenInbox() : onSelectTab('inbox')))}
               />
               {cloudAuth.user && onOpenProfile && (
                 <NavRow
                   active={activeTab === 'profile'}
+                  menuId="profile"
                   title="Profil Saya"
                   subtitle="Kiriman, teman & statistik"
-                  icon={<User className="w-4 h-4" />}
+                  icon={<User className="w-4 h-4" strokeWidth={2.2} />}
                   onClick={() => handlePick(onOpenProfile)}
                 />
               )}
               {isAdmin && (
                 <NavRow
                   active={activeTab === 'admin'}
+                  menuId="admin"
                   title="Admin Panel"
                   subtitle="Pengguna & konten"
-                  icon={<Shield className="w-4 h-4" />}
+                  icon={<Shield className="w-4 h-4" strokeWidth={2.2} />}
                   onClick={() => handlePick(() => onSelectTab('admin'))}
                 />
               )}
@@ -393,34 +404,38 @@ export function Sidebar({
               </div>
               <NavRow
                 active={activeTab === 'kuis' && quizInitialMode === 'puzzle'}
+                menuId="susun_ayat"
                 title="Susun Ayat"
                 subtitle="Game hafalan ayat"
                 {...getLabelBadge('susun_ayat')}
-                icon={<LayoutGrid className="w-4 h-4" />}
+                icon={<LayoutGrid className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(onOpenSusunAyat)}
               />
               <NavRow
                 active={activeTab === 'quran'}
+                menuId="quran"
                 title="Al-Qur'an"
                 subtitle="Baca & terjemahan"
                 {...getLabelBadge('quran')}
-                icon={<BookOpen className="w-4 h-4" />}
+                icon={<BookOpen className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('quran'))}
               />
               <NavRow
                 active={activeTab === 'iqra'}
+                menuId="iqra"
                 title="Iqra & Tajwid"
                 subtitle="Hijaiyah, jilid & kuis"
                 {...getLabelBadge('iqra')}
-                icon={<BookText className="w-4 h-4" />}
+                icon={<BookText className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('iqra'))}
               />
               <NavRow
                 active={activeTab === 'kuis' && quizInitialMode !== 'puzzle'}
+                menuId="kuis_ayat"
                 title="Kuis Ayat"
                 subtitle="Tebak ayat & arti"
                 {...getLabelBadge('kuis_ayat')}
-                icon={<HelpCircle className="w-4 h-4" />}
+                icon={<HelpCircle className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(onOpenQuiz)}
               />
             </div>
@@ -432,97 +447,109 @@ export function Sidebar({
               </div>
               <NavRow
                 active={activeTab === 'doa'}
+                menuId="doa"
                 title="Doa-Doa"
                 subtitle="Kumpulan & doa kustom"
                 {...getLabelBadge('doa')}
-                icon={<Heart className="w-4 h-4" />}
+                icon={<Heart className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('doa'))}
               />
               <NavRow
                 active={activeTab === 'dzikir'}
+                menuId="dzikir"
                 title="Dzikir & Wirid"
                 subtitle="Wirid & dzikir kustom"
                 {...getLabelBadge('dzikir')}
-                icon={<Sparkles className="w-4 h-4" />}
+                icon={<Sparkles className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('dzikir'))}
               />
               <NavRow
                 active={activeTab === 'tasbih'}
+                menuId="tasbih"
                 title="Tasbih Digital"
                 subtitle="Hitung tasbih interaktif"
-                icon={<CircleDot className="w-4 h-4" />}
+                icon={<CircleDot className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('tasbih'))}
               />
               <NavRow
                 active={activeTab === 'ruqyah'}
+                menuId="ruqyah"
                 title="Ruqyah"
                 subtitle="Audio & ayat syifa'"
                 {...getLabelBadge('ruqyah')}
-                icon={<ShieldCheck className="w-4 h-4" />}
+                icon={<ShieldCheck className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(onOpenRuqyah)}
               />
               <NavRow
                 active={activeTab === 'hadits'}
+                menuId="kuis_hadits"
                 title="Kuis Hadits"
                 subtitle="Tebak hadits acak"
                 {...getLabelBadge('kuis_hadits')}
-                icon={<FileQuestion className="w-4 h-4" />}
+                icon={<FileQuestion className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('hadits'))}
               />
               <NavRow
                 active={activeTab === 'ramadhan'}
+                menuId="ramadhan"
                 title="Ramadhan"
                 subtitle="Imsakiyah & Khatam"
                 {...getLabelBadge('ramadhan')}
-                icon={<Moon className="w-4 h-4" />}
+                icon={<Moon className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('ramadhan'))}
               />
               <NavRow
                 active={activeTab === 'bekam'}
+                menuId="bekam"
                 title="Sunnah Bekam"
                 subtitle="Jadwal 17, 19, 21 H & Log"
                 {...getLabelBadge('bekam')}
-                icon={<Droplets className="w-4 h-4" />}
+                icon={<Droplets className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('bekam'))}
               />
               <NavRow
                 active={activeTab === 'kiblat'}
+                menuId="kiblat"
                 title="Arah Kiblat"
                 subtitle="Kompas & derajat Ka'bah"
                 {...getLabelBadge('kiblat')}
-                icon={<Compass className="w-4 h-4" />}
+                icon={<Compass className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('kiblat'))}
               />
               <NavRow
                 active={activeTab === 'umroh'}
+                menuId="umroh"
                 title="Panduan Umroh"
                 subtitle="Manasik & Thawaf"
                 {...getLabelBadge('umroh')}
-                icon={<ScrollText className="w-4 h-4" />}
+                icon={<ScrollText className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('umroh'))}
               />
               <NavRow
                 active={activeTab === 'sholat'}
+                menuId="sholat"
                 title="Panduan Sholat"
                 subtitle="Wajib & Sunnah"
                 {...getLabelBadge('sholat')}
-                icon={<BookOpen className="w-4 h-4" />}
+                icon={<BookOpen className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('sholat'))}
               />
               <NavRow
                 active={activeTab === 'kisah_nabi'}
+                menuId="kisah_nabi"
                 title="Kisah Nabi"
                 subtitle="25 nabi, ayat & audio"
                 {...getLabelBadge('kisah_nabi')}
-                icon={<BookText className="w-4 h-4" />}
+                icon={<BookText className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('kisah_nabi'))}
               />
               <NavRow
                 active={activeTab === 'kisah_sahabat'}
+                menuId="kisah_sahabat"
                 title="Kisah Sahabat"
                 subtitle="Teladan, ayat & audio"
                 {...getLabelBadge('kisah_sahabat')}
-                icon={<ScrollText className="w-4 h-4" />}
+                icon={<ScrollText className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('kisah_sahabat'))}
               />
             </div>

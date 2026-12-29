@@ -343,10 +343,7 @@ export function SettingsView({
         const availW = googleBtnRef.current.parentElement?.clientWidth || 268;
         const btnW = Math.min(280, Math.max(220, availW));
         const rendered = renderGoogleSignInButton(googleBtnRef.current, {
-          theme:
-            themeMode === 'default' || themeMode === 'theme-night'
-              ? 'filled_black'
-              : 'outline',
+          theme: themeMode === 'theme-night' ? 'filled_black' : 'outline',
           size: 'large',
           width: btnW,
           onClick: () => setGsiNotice('Membuka jendela login Google...'),
@@ -393,15 +390,15 @@ export function SettingsView({
               }> = [
                 {
                   id: 'default',
-                  label: 'Glass Neumorphism',
-                  bannerBg: '#5eead4',
-                  bannerBgEnd: '#0f766e',
-                  domeBg: '#176660',
-                  brandMain: '#f0fdfa',
-                  brandAccent: '#99f6e4',
-                  skeletonBg: 'rgba(204, 251, 241, 0.36)',
-                  cardBorder: 'border-[#99f6e4]/45',
-                  activeFrame: 'border-[#5eead4]',
+                  label: 'Langit & Taman',
+                  bannerBg: '#b8e1f5',
+                  bannerBgEnd: '#1e5f4d',
+                  domeBg: '#fffdf8',
+                  brandMain: '#1e5f4d',
+                  brandAccent: '#d97736',
+                  skeletonBg: 'rgba(229, 185, 76, 0.35)',
+                  cardBorder: 'border-[#e7dec8]',
+                  activeFrame: 'border-[#2f9e66]',
                 },
                 {
                   id: 'theme-liquid',

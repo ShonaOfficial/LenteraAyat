@@ -44,54 +44,54 @@ function NotifIcon({
   if (type === 'admin_request') {
     if (targetKind === 'admin_delete') {
       return (
-        <span className="w-7 h-7 rounded-xl bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0">
+        <span className="la-icon-tile la-tile-rose w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
           <Trash2 className="w-3.5 h-3.5" />
         </span>
       );
     }
     return (
-      <span className="w-7 h-7 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0">
+      <span className="la-icon-tile la-tile-amber w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
         <ClipboardList className="w-3.5 h-3.5" />
       </span>
     );
   }
   if (type === 'comment_like') {
     return (
-      <span className="w-7 h-7 rounded-xl bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0">
+      <span className="la-icon-tile la-tile-rose w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
         <Heart className="w-3.5 h-3.5" />
       </span>
     );
   }
   if (type === 'comment_reply') {
     return (
-      <span className="w-7 h-7 rounded-xl bg-teal-500/20 text-teal-300 flex items-center justify-center shrink-0">
+      <span className="la-icon-tile la-tile-teal w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
         <Reply className="w-3.5 h-3.5" />
       </span>
     );
   }
   if (type === 'dm') {
     return (
-      <span className="w-7 h-7 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0">
+      <span className="la-icon-tile la-tile-caramel w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
         <MessageSquare className="w-3.5 h-3.5" />
       </span>
     );
   }
   if (type === 'friend_request') {
     return (
-      <span className="w-7 h-7 rounded-xl bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0">
+      <span className="la-icon-tile la-tile-steel w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
         <UserPlus className="w-3.5 h-3.5" />
       </span>
     );
   }
   if (type === 'friend_accepted') {
     return (
-      <span className="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+      <span className="la-icon-tile la-tile-sage w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
         <UserCheck className="w-3.5 h-3.5" />
       </span>
     );
   }
   return (
-    <span className="w-7 h-7 rounded-xl bg-orange-500/20 text-orange-300 flex items-center justify-center shrink-0">
+    <span className="la-icon-tile la-tile-terracotta w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
       <ShieldAlert className="w-3.5 h-3.5" />
     </span>
   );
@@ -371,8 +371,8 @@ export function NotificationsModal({
                           }
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50 ${
                             isDeleteReq
-                              ? 'bg-rose-500/25 text-rose-200 hover:bg-rose-500/35 border border-rose-400/40'
-                              : 'bg-emerald-500/25 text-emerald-200 hover:bg-emerald-500/35 border border-emerald-400/40'
+                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-200 hover:bg-rose-500/25 border border-rose-400/45'
+                              : 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/25 border border-emerald-500/45'
                           }`}
                         >
                           {isBusy ? (
@@ -409,7 +409,7 @@ export function NotificationsModal({
                         </span>
                       )}
                       {isAdminReq && (
-                        <span className="text-[10px] font-semibold text-teal-300/90">
+                        <span className="text-[10px] font-semibold text-teal-700 dark:text-teal-300/90">
                           • Buka di Admin Panel
                         </span>
                       )}
