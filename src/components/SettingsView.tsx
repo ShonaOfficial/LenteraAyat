@@ -20,8 +20,10 @@ import {
   GOOGLE_CLIENT_ID,
   MEMORIAL_INFO,
 } from '../data/constants';
+import { AdzanSettingsCard } from './AdzanSettingsCard';
 import { BrandLogo } from './BrandLogo';
 import { UserSocialPanel } from './UserSocialPanel';
+import type { AdzanSettings } from '../utils/adzan';
 import type {
   AppCommunityConfig,
   AppMemorialConfig,
@@ -82,6 +84,9 @@ interface SettingsViewProps {
   onToast?: (msg: string) => void;
   onRefreshGlobalStats: () => void;
   onReopenCover: () => void;
+  adzanSettings: AdzanSettings;
+  onChangeAdzanSettings: (next: AdzanSettings) => void;
+  onTestAdzan: () => void;
 }
 
 function splitPlaceDate(value: string): { place: string; date: string } {
@@ -119,6 +124,9 @@ export function SettingsView({
   onToast,
   onRefreshGlobalStats,
   onReopenCover,
+  adzanSettings,
+  onChangeAdzanSettings,
+  onTestAdzan,
 }: SettingsViewProps) {
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
@@ -595,6 +603,14 @@ export function SettingsView({
             </button>
           </div>
         </section>
+
+        {/* Adzan & Notifikasi Waktu Sholat */}
+        <AdzanSettingsCard
+          settings={adzanSettings}
+          onChange={onChangeAdzanSettings}
+          onTestAdzan={onTestAdzan}
+          onToast={onToast}
+        />
 
         {/* Google Login + Cloud Sync */}
         <section

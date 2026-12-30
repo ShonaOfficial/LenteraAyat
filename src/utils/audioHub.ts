@@ -1,4 +1,4 @@
-export type AudioSourceId = 'ruqyah' | 'mushaf' | 'stories' | 'quiz' | 'daily';
+export type AudioSourceId = 'ruqyah' | 'mushaf' | 'stories' | 'quiz' | 'daily' | 'adzan';
 
 export interface RuqyahMiniPlayerState {
   active: boolean;

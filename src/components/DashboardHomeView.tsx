@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Bell,
+  BellOff,
   BookOpen,
   BookText,
   Calendar,
@@ -46,6 +48,10 @@ import type {
   TabId,
 } from '../types';
 import { fetchWithTimeout, getTodayDateKey } from '../utils/helpers';
+import {
+  getNotificationPermission,
+  requestPrayerNotificationPermission,
+} from '../utils/adzan';
 import { getMenuPalette } from '../utils/menuIconTheme';
 import { BrandLogo } from './BrandLogo';
 import { DailyInspirationSection } from './DailyInspirationSection';
@@ -118,6 +124,8 @@ interface DashboardHomeViewProps {
   publisher?: AppPublisherConfig;
   onOpenPublisherPage?: (page: PublisherPageId) => void;
   onToast?: (msg: string) => void;
+  adzanEnabled?: boolean;
+  onTestAdzan?: () => void;
 }
 
 export function DashboardHomeView({
@@ -153,6 +161,8 @@ export function DashboardHomeView({
   publisher,
   onOpenPublisherPage,
   onToast,
+  adzanEnabled = true,
+  onTestAdzan,
 }: DashboardHomeViewProps) {
   const [calendarMode, setCalendarMode] = useState<'hijri' | 'masehi'>('hijri');
   const [methodId, setMethodId] = useState<number>(20);
@@ -161,6 +171,7 @@ export function DashboardHomeView({
   const [hijriLabel, setHijriLabel] = useState('Memuat kalender Hijriyah...');
   const [searchQuery, setSearchQuery] = useState('');
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [notifPerm, setNotifPerm] = useState(() => getNotificationPermission());
 
   const city = useMemo(
     () => INDONESIAN_CITIES.find((c) => c.id === selectedCityId) || INDONESIAN_CITIES[0],
@@ -628,6 +639,37 @@ export function DashboardHomeView({
                   </span>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  if (notifPerm === 'default') {
+                    const res = await requestPrayerNotificationPermission();
+                    setNotifPerm(res);
+                    if (res === 'granted') {
+                      onToast?.('Notifikasi Adzan HP & Desktop aktif!');
+                      return;
+                    }
+                  }
+                  if (onTestAdzan) onTestAdzan();
+                  else onSelectTab('settings');
+                }}
+                className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--primary)] text-[var(--primary-ink)] transition cursor-pointer"
+                title="Pengingat Adzan & Notifikasi"
+              >
+                {adzanEnabled && notifPerm === 'granted' ? (
+                  <Bell className="w-3 h-3" />
+                ) : (
+                  <BellOff className="w-3 h-3 la-amber-text" />
+                )}
+                <span>
+                  {notifPerm === 'granted'
+                    ? adzanEnabled
+                      ? 'Adzan & Notif Aktif • Tes'
+                      : 'Adzan Dijeda • Atur'
+                    : 'Aktifkan Notif Adzan'}
+                </span>
+              </button>
             </div>
 
             {/* Right: 2x3 Glass Neu Prayer Time Grid */}

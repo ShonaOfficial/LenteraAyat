@@ -136,6 +136,15 @@ export default defineConfig(() => {
                 expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 3 },
               },
             },
+            {
+              urlPattern: /^https:\/\/cdn\.aladhan\.com\/audio\/adhans\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'aladhan-adzan-audio-cache',
+                cacheableResponse: { statuses: [0, 200] },
+                expiration: { maxEntries: 6, maxAgeSeconds: 60 * 60 * 24 * 90 },
+              },
+            },
           ],
         },
         devOptions: {

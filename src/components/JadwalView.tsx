@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clock, MapPin, RefreshCw } from 'lucide-react';
+import { Bell, BellOff, Clock, MapPin, RefreshCw, Volume2 } from 'lucide-react';
+import {
+  getNotificationPermission,
+  requestPrayerNotificationPermission,
+  type AdzanSettings,
+  type PrayerAlertKey,
+} from '../utils/adzan';
 import { fetchWithTimeout } from '../utils/helpers';
 
 interface PrayerTimings {
@@ -34,9 +40,19 @@ function toMinutes(t: string): number {
 
 interface JadwalViewProps {
   onToast: (msg: string) => void;
+  adzanSettings: AdzanSettings;
+  onChangeAdzanSettings: (next: AdzanSettings) => void;
+  onTestAdzan: () => void;
 }
 
-export function JadwalView({ onToast }: JadwalViewProps) {
+const ADZAN_KEYS = new Set<PrayerAlertKey>(['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha']);
+
+export function JadwalView({
+  onToast,
+  adzanSettings,
+  onChangeAdzanSettings,
+  onTestAdzan,
+}: JadwalViewProps) {
   const [locationLabel, setLocationLabel] = useState('Kota Singkawang, Kalbar');
   const [coords, setCoords] = useState({ lat: 0.9092, lng: 108.9846 });
   const [timings, setTimings] = useState<PrayerTimings | null>(null);
@@ -155,7 +171,20 @@ export function JadwalView({ onToast }: JadwalViewProps) {
               {gregorianDate ? ` · ${gregorianDate}` : ''}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                if (getNotificationPermission() === 'default') {
+                  await requestPrayerNotificationPermission();
+                }
+                onTestAdzan();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#e5b94c] hover:bg-[#f0c75e] text-[#143d32] px-4 py-2 text-xs font-extrabold cursor-pointer whitespace-nowrap transition-colors shadow-sm"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              Tes Adzan
+            </button>
             <button
               type="button"
               onClick={handleUseGps}
@@ -212,10 +241,13 @@ export function JadwalView({ onToast }: JadwalViewProps) {
           ) : timings ? (
             PRAYER_LIST.map((p) => {
               const isNext = nextPrayer?.key === p.key && !nextPrayer.label.includes('Besok');
+              const supportsAdzan = ADZAN_KEYS.has(p.key as PrayerAlertKey);
+              const adzanKey = p.key as PrayerAlertKey;
+              const adzanOn = supportsAdzan && adzanSettings.enabled && adzanSettings.prayers[adzanKey];
               return (
                 <div
                   key={p.key}
-                  className={`flex items-center justify-between px-5 py-4 transition-colors ${
+                  className={`flex items-center justify-between gap-3 px-5 py-4 transition-colors ${
                     isNext ? 'bg-[var(--primary-soft)]' : ''
                   }`}
                 >
@@ -229,13 +261,48 @@ export function JadwalView({ onToast }: JadwalViewProps) {
                     </p>
                     <p className="text-[11.5px] text-[var(--ink-muted)]">{p.desc}</p>
                   </div>
-                  <p
-                    className={`text-[20px] font-extrabold tabular-nums ${
-                      isNext ? 'text-[var(--primary-ink)]' : 'text-[var(--ink)]'
-                    }`}
-                  >
-                    {cleanTime(timings[p.key])}
-                  </p>
+                  <div className="flex items-center gap-3">
+                    {supportsAdzan && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!adzanSettings.prayers[adzanKey] && getNotificationPermission() === 'default') {
+                            await requestPrayerNotificationPermission();
+                          }
+                          const nextVal = !adzanSettings.prayers[adzanKey];
+                          onChangeAdzanSettings({
+                            ...adzanSettings,
+                            enabled: nextVal ? true : adzanSettings.enabled,
+                            prayers: {
+                              ...adzanSettings.prayers,
+                              [adzanKey]: nextVal,
+                            },
+                          });
+                          onToast(
+                            nextVal
+                              ? `Adzan ${p.label} diaktifkan`
+                              : `Adzan ${p.label} dimatikan`
+                          );
+                        }}
+                        title={adzanOn ? `Matikan adzan ${p.label}` : `Aktifkan adzan ${p.label}`}
+                        aria-label={adzanOn ? `Matikan adzan ${p.label}` : `Aktifkan adzan ${p.label}`}
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+                          adzanOn
+                            ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {adzanOn ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
+                      </button>
+                    )}
+                    <p
+                      className={`text-[20px] font-extrabold tabular-nums ${
+                        isNext ? 'text-[var(--primary-ink)]' : 'text-[var(--ink)]'
+                      }`}
+                    >
+                      {cleanTime(timings[p.key])}
+                    </p>
+                  </div>
                 </div>
               );
             })

@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminPanelView } from './components/AdminPanelView';
+import { AdzanAlertManager } from './components/AdzanAlertManager';
 import { BekamView } from './components/BekamView';
+import {
+  readAdzanSettings,
+  writeAdzanSettings,
+  type AdzanSettings,
+} from './utils/adzan';
 import { DashboardHomeView } from './components/DashboardHomeView';
 import { DzikirView } from './components/DzikirView';
 import { GuideView, RamadhanView } from './components/GuideView';
@@ -475,6 +481,13 @@ export default function App() {
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [liveSearchOpen, setLiveSearchOpen] = useState(false);
   const [bookmarksModalOpen, setBookmarksModalOpen] = useState(false);
+  const [adzanSettings, setAdzanSettings] = useState<AdzanSettings>(() => readAdzanSettings());
+  const [adzanTestSignal, setAdzanTestSignal] = useState(0);
+  const [adzanStopSignal] = useState(0);
+
+  useEffect(() => {
+    writeAdzanSettings(adzanSettings);
+  }, [adzanSettings]);
   const [quizInitialMode, setQuizInitialMode] = useState<QuizMode>('mix');
   const [infoModal, setInfoModal] = useState<{
     open: boolean;
@@ -2154,6 +2167,8 @@ export default function App() {
             publisher={appConfig.publisher}
             onOpenPublisherPage={(page) => setPublisherModalPage(page)}
             onToast={showToast}
+            adzanEnabled={adzanSettings.enabled}
+            onTestAdzan={() => setAdzanTestSignal((n) => n + 1)}
           />
         )}
 
@@ -2354,7 +2369,14 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'jadwal' && <JadwalView onToast={showToast} />}
+        {activeTab === 'jadwal' && (
+          <JadwalView
+            onToast={showToast}
+            adzanSettings={adzanSettings}
+            onChangeAdzanSettings={setAdzanSettings}
+            onTestAdzan={() => setAdzanTestSignal((n) => n + 1)}
+          />
+        )}
 
         {activeTab === 'tasbih' && (
           <TasbihView
@@ -2590,10 +2612,21 @@ export default function App() {
             socialRefreshKey={socialRefreshKey}
             socialInitialSubTab={socialInitialSubTab}
             onToast={showToast}
+            adzanSettings={adzanSettings}
+            onChangeAdzanSettings={setAdzanSettings}
+            onTestAdzan={() => setAdzanTestSignal((n) => n + 1)}
           />
         )}
       </main>
       )}
+
+      <AdzanAlertManager
+        selectedCityId={selectedCityId}
+        settings={adzanSettings}
+        testSignal={adzanTestSignal}
+        stopSignal={adzanStopSignal}
+        onToast={showToast}
+      />
 
       {/* Modals */}
       <SurahModal
