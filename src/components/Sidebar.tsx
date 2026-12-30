@@ -222,9 +222,9 @@ export function Sidebar({
                 onClick={onOpenSearch}
                 aria-label="Cari ayat, doa, dzikir"
                 title="Cari ayat, doa, dzikir"
-                className="la-icon-tile la-tile-quran w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer"
+                className="la-soft-btn la-btn-search w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer active:scale-95"
               >
-                <Search className="w-[17px] h-[17px]" strokeWidth={2.4} />
+                <Search className="w-[18px] h-[18px]" />
               </button>
             )}
             {onOpenInbox && (
@@ -232,9 +232,11 @@ export function Sidebar({
                 type="button"
                 onClick={onOpenInbox}
                 aria-label="Pesan Langsung"
-                className="la-soft-btn relative w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer"
+                className="la-soft-btn la-btn-msg relative w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer active:scale-95"
               >
-                <MessageSquare className="w-[18px] h-[18px]" />
+                <MessageSquare
+                  className={`w-[18px] h-[18px] ${unreadDm > 0 ? 'animate-msg-wiggle' : ''}`}
+                />
                 {unreadDm > 0 && (
                   <span className="animate-badge-pulse-amber absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9px] font-extrabold flex items-center justify-center shadow">
                     {unreadDm > 99 ? '99+' : unreadDm}
@@ -247,9 +249,11 @@ export function Sidebar({
                 type="button"
                 onClick={onOpenNotifications}
                 aria-label="Notifikasi"
-                className="la-soft-btn relative w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer"
+                className="la-soft-btn la-btn-bell relative w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer active:scale-95"
               >
-                <Bell className="w-[18px] h-[18px]" />
+                <Bell
+                  className={`w-[18px] h-[18px] ${unreadNotif > 0 ? 'animate-bell-ring' : ''}`}
+                />
                 {unreadNotif > 0 && (
                   <span className="animate-badge-pulse-rose absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center shadow">
                     {unreadNotif > 99 ? '99+' : unreadNotif}
@@ -319,13 +323,11 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={() => handlePick(onOpenSearch)}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl neu-inset hover:border-[var(--primary)] text-left transition cursor-pointer group"
+                className="la-btn-search w-full flex items-center gap-2.5 px-3 py-2 rounded-xl neu-inset text-[var(--ink)] hover:border-teal-300/35 text-left transition cursor-pointer active:scale-[0.98] group"
                 aria-label="Cari ayat, doa, dzikir dan lainnya"
               >
-                <span className="la-icon-tile la-tile-quran w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
-                  <Search className="w-3.5 h-3.5" strokeWidth={2.5} />
-                </span>
-                <span className="flex-1 min-w-0 text-[12px] font-semibold text-[var(--ink-muted)] group-hover:text-[var(--ink)] truncate">
+                <Search className="w-3.5 h-3.5 shrink-0 text-[var(--primary-ink)]" />
+                <span className="flex-1 min-w-0 text-xs font-semibold text-[var(--ink-muted)] group-hover:text-[var(--ink)] truncate">
                   Cari ayat, doa, dzikir...
                 </span>
                 <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[9.5px] font-bold text-[var(--ink-muted)] shrink-0">
@@ -341,13 +343,15 @@ export function Sidebar({
                   <button
                     type="button"
                     onClick={() => handlePick(onOpenInbox)}
-                    className={`relative flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    className={`la-btn-msg relative flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-bold transition cursor-pointer active:scale-[0.97] ${
                       activeTab === 'inbox'
                         ? 'nav-item-active'
                         : 'neu-inset text-[var(--ink)] hover:border-teal-300/35'
                     }`}
                   >
-                    <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                    <MessageSquare
+                      className={`w-3.5 h-3.5 shrink-0 ${unreadDm > 0 ? 'animate-msg-wiggle' : ''}`}
+                    />
                     <span>Pesan</span>
                     {unreadDm > 0 && (
                       <span className="animate-badge-pulse-amber min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9px] font-extrabold flex items-center justify-center">
@@ -360,9 +364,11 @@ export function Sidebar({
                   <button
                     type="button"
                     onClick={() => handlePick(onOpenNotifications)}
-                    className="relative flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-bold neu-inset text-[var(--ink)] hover:border-amber-300/35 transition cursor-pointer"
+                    className="la-btn-bell relative flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-bold neu-inset text-[var(--ink)] hover:border-amber-300/35 transition cursor-pointer active:scale-[0.97]"
                   >
-                    <Bell className="w-3.5 h-3.5 shrink-0" />
+                    <Bell
+                      className={`w-3.5 h-3.5 shrink-0 ${unreadNotif > 0 ? 'animate-bell-ring' : ''}`}
+                    />
                     <span>Notif</span>
                     {unreadNotif > 0 && (
                       <span className="animate-badge-pulse-rose min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center">

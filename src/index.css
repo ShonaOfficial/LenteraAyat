@@ -1744,13 +1744,158 @@ html:is(.theme-liquid, .theme-blush, .theme-sage) .la-mini-player-surface {
   .animate-mini-player-in,
   .animate-bekam-panel-in,
   .animate-bekam-card-in,
-  .bekam-schedule-card-today {
+  .bekam-schedule-card-today,
+  .animate-bell-ring,
+  .animate-msg-wiggle {
     animation: none !important;
   }
   .bekam-schedule-card,
   .bekam-schedule-card::before,
-  .bekam-day-badge {
+  .bekam-day-badge,
+  .la-btn-bell svg,
+  .la-btn-msg svg,
+  .la-btn-search svg {
     transition: none !important;
+  }
+}
+
+/* Header icon animations: unread alerts & tactile touch/hover feedback */
+@keyframes bellRing {
+  0%, 58%, 100% {
+    transform: rotate(0deg);
+  }
+  64% {
+    transform: rotate(15deg);
+  }
+  70% {
+    transform: rotate(-13deg);
+  }
+  76% {
+    transform: rotate(10deg);
+  }
+  82% {
+    transform: rotate(-7deg);
+  }
+  88% {
+    transform: rotate(4deg);
+  }
+  94% {
+    transform: rotate(-2deg);
+  }
+}
+
+@keyframes bellTap {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  20% {
+    transform: rotate(16deg) scale(1.1);
+  }
+  42% {
+    transform: rotate(-14deg) scale(1.1);
+  }
+  64% {
+    transform: rotate(9deg) scale(1.06);
+  }
+  84% {
+    transform: rotate(-5deg) scale(1.03);
+  }
+}
+
+@keyframes msgWiggle {
+  0%, 60%, 100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  67% {
+    transform: translateY(-2.5px) rotate(-8deg) scale(1.08);
+  }
+  74% {
+    transform: translateY(0) rotate(8deg) scale(1.08);
+  }
+  81% {
+    transform: translateY(-1.5px) rotate(-5deg) scale(1.05);
+  }
+  88% {
+    transform: translateY(0) rotate(3deg) scale(1.02);
+  }
+}
+
+@keyframes msgTap {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  28% {
+    transform: translateY(-2px) rotate(-10deg) scale(1.12);
+  }
+  58% {
+    transform: translateY(0) rotate(9deg) scale(1.1);
+  }
+  82% {
+    transform: translateY(-1px) rotate(-4deg) scale(1.04);
+  }
+}
+
+@keyframes searchPop {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  30% {
+    transform: scale(1.18) rotate(-14deg);
+  }
+  62% {
+    transform: scale(1.12) rotate(10deg);
+  }
+  84% {
+    transform: scale(1.05) rotate(-4deg);
+  }
+}
+
+.animate-bell-ring {
+  transform-origin: 50% 10%;
+  animation: bellRing 3.2s ease-in-out infinite;
+}
+
+.animate-msg-wiggle {
+  transform-origin: 50% 70%;
+  animation: msgWiggle 3.4s ease-in-out infinite;
+}
+
+.la-btn-bell svg,
+.la-btn-msg svg,
+.la-btn-search svg {
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  will-change: transform;
+}
+
+.la-btn-bell svg {
+  transform-origin: 50% 10%;
+}
+.la-btn-msg svg {
+  transform-origin: 50% 70%;
+}
+.la-btn-search svg {
+  transform-origin: 48% 48%;
+}
+
+.la-btn-bell:active svg {
+  animation: bellTap 0.55s ease-out;
+}
+.la-btn-msg:active svg {
+  animation: msgTap 0.5s ease-out;
+}
+.la-btn-search:active svg {
+  animation: searchPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@media (hover: hover) {
+  .la-btn-bell:hover svg {
+    animation: bellTap 0.6s ease-out;
+  }
+  .la-btn-msg:hover svg {
+    animation: msgTap 0.52s ease-out;
+  }
+  .la-btn-search:hover svg {
+    animation: searchPop 0.48s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 }
 

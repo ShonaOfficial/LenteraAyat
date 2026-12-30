@@ -881,9 +881,7 @@ export function GlobalLiveSearchModal({
         {/* Top Live Search Input */}
         <div className="shrink-0 p-3.5 sm:p-4 border-b border-[var(--border-subtle)] bg-[var(--surface-strong)] space-y-3">
           <div className="flex items-center gap-2.5 rounded-2xl border-2 border-[var(--border-subtle)] focus-within:border-[var(--primary)] bg-[var(--surface)] px-3.5 py-2.5 transition">
-            <span className="la-icon-tile la-tile-quran w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
-              <Search className="w-4 h-4" strokeWidth={2.5} />
-            </span>
+            <Search className="w-[18px] h-[18px] text-[var(--primary-ink)] shrink-0" />
             <input
               ref={inputRef}
               type="text"
