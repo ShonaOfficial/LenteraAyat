@@ -13,6 +13,7 @@ import { IOSInstallModal } from './components/modals/IOSInstallModal';
 import { LoginModal } from './components/modals/LoginModal';
 import { NotificationsModal } from './components/modals/NotificationsModal';
 import { PublisherPageModal } from './components/modals/PublisherPageModal';
+import { GlobalLiveSearchModal } from './components/modals/GlobalLiveSearchModal';
 import { SearchModal } from './components/modals/SearchModal';
 import { ShareToProfileModal } from './components/modals/ShareToProfileModal';
 import { SurahModal } from './components/modals/SurahModal';
@@ -472,6 +473,7 @@ export default function App() {
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [surahModalOpen, setSurahModalOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [liveSearchOpen, setLiveSearchOpen] = useState(false);
   const [bookmarksModalOpen, setBookmarksModalOpen] = useState(false);
   const [quizInitialMode, setQuizInitialMode] = useState<QuizMode>('mix');
   const [infoModal, setInfoModal] = useState<{
@@ -479,6 +481,19 @@ export default function App() {
     mode: InfoModalMode;
     comingSoonTitle?: string;
   }>({ open: false, mode: 'support' });
+
+  // Global Ctrl+K / Cmd+K shortcut for live search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (showCover) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setLiveSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showCover]);
 
   useEffect(() => {
     if (!appConfig.seo) return;
@@ -2073,6 +2088,7 @@ export default function App() {
             }
             setNotificationsOpen(true);
           }}
+          onOpenSearch={() => setLiveSearchOpen(true)}
         />
       )}
 
@@ -2594,6 +2610,40 @@ export default function App() {
         currentSurah={currentSurah}
         onClose={() => setSearchModalOpen(false)}
         onJumpToAyat={(sNo, aNo) => loadSurah(sNo, aNo, false)}
+      />
+
+      <GlobalLiveSearchModal
+        open={liveSearchOpen}
+        surahList={surahList}
+        currentSurah={currentSurah}
+        doaItems={doaItems}
+        dzikirItems={dzikirItems}
+        onClose={() => setLiveSearchOpen(false)}
+        onJumpToAyat={(sNo, aNo) =>
+          guardMenuAccess('quran', () => {
+            loadSurah(sNo, aNo, false);
+          })
+        }
+        onOpenDoaOrDzikir={(kind, itemId) =>
+          guardMenuAccess(kind, () => {
+            setActiveTab(kind);
+            setSelectedSocialItemId(itemId || null);
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.set('tab', kind);
+              if (itemId) url.searchParams.set('item', itemId);
+              else url.searchParams.delete('item');
+              window.history.replaceState({}, '', url.toString());
+            } catch {
+              // Ignore history errors
+            }
+          })
+        }
+        onSelectTab={handleSelectTab}
+        onOpenSusunAyat={handleOpenSusunAyat}
+        onOpenQuiz={handleOpenQuiz}
+        onOpenRuqyah={handleOpenRuqyah}
+        onOpenSupport={handleOpenSupport}
       />
 
       <BookmarksModal

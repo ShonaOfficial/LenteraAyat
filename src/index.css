@@ -1754,5 +1754,13 @@ html:is(.theme-liquid, .theme-blush, .theme-sage) .la-mini-player-surface {
   }
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 
 

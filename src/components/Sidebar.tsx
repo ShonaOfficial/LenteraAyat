@@ -19,6 +19,7 @@ import {
   MessageSquare,
   Moon,
   ScrollText,
+  Search,
   Settings,
   Shield,
   ShieldCheck,
@@ -56,6 +57,7 @@ interface SidebarProps {
   unreadNotif?: number;
   onOpenInbox?: () => void;
   onOpenNotifications?: () => void;
+  onOpenSearch?: () => void;
 }
 
 interface NavRowProps {
@@ -168,6 +170,7 @@ export function Sidebar({
   unreadNotif = 0,
   onOpenInbox,
   onOpenNotifications,
+  onOpenSearch,
 }: SidebarProps) {
   const badgeMap = new Map<string, MenuBadge>();
   if (Array.isArray(menuOrder)) {
@@ -213,6 +216,17 @@ export function Sidebar({
           </button>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenSearch && (
+              <button
+                type="button"
+                onClick={onOpenSearch}
+                aria-label="Cari ayat, doa, dzikir"
+                title="Cari ayat, doa, dzikir"
+                className="la-icon-tile la-tile-quran w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer"
+              >
+                <Search className="w-[17px] h-[17px]" strokeWidth={2.4} />
+              </button>
+            )}
             {onOpenInbox && (
               <button
                 type="button"
@@ -299,6 +313,26 @@ export function Sidebar({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {/* Live Search Trigger */}
+            {onOpenSearch && (
+              <button
+                type="button"
+                onClick={() => handlePick(onOpenSearch)}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl neu-inset hover:border-[var(--primary)] text-left transition cursor-pointer group"
+                aria-label="Cari ayat, doa, dzikir dan lainnya"
+              >
+                <span className="la-icon-tile la-tile-quran w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
+                  <Search className="w-3.5 h-3.5" strokeWidth={2.5} />
+                </span>
+                <span className="flex-1 min-w-0 text-[12px] font-semibold text-[var(--ink-muted)] group-hover:text-[var(--ink)] truncate">
+                  Cari ayat, doa, dzikir...
+                </span>
+                <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[9.5px] font-bold text-[var(--ink-muted)] shrink-0">
+                  ⌘K
+                </kbd>
+              </button>
+            )}
 
             {/* Quick Actions: Inbox & Notifications */}
             {(onOpenInbox || onOpenNotifications) && (
