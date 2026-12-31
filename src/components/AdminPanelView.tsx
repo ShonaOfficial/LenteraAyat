@@ -263,6 +263,10 @@ export function AdminPanelView({
   const [qAyatFrom, setQAyatFrom] = useState<string>('');
   const [qAyatTo, setQAyatTo] = useState<string>('');
   const [qTargetDzikirId, setQTargetDzikirId] = useState<string>(DZIKIR_PRESETS[0]?.id || '');
+  const [qShareKind, setQShareKind] = useState<'any' | 'surah' | 'doa' | 'dzikir'>('any');
+  const [qShareItemId, setQShareItemId] = useState<string>('');
+  const [qSurahSearch, setQSurahSearch] = useState<string>('');
+  const [qShareItemSearch, setQShareItemSearch] = useState<string>('');
   const [qTargetValue, setQTargetValue] = useState<number>(5);
   const [qRewardXp, setQRewardXp] = useState<number>(80);
   const [qAutoSchedule, setQAutoSchedule] = useState<boolean>(true);
@@ -1739,6 +1743,35 @@ export function AdminPanelView({
             );
           };
 
+          const surahSearchTerm = qSurahSearch.trim().toLowerCase();
+          const filteredSurahOptions = surahSearchTerm
+            ? surahOptions.filter(
+                (s) =>
+                  String(s.nomor) === surahSearchTerm ||
+                  String(s.nomor).includes(surahSearchTerm) ||
+                  s.namaLatin.toLowerCase().includes(surahSearchTerm)
+              )
+            : surahOptions;
+
+          const shareCatalogPool =
+            qShareKind === 'doa' || qShareKind === 'dzikir'
+              ? mergedCatalog.filter((item) => !item.isHidden && item.resolvedKind === qShareKind)
+              : [];
+          const shareSearchTerm = qShareItemSearch.trim().toLowerCase();
+          const filteredShareCatalog = shareSearchTerm
+            ? shareCatalogPool.filter(
+                (item) =>
+                  item.title.toLowerCase().includes(shareSearchTerm) ||
+                  (item.category || '').toLowerCase().includes(shareSearchTerm) ||
+                  (item.latin || '').toLowerCase().includes(shareSearchTerm) ||
+                  (item.arti || '').toLowerCase().includes(shareSearchTerm)
+              )
+            : shareCatalogPool;
+          const selectedShareItem =
+            (qShareKind === 'doa' || qShareKind === 'dzikir') && qShareItemId
+              ? mergedCatalog.find((item) => item.id === qShareItemId)
+              : undefined;
+
           const isTimeCategory = (cat: QuestCategory) =>
             cat === 'murottal' || cat === 'surah' || cat === 'ruqyah';
 
@@ -1782,6 +1815,10 @@ export function AdminPanelView({
             setQAyatFrom('');
             setQAyatTo('');
             setQTargetDzikirId(DZIKIR_PRESETS[0]?.id || '');
+            setQShareKind('any');
+            setQShareItemId('');
+            setQSurahSearch('');
+            setQShareItemSearch('');
             setQTargetValue(5);
             setQRewardXp(80);
             setQAutoSchedule(true);
@@ -1805,6 +1842,10 @@ export function AdminPanelView({
             setQAyatFrom(q.targetAyatFrom ? String(q.targetAyatFrom) : '');
             setQAyatTo(q.targetAyatTo ? String(q.targetAyatTo) : '');
             setQTargetDzikirId(q.targetDzikirId || DZIKIR_PRESETS[0]?.id || '');
+            setQShareKind(q.targetShareKind || 'any');
+            setQShareItemId(q.targetItemId || '');
+            setQSurahSearch('');
+            setQShareItemSearch('');
             setQTargetValue(
               isTimeCategory(q.category) ? Math.max(1, Math.round(q.target / 60)) : q.target
             );
@@ -1834,27 +1875,44 @@ export function AdminPanelView({
               onToast('Pilih minimal 1 hari untuk jadwal otomatis');
               return;
             }
+            const isShareSurah = qCategory === 'share' && qShareKind === 'surah';
+            const isShareItem =
+              qCategory === 'share' && (qShareKind === 'doa' || qShareKind === 'dzikir');
+            if (isShareItem && !qShareItemId) {
+              onToast(
+                qShareKind === 'doa'
+                  ? 'Pilih doa yang harus dibagikan terlebih dahulu'
+                  : 'Pilih dzikir yang harus dibagikan terlebih dahulu'
+              );
+              return;
+            }
             const parsedFrom = Number(qAyatFrom) > 0 ? Math.floor(Number(qAyatFrom)) : undefined;
             const parsedTo =
               parsedFrom && Number(qAyatTo) >= parsedFrom ? Math.floor(Number(qAyatTo)) : parsedFrom;
-            const surahLabel =
-              qCategory === 'surah'
-                ? `QS. ${getSurahName(qTargetSurah)}${
-                    parsedFrom ? (parsedTo && parsedTo > parsedFrom ? ` : ${parsedFrom}-${parsedTo}` : ` : ${parsedFrom}`) : ''
-                  }`
-                : '';
+            const usesSurahTarget = qCategory === 'surah' || isShareSurah;
+            const surahLabel = usesSurahTarget
+              ? `QS. ${getSurahName(qTargetSurah)}${
+                  parsedFrom ? (parsedTo && parsedTo > parsedFrom ? ` : ${parsedFrom}-${parsedTo}` : ` : ${parsedFrom}`) : ''
+                }`
+              : '';
             const dzikirObj =
               qCategory === 'dzikir_item'
                 ? DZIKIR_PRESETS.find((d) => d.id === qTargetDzikirId)
                 : undefined;
-            const targetLabel =
-              qCategory === 'surah'
-                ? surahLabel
+            const shareItemObj = isShareItem
+              ? mergedCatalog.find((item) => item.id === qShareItemId)
+              : undefined;
+            const targetLabel = usesSurahTarget
+              ? surahLabel
+              : isShareItem
+                ? shareItemObj?.title || (qShareKind === 'doa' ? 'Doa Pilihan' : 'Dzikir Pilihan')
                 : qCategory === 'dzikir_item'
                   ? dzikirObj?.title || 'Dzikir Pilihan'
                   : qCategory === 'ruqyah'
                     ? 'Audio Ruqyah'
-                    : undefined;
+                    : qCategory === 'share'
+                      ? 'Bebas'
+                      : undefined;
             const numericTarget = isTimeCategory(qCategory)
               ? Math.max(1, Math.floor(Number(qTargetValue) || 1)) * 60
               : Math.max(1, Math.floor(Number(qTargetValue) || 1));
@@ -1868,16 +1926,24 @@ export function AdminPanelView({
                 qDesc.trim() ||
                 (qCategory === 'surah'
                   ? `Dengarkan ${surahLabel} selama ${qTargetValue} menit`
-                  : qCategory === 'ruqyah'
-                    ? `Dengarkan audio Ruqyah selama ${qTargetValue} menit`
-                    : qCategory === 'dzikir_item'
-                      ? `Baca ${dzikirObj?.title || 'dzikir ini'} sebanyak ${qTargetValue}x`
-                      : cleanTitle),
+                  : isShareSurah
+                    ? `Bagikan ${surahLabel} sebanyak ${qTargetValue}x`
+                    : isShareItem
+                      ? `Bagikan "${shareItemObj?.title || (qShareKind === 'doa' ? 'doa pilihan' : 'dzikir pilihan')}" sebanyak ${qTargetValue}x`
+                      : qCategory === 'ruqyah'
+                        ? `Dengarkan audio Ruqyah selama ${qTargetValue} menit`
+                        : qCategory === 'dzikir_item'
+                          ? `Baca ${dzikirObj?.title || 'dzikir ini'} sebanyak ${qTargetValue}x`
+                          : qCategory === 'share'
+                            ? `Bagikan kebaikan sebanyak ${qTargetValue}x`
+                            : cleanTitle),
               target: numericTarget,
               rewardXp: Math.max(5, Math.floor(Number(qRewardXp) || 50)),
-              targetSurah: qCategory === 'surah' ? qTargetSurah : undefined,
-              targetAyatFrom: qCategory === 'surah' ? parsedFrom : undefined,
-              targetAyatTo: qCategory === 'surah' ? parsedTo : undefined,
+              targetShareKind: qCategory === 'share' ? qShareKind : undefined,
+              targetSurah: usesSurahTarget ? qTargetSurah : undefined,
+              targetAyatFrom: usesSurahTarget ? parsedFrom : undefined,
+              targetAyatTo: usesSurahTarget ? parsedTo : undefined,
+              targetItemId: isShareItem ? qShareItemId : undefined,
               targetDzikirId: qCategory === 'dzikir_item' ? qTargetDzikirId : undefined,
               targetLabel,
               autoSchedule: qAutoSchedule && qScheduleDays.length > 0 && qScheduleDays.length < 7,
@@ -2216,50 +2282,253 @@ export function AdminPanelView({
                       </label>
                     </div>
 
-                    {qCategory === 'surah' && (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3">
-                        <label className="block space-y-1 sm:col-span-1">
-                          <span className="text-[11px] font-bold text-[var(--ink)]">Pilih Surah</span>
-                          <select
-                            value={qTargetSurah}
-                            onChange={(e) => setQTargetSurah(Number(e.target.value))}
-                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold text-[var(--ink)]"
-                          >
-                            {surahOptions.map((s) => (
-                              <option key={s.nomor} value={s.nomor}>
-                                {s.nomor}. {s.namaLatin}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="block space-y-1">
-                          <span className="text-[11px] font-bold text-[var(--ink)]">
-                            Ayat Mulai (opsional)
+                    {qCategory === 'share' && (
+                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3 space-y-2.5">
+                        <div>
+                          <p className="text-[11px] font-bold text-[var(--ink)]">
+                            Target Konten yang Dibagikan
+                          </p>
+                          <p className="text-[10.5px] text-[var(--ink-muted)]">
+                            Pilih apakah quest menghitung semua share atau khusus Surah/Ayat, Doa, atau Dzikir tertentu.
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {(
+                            [
+                              { id: 'any', label: 'Bebas' },
+                              { id: 'surah', label: 'Surah / Ayat' },
+                              { id: 'doa', label: 'Doa' },
+                              { id: 'dzikir', label: 'Dzikir' },
+                            ] as const
+                          ).map((opt) => {
+                            const active = qShareKind === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setQShareKind(opt.id);
+                                  if (opt.id !== qShareKind) {
+                                    setQShareItemId('');
+                                    setQShareItemSearch('');
+                                  }
+                                }}
+                                className={`px-2.5 py-2 rounded-xl text-[11px] font-bold border cursor-pointer transition ${
+                                  active
+                                    ? 'bg-[var(--primary)] text-white border-[var(--primary)]'
+                                    : 'bg-[var(--surface)] text-[var(--ink)] border-[var(--border-subtle)] hover:border-[var(--primary)]/50'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {(qCategory === 'surah' || (qCategory === 'share' && qShareKind === 'surah')) && (
+                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3 space-y-3">
+                        <div className="space-y-1.5">
+                          <span className="text-[11px] font-bold text-[var(--ink)] block">
+                            {qCategory === 'share' ? 'Cari & Pilih Surah yang Dibagikan' : 'Cari & Pilih Surah'}
                           </span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={286}
-                            value={qAyatFrom}
-                            onChange={(e) => setQAyatFrom(e.target.value)}
-                            placeholder="Kosong = seluruh surah"
-                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--ink)] tabular-nums"
-                          />
-                        </label>
-                        <label className="block space-y-1">
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={qSurahSearch}
+                              onChange={(e) => setQSurahSearch(e.target.value)}
+                              placeholder="Cari nama atau nomor surah (mis. Al-Mulk atau 67)..."
+                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] pl-8 pr-8 py-2 text-xs text-[var(--ink)] focus:outline-none focus:border-[var(--primary)]"
+                            />
+                            {qSurahSearch && (
+                              <button
+                                type="button"
+                                onClick={() => setQSurahSearch('')}
+                                aria-label="Hapus pencarian surah"
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          {surahSearchTerm && (
+                            <div className="max-h-36 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] divide-y divide-[var(--border-subtle)]">
+                              {filteredSurahOptions.length === 0 ? (
+                                <p className="px-3 py-2 text-[11px] text-[var(--ink-muted)]">
+                                  Surah tidak ditemukan.
+                                </p>
+                              ) : (
+                                filteredSurahOptions.slice(0, 20).map((s) => {
+                                  const selected = s.nomor === qTargetSurah;
+                                  return (
+                                    <button
+                                      key={s.nomor}
+                                      type="button"
+                                      onClick={() => {
+                                        setQTargetSurah(s.nomor);
+                                        setQSurahSearch('');
+                                      }}
+                                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between cursor-pointer transition ${
+                                        selected
+                                          ? 'bg-[var(--primary)]/12 text-[var(--primary-ink)] font-bold'
+                                          : 'text-[var(--ink)] hover:bg-[var(--surface-strong)]'
+                                      }`}
+                                    >
+                                      <span>
+                                        {s.nomor}. {s.namaLatin}
+                                      </span>
+                                      {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                                    </button>
+                                  );
+                                })
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <label className="block space-y-1 sm:col-span-1">
+                            <span className="text-[11px] font-bold text-[var(--ink)]">Surah Terpilih</span>
+                            <select
+                              value={qTargetSurah}
+                              onChange={(e) => setQTargetSurah(Number(e.target.value))}
+                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold text-[var(--ink)]"
+                            >
+                              {surahOptions.map((s) => (
+                                <option key={s.nomor} value={s.nomor}>
+                                  {s.nomor}. {s.namaLatin}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="block space-y-1">
+                            <span className="text-[11px] font-bold text-[var(--ink)]">
+                              Ayat Mulai (opsional)
+                            </span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={286}
+                              value={qAyatFrom}
+                              onChange={(e) => setQAyatFrom(e.target.value)}
+                              placeholder="Kosong = seluruh surah"
+                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--ink)] tabular-nums"
+                            />
+                          </label>
+                          <label className="block space-y-1">
+                            <span className="text-[11px] font-bold text-[var(--ink)]">
+                              Ayat Selesai (opsional)
+                            </span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={286}
+                              value={qAyatTo}
+                              onChange={(e) => setQAyatTo(e.target.value)}
+                              placeholder="Mis. 10 atau 255"
+                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--ink)] tabular-nums"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
+                    {qCategory === 'share' && (qShareKind === 'doa' || qShareKind === 'dzikir') && (
+                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] font-bold text-[var(--ink)]">
-                            Ayat Selesai (opsional)
+                            {qShareKind === 'doa' ? 'Cari & Pilih Doa' : 'Cari & Pilih Dzikir'}
                           </span>
+                          <span className="text-[10.5px] font-semibold text-[var(--ink-muted)]">
+                            {filteredShareCatalog.length} ditemukan
+                          </span>
+                        </div>
+
+                        {selectedShareItem && (
+                          <div className="rounded-xl border border-[var(--primary)]/35 bg-[var(--primary)]/8 px-3 py-2 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-extrabold text-[var(--primary-ink)] truncate">
+                                Terpilih: {selectedShareItem.title}
+                              </p>
+                              {selectedShareItem.category && (
+                                <p className="text-[10.5px] text-[var(--ink-muted)] truncate">
+                                  {selectedShareItem.category}
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setQShareItemId('')}
+                              className="text-[10.5px] font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] shrink-0 cursor-pointer"
+                            >
+                              Ganti
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
-                            type="number"
-                            min={1}
-                            max={286}
-                            value={qAyatTo}
-                            onChange={(e) => setQAyatTo(e.target.value)}
-                            placeholder="Mis. 10 atau 255"
-                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--ink)] tabular-nums"
+                            type="text"
+                            value={qShareItemSearch}
+                            onChange={(e) => setQShareItemSearch(e.target.value)}
+                            placeholder={
+                              qShareKind === 'doa'
+                                ? 'Cari judul doa, latin, atau arti...'
+                                : 'Cari judul dzikir, latin, atau arti...'
+                            }
+                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] pl-8 pr-8 py-2 text-xs text-[var(--ink)] focus:outline-none focus:border-[var(--primary)]"
                           />
-                        </label>
+                          {qShareItemSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setQShareItemSearch('')}
+                              aria-label="Hapus pencarian"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="max-h-52 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] divide-y divide-[var(--border-subtle)]">
+                          {filteredShareCatalog.length === 0 ? (
+                            <p className="px-3 py-3 text-[11px] text-[var(--ink-muted)] text-center">
+                              Tidak ada {qShareKind === 'doa' ? 'doa' : 'dzikir'} yang cocok.
+                            </p>
+                          ) : (
+                            filteredShareCatalog.slice(0, 40).map((item) => {
+                              const selected = item.id === qShareItemId;
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  onClick={() => setQShareItemId(item.id)}
+                                  className={`w-full px-3 py-2 text-left flex items-start justify-between gap-2 cursor-pointer transition ${
+                                    selected
+                                      ? 'bg-[var(--primary)]/12 text-[var(--primary-ink)]'
+                                      : 'text-[var(--ink)] hover:bg-[var(--surface-strong)]'
+                                  }`}
+                                >
+                                  <div className="min-w-0 space-y-0.5">
+                                    <p className={`text-xs truncate ${selected ? 'font-extrabold' : 'font-bold'}`}>
+                                      {item.title}
+                                    </p>
+                                    <p className="text-[10.5px] text-[var(--ink-muted)] line-clamp-1">
+                                      {item.category ? `${item.category} · ` : ''}
+                                      {item.arti || item.latin || ''}
+                                    </p>
+                                  </div>
+                                  {selected && (
+                                    <Check className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--primary-ink)]" />
+                                  )}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
                       </div>
                     )}
 

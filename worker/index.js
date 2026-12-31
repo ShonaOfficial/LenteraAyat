@@ -1410,9 +1410,19 @@ function sanitizeWorkerQuestDefinition(raw, idx = 0) {
   const rawId = String(raw.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   const id = rawId || `custom_q_${Date.now()}_${idx}`;
 
+  const rawShareKind = String(raw.targetShareKind || '');
+  const targetShareKind =
+    category === 'share'
+      ? rawShareKind === 'surah' || rawShareKind === 'doa' || rawShareKind === 'dzikir'
+        ? rawShareKind
+        : 'any'
+      : undefined;
+
+  const allowSurah =
+    category === 'surah' || (category === 'share' && targetShareKind === 'surah');
   const rawSurah = Math.floor(Number(raw.targetSurah));
   const targetSurah =
-    category === 'surah' && Number.isFinite(rawSurah) && rawSurah >= 1 && rawSurah <= 114
+    allowSurah && Number.isFinite(rawSurah) && rawSurah >= 1 && rawSurah <= 114
       ? rawSurah
       : undefined;
 
@@ -1431,6 +1441,11 @@ function sanitizeWorkerQuestDefinition(raw, idx = 0) {
   const targetDzikirId =
     category === 'dzikir_item'
       ? String(raw.targetDzikirId || '').trim().slice(0, 80) || undefined
+      : undefined;
+
+  const targetItemId =
+    category === 'share' && (targetShareKind === 'doa' || targetShareKind === 'dzikir')
+      ? String(raw.targetItemId || '').trim().slice(0, 120) || undefined
       : undefined;
 
   const targetLabel = String(raw.targetLabel || '').trim().slice(0, 90) || undefined;
@@ -1459,6 +1474,8 @@ function sanitizeWorkerQuestDefinition(raw, idx = 0) {
     targetAyatFrom,
     targetAyatTo,
     targetDzikirId,
+    targetShareKind,
+    targetItemId,
     targetLabel,
     scheduleDays,
     autoSchedule,
@@ -1490,6 +1507,8 @@ function sanitizeLevelingConfig(raw) {
         clean.targetAyatFrom || '',
         clean.targetAyatTo || clean.targetAyatFrom || '',
         (clean.targetDzikirId || '').trim().toLowerCase(),
+        clean.targetShareKind || '',
+        (clean.targetItemId || '').trim().toLowerCase(),
         clean.target,
         daysKey,
         clean.startTime || '',

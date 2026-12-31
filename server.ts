@@ -1536,6 +1536,8 @@ interface StoredQuestDefinition {
   targetAyatFrom?: number;
   targetAyatTo?: number;
   targetDzikirId?: string;
+  targetShareKind?: 'any' | 'surah' | 'doa' | 'dzikir';
+  targetItemId?: string;
   targetLabel?: string;
   scheduleDays?: number[];
   autoSchedule?: boolean;
@@ -1610,9 +1612,19 @@ function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefini
   const rawId = String(obj.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   const id = rawId || `custom_q_${Date.now()}_${idx}`;
 
+  const rawShareKind = String(obj.targetShareKind || '');
+  const targetShareKind: StoredQuestDefinition['targetShareKind'] =
+    category === 'share'
+      ? rawShareKind === 'surah' || rawShareKind === 'doa' || rawShareKind === 'dzikir'
+        ? rawShareKind
+        : 'any'
+      : undefined;
+
+  const allowSurah =
+    category === 'surah' || (category === 'share' && targetShareKind === 'surah');
   const rawSurah = Math.floor(Number(obj.targetSurah));
   const targetSurah =
-    category === 'surah' && Number.isFinite(rawSurah) && rawSurah >= 1 && rawSurah <= 114
+    allowSurah && Number.isFinite(rawSurah) && rawSurah >= 1 && rawSurah <= 114
       ? rawSurah
       : undefined;
 
@@ -1631,6 +1643,11 @@ function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefini
   const targetDzikirId =
     category === 'dzikir_item'
       ? String(obj.targetDzikirId || '').trim().slice(0, 80) || undefined
+      : undefined;
+
+  const targetItemId =
+    category === 'share' && (targetShareKind === 'doa' || targetShareKind === 'dzikir')
+      ? String(obj.targetItemId || '').trim().slice(0, 120) || undefined
       : undefined;
 
   const targetLabel = String(obj.targetLabel || '').trim().slice(0, 90) || undefined;
@@ -1660,6 +1677,8 @@ function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefini
     targetAyatFrom,
     targetAyatTo,
     targetDzikirId,
+    targetShareKind,
+    targetItemId,
     targetLabel,
     scheduleDays,
     autoSchedule,
@@ -1691,6 +1710,8 @@ function sanitizeLevelingConfig(raw: unknown): AppLevelingConfig {
         clean.targetAyatFrom || '',
         clean.targetAyatTo || clean.targetAyatFrom || '',
         (clean.targetDzikirId || '').trim().toLowerCase(),
+        clean.targetShareKind || '',
+        (clean.targetItemId || '').trim().toLowerCase(),
         clean.target,
         daysKey,
         clean.startTime || '',

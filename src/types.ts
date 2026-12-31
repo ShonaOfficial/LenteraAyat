@@ -474,6 +474,10 @@ export interface QuestDefinition {
   targetAyatFrom?: number;
   targetAyatTo?: number;
   targetDzikirId?: string;
+  /** Target spesifik untuk kategori 'share': bebas, surah/ayat, doa, atau dzikir */
+  targetShareKind?: 'any' | 'surah' | 'doa' | 'dzikir';
+  /** ID Doa atau Dzikir yang wajib dibagikan untuk kategori 'share' */
+  targetItemId?: string;
   targetLabel?: string;
   /** 0 = Minggu, 1 = Senin, ..., 6 = Sabtu. Kosong / 7 hari = setiap hari. */
   scheduleDays?: number[];
@@ -498,6 +502,9 @@ export interface UserQuestState {
   dailyLikes?: Record<string, number>;
   dailyShares?: Record<string, number>;
   dailyComments?: Record<string, number>;
+  dailyShareSurah?: Record<string, Record<string, number>>;
+  dailyShareAyat?: Record<string, Record<string, number>>;
+  dailyShareById?: Record<string, Record<string, number>>;
   updatedAt: number;
 }
 

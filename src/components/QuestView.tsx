@@ -58,6 +58,8 @@ interface QuestViewProps {
   onNavigateTab: (tab: TabId) => void;
   onOpenSurah?: (surahNo: number, ayatNo?: number) => void;
   onOpenDzikirPreset?: (presetId: string) => void;
+  onOpenDoa?: (doaId: string) => void;
+  onOpenDzikirItem?: (dzikirId: string) => void;
   onOpenProfile?: () => void;
   onRequireLogin: () => void;
   onBack: () => void;
@@ -127,6 +129,8 @@ export function QuestView({
   onNavigateTab,
   onOpenSurah,
   onOpenDzikirPreset,
+  onOpenDoa,
+  onOpenDzikirItem,
   onOpenProfile,
   onRequireLogin,
   onBack,
@@ -230,7 +234,21 @@ export function QuestView({
     } else if (def.category === 'like' || def.category === 'comment') {
       onNavigateTab('doa');
     } else if (def.category === 'share') {
-      onNavigateTab('home');
+      if (def.targetShareKind === 'surah' && def.targetSurah && onOpenSurah) {
+        onOpenSurah(def.targetSurah, def.targetAyatFrom || 1);
+      } else if (def.targetShareKind === 'doa' && def.targetItemId && onOpenDoa) {
+        onOpenDoa(def.targetItemId);
+      } else if (def.targetShareKind === 'dzikir' && def.targetItemId) {
+        if (onOpenDzikirItem) onOpenDzikirItem(def.targetItemId);
+        else if (onOpenDzikirPreset) onOpenDzikirPreset(def.targetItemId);
+        else onNavigateTab('dzikir');
+      } else if (def.targetShareKind === 'doa') {
+        onNavigateTab('doa');
+      } else if (def.targetShareKind === 'dzikir') {
+        onNavigateTab('dzikir');
+      } else {
+        onNavigateTab('home');
+      }
     } else if (!isLoggedIn) {
       onRequireLogin();
     }
@@ -243,7 +261,12 @@ export function QuestView({
     if (def.category === 'murottal') return 'Putar Murottal';
     if (def.category === 'like') return 'Buka Doa & Kiriman';
     if (def.category === 'comment') return 'Tulis Komentar';
-    if (def.category === 'share') return 'Bagikan Ayat';
+    if (def.category === 'share') {
+      if (def.targetShareKind === 'surah') return def.targetSurah ? 'Bagikan Ayat' : 'Bagikan Kebaikan';
+      if (def.targetShareKind === 'doa') return 'Bagikan Doa';
+      if (def.targetShareKind === 'dzikir') return 'Bagikan Dzikir';
+      return 'Bagikan Ayat';
+    }
     return isLoggedIn ? 'Sedang Aktif' : 'Masuk Akun';
   };
 

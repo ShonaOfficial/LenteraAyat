@@ -2219,6 +2219,8 @@ export function MushafView({
             latin: shareAyatTarget.teksLatin,
             translation: shareAyatTarget.teksIndonesia,
             kind: 'ayat',
+            surahNo: surah.nomor,
+            ayatNo: shareAyatTarget.nomorAyat,
             url: shareUrl,
           });
         }}

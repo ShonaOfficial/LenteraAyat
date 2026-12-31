@@ -15,6 +15,9 @@ export interface QuoteCardData {
   latin?: string;
   translation: string;
   kind?: 'ayat' | 'doa' | 'dzikir';
+  surahNo?: number;
+  ayatNo?: number;
+  itemId?: string;
   url?: string;
 }
 
@@ -660,7 +663,12 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
           text: `${quote.source}\n\n${quote.translation}\n\n${creditLine}`,
           files: [file],
         });
-        emitQuestActivity('share', 1);
+        emitQuestActivity('share', 1, {
+          kind: quote.kind,
+          surahNo: quote.surahNo,
+          ayatNo: quote.ayatNo,
+          itemId: quote.itemId,
+        });
         return;
       } catch (err) {
         if ((err as DOMException)?.name === 'AbortError') return;
