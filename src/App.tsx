@@ -3233,7 +3233,7 @@ export default function App() {
           role="status"
           aria-live="polite"
           onClick={() => setToastMsg(null)}
-          className="animate-notif-slide-in fixed top-[max(4.75rem,calc(env(safe-area-inset-top)+4.15rem))] lg:top-4 left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:right-5 z-[115] max-w-[92vw] sm:max-w-sm cursor-pointer"
+          className="animate-notif-slide-in fixed top-[max(4.75rem,calc(env(safe-area-inset-top)+4.15rem))] lg:top-4 left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:right-5 z-[115] w-[calc(100%-2rem)] max-w-sm lg:w-auto lg:min-w-[260px] cursor-pointer"
         >
           <div className="flex items-center gap-2.5 rounded-2xl bg-[#073026]/95 text-white border border-amber-300/55 px-4 py-2.5 text-xs font-semibold shadow-2xl backdrop-blur-md">
             {/tercapai|masyaallah|alhamdulillah|khatam|selesai|selamat/i.test(toastMsg) ? (
@@ -3245,7 +3245,7 @@ export default function App() {
                 <Bell className="w-3.5 h-3.5" />
               </span>
             )}
-            <span className="leading-snug">{toastMsg}</span>
+            <span className="flex-1 min-w-0 leading-snug break-words">{toastMsg}</span>
             <button
               type="button"
               onClick={(e) => {

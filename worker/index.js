@@ -729,7 +729,6 @@ async function ensureSchema(db) {
       PRIMARY KEY (user_id, id),
       FOREIGN KEY (user_id) REFERENCES la_users(id) ON DELETE CASCADE
     )`,
-    `CREATE INDEX IF NOT EXISTS idx_la_custom_dzikir_visibility ON la_custom_dzikir(visibility, created_at)`,
     `CREATE TABLE IF NOT EXISTS la_global_stats (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       total_dzikir INTEGER NOT NULL DEFAULT 0,
@@ -954,6 +953,18 @@ async function ensureSchema(db) {
     await db.prepare("ALTER TABLE la_custom_dzikir ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'").run();
   } catch {
     // Column already exists
+  }
+  try {
+    await db.prepare("ALTER TABLE la_profile_photos ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'").run();
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db
+      .prepare('CREATE INDEX IF NOT EXISTS idx_la_custom_dzikir_visibility ON la_custom_dzikir(visibility, created_at)')
+      .run();
+  } catch {
+    // Index already exists or skipped
   }
   schemaInitialized = true;
 }
