@@ -158,14 +158,32 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
   };
 }
 
+export function getQuestDedupeKey(q: Partial<QuestDefinition>): string {
+  const title = String(q.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const period = q.period === 'weekly' ? 'weekly' : 'daily';
+  const category = String(q.category || '');
+  const surah = q.targetSurah ? String(q.targetSurah) : '';
+  const from = q.targetAyatFrom ? String(q.targetAyatFrom) : '';
+  const to = q.targetAyatTo ? String(q.targetAyatTo) : from;
+  const dzikirId = String(q.targetDzikirId || '').trim().toLowerCase();
+  const target = String(Math.floor(Number(q.target) || 0));
+  const days = q.autoSchedule ? sanitizeScheduleDays(q.scheduleDays).join(',') : 'all';
+  const startTime = sanitizeQuestStartTime(q.startTime) || '';
+  return [title, period, category, surah, from, to, dzikirId, target, days, startTime].join('|');
+}
+
 export function sanitizeCustomQuests(raw: unknown): QuestDefinition[] {
   if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
+  const seenIds = new Set<string>();
+  const seenKeys = new Set<string>();
   const out: QuestDefinition[] = [];
   for (let i = 0; i < Math.min(raw.length, 60); i += 1) {
     const clean = sanitizeQuestDefinition(raw[i], i);
-    if (!clean || seen.has(clean.id)) continue;
-    seen.add(clean.id);
+    if (!clean) continue;
+    const key = getQuestDedupeKey(clean);
+    if (seenIds.has(clean.id) || seenKeys.has(key)) continue;
+    seenIds.add(clean.id);
+    seenKeys.add(key);
     out.push(clean);
   }
   return out;

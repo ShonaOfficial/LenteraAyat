@@ -68,6 +68,7 @@ import {
   formatQuestScheduleLabel,
   formatQuestStartTimeLabel,
   formatQuestUnitValue,
+  getQuestDedupeKey,
   QUEST_DEFINITIONS,
   sanitizeLevelingConfig,
   sanitizeQuestDefinition,
@@ -1891,6 +1892,14 @@ export function AdminPanelView({
             if (!built) return;
 
             const prevList = leveling.customQuests || [];
+            const builtKey = getQuestDedupeKey(built);
+            const hasDuplicate = prevList.some(
+              (item) => item.id !== editingQuestId && getQuestDedupeKey(item) === builtKey
+            );
+            if (hasDuplicate) {
+              onToast(`Quest "${built.title}" dengan pengaturan yang sama sudah ada`);
+              return;
+            }
             const nextList = editingQuestId
               ? prevList.map((item) => (item.id === editingQuestId ? built : item))
               : [built, ...prevList];
@@ -1914,9 +1923,15 @@ export function AdminPanelView({
               createdAt: Date.now(),
             });
             if (!built) return;
+            const prevList = leveling.customQuests || [];
+            const builtKey = getQuestDedupeKey(built);
+            if (prevList.some((item) => getQuestDedupeKey(item) === builtKey)) {
+              onToast(`Quest "${built.title}" sudah ada di daftar`);
+              return;
+            }
             const nextCfg: AppLevelingConfig = {
               ...leveling,
-              customQuests: [built, ...(leveling.customQuests || [])],
+              customQuests: [built, ...prevList],
             };
             setLeveling(nextCfg);
             await persistLeveling(nextCfg, `Template quest "${built.title}" ditambahkan`);
@@ -2062,17 +2077,28 @@ export function AdminPanelView({
                           scheduleDays: [0, 6],
                         },
                       },
-                    ].map((item) => (
-                      <button
-                        key={item.label}
-                        type="button"
-                        disabled={saving}
-                        onClick={() => handleQuickTemplate(item.tpl)}
-                        className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-[var(--surface)] hover:bg-[var(--primary-soft)] text-[var(--ink)] hover:text-[var(--primary-ink)] border border-[var(--border-subtle)] cursor-pointer transition disabled:opacity-50"
-                      >
-                        + {item.label}
-                      </button>
-                    ))}
+                    ].map((item) => {
+                      const alreadyExists = customQuestsList.some(
+                        (existing) => getQuestDedupeKey(existing) === getQuestDedupeKey(item.tpl)
+                      );
+                      return (
+                        <button
+                          key={item.label}
+                          type="button"
+                          disabled={saving || alreadyExists}
+                          onClick={() => handleQuickTemplate(item.tpl)}
+                          title={alreadyExists ? 'Template ini sudah ditambahkan' : `Tambahkan ${item.label}`}
+                          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                            alreadyExists
+                              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 cursor-not-allowed opacity-80'
+                              : 'bg-[var(--surface)] hover:bg-[var(--primary-soft)] text-[var(--ink)] hover:text-[var(--primary-ink)] border-[var(--border-subtle)] cursor-pointer disabled:opacity-50'
+                          }`}
+                        >
+                          {alreadyExists ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+                          {item.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
