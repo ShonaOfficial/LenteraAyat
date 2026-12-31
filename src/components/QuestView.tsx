@@ -5,11 +5,16 @@ import {
   BookOpen,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CircleDot,
   Clock,
   Headphones,
+  Heart,
   Lock,
   LogIn,
+  MessageCircle,
+  Share2,
   ShieldCheck,
   Sparkles,
   Trophy,
@@ -24,6 +29,7 @@ import type {
   TasbihState,
   UserQuestState,
 } from '../types';
+import { getLevelFrameStyle, LEVEL_FRAME_SHOWCASE_LEVELS } from '../utils/levelFrames';
 import {
   computeLevelProgress,
   computeQuestMetrics,
@@ -39,6 +45,7 @@ import {
   isQuestClaimed,
   isQuestTimeLocked,
 } from '../utils/quests';
+import { LevelAvatarFrame } from './LevelAvatarFrame';
 
 interface QuestViewProps {
   questState: UserQuestState;
@@ -92,6 +99,21 @@ const CATEGORY_META: Record<
     tileClass: 'la-tile-plum',
     Icon: ShieldCheck,
   },
+  like: {
+    label: 'Like',
+    tileClass: 'la-tile-rose',
+    Icon: Heart,
+  },
+  comment: {
+    label: 'Komentar',
+    tileClass: 'la-tile-steel',
+    Icon: MessageCircle,
+  },
+  share: {
+    label: 'Berbagi',
+    tileClass: 'la-tile-caramel',
+    Icon: Share2,
+  },
 };
 
 export function QuestView({
@@ -110,6 +132,7 @@ export function QuestView({
   onBack,
 }: QuestViewProps) {
   const [filter, setFilter] = useState<QuestFilter>('all');
+  const [showFrameGallery, setShowFrameGallery] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   useEffect(() => {
@@ -204,6 +227,10 @@ export function QuestView({
       onNavigateTab('tasbih');
     } else if (def.category === 'murottal' || def.category === 'surah') {
       onNavigateTab('quran');
+    } else if (def.category === 'like' || def.category === 'comment') {
+      onNavigateTab('doa');
+    } else if (def.category === 'share') {
+      onNavigateTab('home');
     } else if (!isLoggedIn) {
       onRequireLogin();
     }
@@ -214,6 +241,9 @@ export function QuestView({
     if (def.category === 'ruqyah') return 'Buka Ruqyah';
     if (def.category === 'dzikir' || def.category === 'dzikir_item') return 'Buka Tasbih';
     if (def.category === 'murottal') return 'Putar Murottal';
+    if (def.category === 'like') return 'Buka Doa & Kiriman';
+    if (def.category === 'comment') return 'Tulis Komentar';
+    if (def.category === 'share') return 'Bagikan Ayat';
     return isLoggedIn ? 'Sedang Aktif' : 'Masuk Akun';
   };
 
@@ -425,25 +455,29 @@ export function QuestView({
           <div className="relative space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <div
-                  className="w-14 h-14 sm:w-20 sm:h-20 rounded-2xl sm:rounded-3xl flex flex-col items-center justify-center shrink-0 border-2 border-amber-300/75 shadow-lg"
-                  style={{
-                    background: 'linear-gradient(145deg, #d97706 0%, #f59e0b 48%, #b45309 100%)',
-                    color: '#fffbeb',
-                  }}
-                >
-                  <span className="text-[9px] font-extrabold uppercase tracking-wider opacity-90 leading-none">
-                    Level
-                  </span>
-                  <span className="text-xl sm:text-3xl font-black leading-none mt-0.5 tabular-nums">
-                    {levelInfo.level}
-                  </span>
-                </div>
+                <LevelAvatarFrame level={levelInfo.level} size="lg" className="shrink-0">
+                  <div
+                    className="w-12 h-12 sm:w-16 sm:h-16 flex flex-col items-center justify-center"
+                    style={{
+                      background: getLevelFrameStyle(levelInfo.level).badgeGradient,
+                      color: getLevelFrameStyle(levelInfo.level).badgeTextColor,
+                    }}
+                  >
+                    <span className="text-[8.5px] font-extrabold uppercase tracking-wider opacity-90 leading-none">
+                      Level
+                    </span>
+                    <span className="text-xl sm:text-2xl font-black leading-none mt-0.5 tabular-nums">
+                      {levelInfo.level}
+                    </span>
+                  </div>
+                </LevelAvatarFrame>
 
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300 text-[11px] font-extrabold uppercase tracking-wider">
                     <Trophy className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{levelInfo.title}</span>
+                    <span className="truncate">
+                      {levelInfo.title} · {getLevelFrameStyle(levelInfo.level).tierName}
+                    </span>
                   </div>
                   <h1 className="font-display text-lg sm:text-2xl font-extrabold text-[var(--ink)] tracking-tight mt-0.5">
                     Quest &amp; Level Ibadah
@@ -526,6 +560,61 @@ export function QuestView({
                   {claimable.length} Quest
                 </p>
               </div>
+            </div>
+
+            {/* Expandable Unique Level Frame Gallery */}
+            <div className="pt-1 border-t border-[var(--border-subtle)]/70">
+              <button
+                type="button"
+                onClick={() => setShowFrameGallery((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 py-1.5 text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer transition"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  Koleksi Bingkai Foto Level (unik di setiap level)
+                </span>
+                {showFrameGallery ? (
+                  <ChevronUp className="w-4 h-4 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 shrink-0" />
+                )}
+              </button>
+
+              {showFrameGallery && (
+                <div className="pt-3 grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3">
+                  {LEVEL_FRAME_SHOWCASE_LEVELS.map((lv) => {
+                    const f = getLevelFrameStyle(lv);
+                    const unlocked = levelInfo.level >= lv;
+                    return (
+                      <div
+                        key={lv}
+                        className={`flex flex-col items-center gap-2 rounded-2xl border p-2.5 text-center transition ${
+                          unlocked
+                            ? 'bg-[var(--surface)] border-amber-400/35'
+                            : 'bg-[var(--surface)]/50 border-[var(--border-subtle)] opacity-65'
+                        }`}
+                      >
+                        <LevelAvatarFrame level={lv} size="sm" showLevelBadge>
+                          <div
+                            className="w-10 h-10 flex items-center justify-center text-xs font-black"
+                            style={{ background: f.badgeGradient, color: f.badgeTextColor }}
+                          >
+                            {unlocked ? lv : <Lock className="w-4 h-4" />}
+                          </div>
+                        </LevelAvatarFrame>
+                        <div className="pt-1 min-w-0">
+                          <p className="text-[10.5px] font-extrabold text-[var(--ink)] leading-tight truncate">
+                            {f.tierName}
+                          </p>
+                          <p className="text-[9.5px] font-semibold text-[var(--ink-muted)]">
+                            {unlocked ? f.rarityLabel : `Mulai Lv. ${lv}`}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </section>

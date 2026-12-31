@@ -5,7 +5,7 @@ import {
   DEFAULT_QR_CONFIG,
   DEFAULT_SEO_CONFIG,
 } from '../data/constants';
-import { sanitizeLevelingConfig } from './quests';
+import { emitQuestActivity, sanitizeLevelingConfig } from './quests';
 import type {
   AdminOverviewData,
   AppAnnouncement,
@@ -805,9 +805,11 @@ export async function toggleCommentLike(
     liked?: boolean;
     likeCount?: number;
   }>(res);
+  const liked = Boolean(data?.liked);
+  if (liked) emitQuestActivity('like', 1);
   return {
     commentId: String(data?.commentId || commentId),
-    liked: Boolean(data?.liked),
+    liked,
     likeCount: Number(data?.likeCount || 0),
   };
 }
@@ -835,8 +837,10 @@ export async function toggleSocialLike(
     liked?: boolean;
     stats?: SocialItemStats;
   }>(res);
+  const liked = Boolean(data?.liked);
+  if (liked) emitQuestActivity('like', 1);
   return {
-    liked: Boolean(data?.liked),
+    liked,
     stats: data?.stats || { ...EMPTY_SOCIAL_STATS },
   };
 }
@@ -862,6 +866,7 @@ export async function incrementSocialShare(
     );
     if (!res.ok) return null;
     const data = (await res.json()) as { ok?: boolean; stats?: SocialItemStats };
+    emitQuestActivity('share', 1);
     return data?.stats || null;
   } catch {
     return null;
@@ -897,6 +902,7 @@ export async function postSocialComment(
     stats?: SocialItemStats;
   }>(res);
   if (!data?.comment) throw new Error('COMMENT_FAILED');
+  emitQuestActivity('comment', 1);
   return {
     comment: data.comment,
     stats: data.stats || { ...EMPTY_SOCIAL_STATS },
@@ -1232,6 +1238,7 @@ export async function createProfilePost(
   if (!res.ok || data?.ok === false || !data?.post) {
     throw new Error(data?.detail || data?.error || 'POST_CREATE_FAILED');
   }
+  emitQuestActivity('share', 1);
   return data.post;
 }
 

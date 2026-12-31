@@ -2165,7 +2165,9 @@ export function AdminPanelView({
                           onChange={(e) => {
                             const next = e.target.value as QuestCategory;
                             setQCategory(next);
-                            if (next === 'login') setQTargetValue(1);
+                            if (next === 'login' || next === 'share') setQTargetValue(1);
+                            else if (next === 'comment') setQTargetValue(2);
+                            else if (next === 'like') setQTargetValue(3);
                             else if (next === 'dzikir' || next === 'dzikir_item') setQTargetValue(33);
                             else setQTargetValue(5);
                           }}
@@ -2176,6 +2178,9 @@ export function AdminPanelView({
                           <option value="dzikir_item">Dzikir Pilihan Tertentu</option>
                           <option value="murottal">Murottal Umum</option>
                           <option value="dzikir">Dzikir Umum (Tasbih)</option>
+                          <option value="like">Berikan Like</option>
+                          <option value="comment">Tulis Komentar / Balasan</option>
+                          <option value="share">Bagikan Kebaikan (Share)</option>
                           <option value="login">Absen Login</option>
                         </select>
                       </label>

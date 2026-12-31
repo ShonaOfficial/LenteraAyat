@@ -1367,6 +1367,9 @@ const VALID_WORKER_QUEST_CATEGORIES = new Set([
   'surah',
   'ruqyah',
   'dzikir_item',
+  'like',
+  'share',
+  'comment',
 ]);
 
 function sanitizeWorkerStartTime(raw) {
@@ -1386,7 +1389,11 @@ function sanitizeWorkerQuestDefinition(raw, idx = 0) {
   const unit =
     category === 'login'
       ? 'days'
-      : category === 'dzikir' || category === 'dzikir_item'
+      : category === 'dzikir' ||
+          category === 'dzikir_item' ||
+          category === 'like' ||
+          category === 'share' ||
+          category === 'comment'
         ? 'count'
         : 'seconds';
 

@@ -1526,7 +1526,7 @@ function sanitizeCommunityConfig(raw: unknown): AppCommunityConfig {
 interface StoredQuestDefinition {
   id: string;
   period: 'daily' | 'weekly';
-  category: 'login' | 'dzikir' | 'murottal' | 'surah' | 'ruqyah' | 'dzikir_item';
+  category: 'login' | 'dzikir' | 'murottal' | 'surah' | 'ruqyah' | 'dzikir_item' | 'like' | 'share' | 'comment';
   title: string;
   desc: string;
   target: number;
@@ -1570,6 +1570,9 @@ const VALID_SERVER_QUEST_CATEGORIES = new Set<string>([
   'surah',
   'ruqyah',
   'dzikir_item',
+  'like',
+  'share',
+  'comment',
 ]);
 
 function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefinition | null {
@@ -1586,7 +1589,11 @@ function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefini
   const unit: StoredQuestDefinition['unit'] =
     category === 'login'
       ? 'days'
-      : category === 'dzikir' || category === 'dzikir_item'
+      : category === 'dzikir' ||
+          category === 'dzikir_item' ||
+          category === 'like' ||
+          category === 'share' ||
+          category === 'comment'
         ? 'count'
         : 'seconds';
 

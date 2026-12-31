@@ -35,7 +35,26 @@ const VALID_QUEST_CATEGORIES = new Set<string>([
   'surah',
   'ruqyah',
   'dzikir_item',
+  'like',
+  'share',
+  'comment',
 ]);
+
+export type QuestSocialAction = 'like' | 'share' | 'comment';
+export const QUEST_ACTIVITY_EVENT = 'la:quest-activity';
+
+export function emitQuestActivity(action: QuestSocialAction, amount = 1): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent(QUEST_ACTIVITY_EVENT, {
+        detail: { action, amount: Math.max(1, Math.floor(amount)) },
+      })
+    );
+  } catch {
+    // ignore unsupported environments
+  }
+}
 
 export function sanitizeScheduleDays(raw: unknown): number[] {
   if (!Array.isArray(raw)) return [];
@@ -90,12 +109,23 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
   const unit: QuestDefinition['unit'] =
     category === 'login'
       ? 'days'
-      : category === 'dzikir' || category === 'dzikir_item'
+      : category === 'dzikir' ||
+          category === 'dzikir_item' ||
+          category === 'like' ||
+          category === 'share' ||
+          category === 'comment'
         ? 'count'
         : 'seconds';
 
   const rawTarget = Math.floor(Number(obj.target));
-  const defaultTarget = unit === 'seconds' ? 300 : unit === 'count' ? 33 : 1;
+  const defaultTarget =
+    unit === 'seconds'
+      ? 300
+      : category === 'like' || category === 'comment' || category === 'share'
+        ? 3
+        : unit === 'count'
+          ? 33
+          : 1;
   const maxTarget = unit === 'seconds' ? 86400 : unit === 'count' ? 100000 : 7;
   const target = Number.isFinite(rawTarget)
     ? Math.max(1, Math.min(maxTarget, rawTarget))
@@ -418,6 +448,36 @@ export const QUEST_DEFINITIONS: QuestDefinition[] = [
     unit: 'seconds',
     rewardXp: 95,
   },
+  {
+    id: 'daily_like_3',
+    period: 'daily',
+    category: 'like',
+    title: 'Apresiasi Kebaikan',
+    desc: 'Berikan Like pada 3 kiriman, doa, atau komentar hari ini',
+    target: 3,
+    unit: 'count',
+    rewardXp: 35,
+  },
+  {
+    id: 'daily_comment_2',
+    period: 'daily',
+    category: 'comment',
+    title: 'Sapa & Komentar Baik',
+    desc: 'Tulis 2 komentar atau balasan bermanfaat hari ini',
+    target: 2,
+    unit: 'count',
+    rewardXp: 45,
+  },
+  {
+    id: 'daily_share_1',
+    period: 'daily',
+    category: 'share',
+    title: 'Bagikan Inspirasi',
+    desc: 'Bagikan 1 ayat, doa, dzikir, atau kutipan hari ini',
+    target: 1,
+    unit: 'count',
+    rewardXp: 40,
+  },
 
   // Weekly Quests
   {
@@ -480,6 +540,36 @@ export const QUEST_DEFINITIONS: QuestDefinition[] = [
     unit: 'seconds',
     rewardXp: 540,
   },
+  {
+    id: 'weekly_like_15',
+    period: 'weekly',
+    category: 'like',
+    title: 'Penebar Apresiasi',
+    desc: 'Berikan 15 Like pada kiriman, doa, atau komentar minggu ini',
+    target: 15,
+    unit: 'count',
+    rewardXp: 160,
+  },
+  {
+    id: 'weekly_comment_10',
+    period: 'weekly',
+    category: 'comment',
+    title: 'Aktif Berdiskusi Baik',
+    desc: 'Tulis 10 komentar atau balasan positif minggu ini',
+    target: 10,
+    unit: 'count',
+    rewardXp: 220,
+  },
+  {
+    id: 'weekly_share_5',
+    period: 'weekly',
+    category: 'share',
+    title: 'Syiar & Berbagi',
+    desc: 'Bagikan 5 ayat, doa, dzikir, atau kutipan minggu ini',
+    target: 5,
+    unit: 'count',
+    rewardXp: 190,
+  },
 ];
 
 export function createEmptyQuestState(): UserQuestState {
@@ -492,6 +582,9 @@ export function createEmptyQuestState(): UserQuestState {
     dailyAyatSec: {},
     dailyRuqyahSec: {},
     dailyDzikirById: {},
+    dailyLikes: {},
+    dailyShares: {},
+    dailyComments: {},
     updatedAt: 0,
   };
 }
@@ -582,6 +675,16 @@ export function sanitizeQuestState(raw: unknown): UserQuestState {
     if (n > 0) dailyRuqyahSec[k] = Math.round(n * 10) / 10;
   }
 
+  const sanitizeCountMap = (rawMap: unknown): Record<string, number> => {
+    if (!rawMap || typeof rawMap !== 'object') return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(rawMap as Record<string, unknown>)) {
+      const n = Math.max(0, Math.floor(Number(v) || 0));
+      if (n > 0) out[k] = n;
+    }
+    return pruneDateKeys(out, 30);
+  };
+
   return {
     totalXp: Math.max(0, Math.floor(Number(obj.totalXp) || 0)),
     claimedDaily: pruneDateKeys(claimedDaily, 30),
@@ -591,8 +694,26 @@ export function sanitizeQuestState(raw: unknown): UserQuestState {
     dailyAyatSec: sanitizeNestedNumberMap(obj.dailyAyatSec),
     dailyRuqyahSec: pruneDateKeys(dailyRuqyahSec, 21),
     dailyDzikirById: sanitizeNestedNumberMap(obj.dailyDzikirById),
+    dailyLikes: sanitizeCountMap(obj.dailyLikes),
+    dailyShares: sanitizeCountMap(obj.dailyShares),
+    dailyComments: sanitizeCountMap(obj.dailyComments),
     updatedAt: Math.max(0, Number(obj.updatedAt) || 0),
   };
+}
+
+function mergeFlatCountMaps(
+  a?: Record<string, number>,
+  b?: Record<string, number>
+): Record<string, number> {
+  const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  const out: Record<string, number> = {};
+  for (const key of keys) {
+    out[key] = Math.max(
+      Math.floor(Number(a?.[key] || 0)),
+      Math.floor(Number(b?.[key] || 0))
+    );
+  }
+  return out;
 }
 
 export function mergeQuestStates(local: UserQuestState, remote: UserQuestState): UserQuestState {
@@ -641,6 +762,9 @@ export function mergeQuestStates(local: UserQuestState, remote: UserQuestState):
     dailyAyatSec: mergeNestedNumberMaps(local.dailyAyatSec, remote.dailyAyatSec),
     dailyRuqyahSec,
     dailyDzikirById: mergeNestedNumberMaps(local.dailyDzikirById, remote.dailyDzikirById),
+    dailyLikes: mergeFlatCountMaps(local.dailyLikes, remote.dailyLikes),
+    dailyShares: mergeFlatCountMaps(local.dailyShares, remote.dailyShares),
+    dailyComments: mergeFlatCountMaps(local.dailyComments, remote.dailyComments),
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),
   });
 }
@@ -665,6 +789,12 @@ export interface QuestProgressMetrics {
   weekMurottalSec: number;
   todayRuqyahSec: number;
   weekRuqyahSec: number;
+  todayLikes: number;
+  weekLikes: number;
+  todayShares: number;
+  weekShares: number;
+  todayComments: number;
+  weekComments: number;
   dailySurahSec: Record<string, Record<string, number>>;
   dailyAyatSec: Record<string, Record<string, number>>;
   dailyDzikirById: Record<string, Record<string, number>>;
@@ -685,17 +815,26 @@ export function computeQuestMetrics(
   let weekDzikir = 0;
   let weekMurottalSec = 0;
   let weekRuqyahSec = 0;
+  let weekLikes = 0;
+  let weekShares = 0;
+  let weekComments = 0;
 
   for (const k of weekKeys) {
     if (questState.loginDays[k]) weekLoginDays += 1;
     weekDzikir += Math.max(0, Math.floor(Number(tasbih.dailyCounts?.[k] || 0)));
     weekMurottalSec += Math.max(0, Math.floor(Number(murottalStats.dailySec?.[k] || 0)));
     weekRuqyahSec += Math.max(0, Math.floor(Number(questState.dailyRuqyahSec?.[k] || 0)));
+    weekLikes += Math.max(0, Math.floor(Number(questState.dailyLikes?.[k] || 0)));
+    weekShares += Math.max(0, Math.floor(Number(questState.dailyShares?.[k] || 0)));
+    weekComments += Math.max(0, Math.floor(Number(questState.dailyComments?.[k] || 0)));
   }
 
   const todayDzikir = Math.max(0, Math.floor(Number(tasbih.dailyCounts?.[todayKey] || 0)));
   const todayMurottalSec = Math.max(0, Math.floor(Number(murottalStats.dailySec?.[todayKey] || 0)));
   const todayRuqyahSec = Math.max(0, Math.floor(Number(questState.dailyRuqyahSec?.[todayKey] || 0)));
+  const todayLikes = Math.max(0, Math.floor(Number(questState.dailyLikes?.[todayKey] || 0)));
+  const todayShares = Math.max(0, Math.floor(Number(questState.dailyShares?.[todayKey] || 0)));
+  const todayComments = Math.max(0, Math.floor(Number(questState.dailyComments?.[todayKey] || 0)));
 
   return {
     todayKey,
@@ -709,6 +848,12 @@ export function computeQuestMetrics(
     weekMurottalSec,
     todayRuqyahSec,
     weekRuqyahSec,
+    todayLikes,
+    weekLikes,
+    todayShares,
+    weekShares,
+    todayComments,
+    weekComments,
     dailySurahSec: questState.dailySurahSec || {},
     dailyAyatSec: questState.dailyAyatSec || {},
     dailyDzikirById: questState.dailyDzikirById || {},
@@ -750,6 +895,15 @@ export function getQuestCurrentValue(def: QuestDefinition, metrics: QuestProgres
   }
   if (def.category === 'ruqyah') {
     return def.period === 'daily' ? metrics.todayRuqyahSec : metrics.weekRuqyahSec;
+  }
+  if (def.category === 'like') {
+    return def.period === 'daily' ? metrics.todayLikes : metrics.weekLikes;
+  }
+  if (def.category === 'share') {
+    return def.period === 'daily' ? metrics.todayShares : metrics.weekShares;
+  }
+  if (def.category === 'comment') {
+    return def.period === 'daily' ? metrics.todayComments : metrics.weekComments;
   }
   if (def.category === 'surah') {
     if (!def.targetSurah) {
@@ -868,6 +1022,9 @@ export function autoCollectExpiredQuests(
     ...Object.keys(questState.dailySurahSec || {}),
     ...Object.keys(questState.dailyAyatSec || {}),
     ...Object.keys(questState.dailyDzikirById || {}),
+    ...Object.keys(questState.dailyLikes || {}),
+    ...Object.keys(questState.dailyShares || {}),
+    ...Object.keys(questState.dailyComments || {}),
   ]);
 
   const pastDateKeys = Array.from(rawDateKeys)

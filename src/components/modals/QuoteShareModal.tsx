@@ -7,6 +7,7 @@ import {
   getCachedQrConfig,
 } from '../../utils/cloudSync';
 import { hasEmbeddedCenterLogo, isLightQrBackground } from '../../utils/qrVisual';
+import { emitQuestActivity } from '../../utils/quests';
 
 export interface QuoteCardData {
   source: string;
@@ -659,6 +660,7 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
           text: `${quote.source}\n\n${quote.translation}\n\n${creditLine}`,
           files: [file],
         });
+        emitQuestActivity('share', 1);
         return;
       } catch (err) {
         if ((err as DOMException)?.name === 'AbortError') return;

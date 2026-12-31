@@ -119,6 +119,8 @@ import {
   isQuestClaimed,
   isQuestTimeLocked,
   mergeQuestStates,
+  QUEST_ACTIVITY_EVENT,
+  type QuestSocialAction,
   readQuestState,
   sanitizeLevelingConfig,
   sanitizeQuestState,
@@ -941,6 +943,43 @@ export default function App() {
       window.clearInterval(id);
       window.removeEventListener('focus', markTodayLogin);
     };
+  }, []);
+
+  // Listen to social quest activities (like / share / comment) from anywhere in the app
+  useEffect(() => {
+    const onSocialQuestActivity = (e: Event) => {
+      const detail = (e as CustomEvent<{ action?: QuestSocialAction; amount?: number }>).detail;
+      const action = detail?.action;
+      if (action !== 'like' && action !== 'share' && action !== 'comment') return;
+      const amount = Math.max(1, Math.floor(Number(detail?.amount) || 1));
+      const todayKey = getTodayDateKey();
+      setQuestState((prev) => {
+        if (action === 'like') {
+          const prevVal = Number(prev.dailyLikes?.[todayKey] || 0);
+          return sanitizeQuestState({
+            ...prev,
+            dailyLikes: { ...(prev.dailyLikes || {}), [todayKey]: prevVal + amount },
+            updatedAt: Date.now(),
+          });
+        }
+        if (action === 'share') {
+          const prevVal = Number(prev.dailyShares?.[todayKey] || 0);
+          return sanitizeQuestState({
+            ...prev,
+            dailyShares: { ...(prev.dailyShares || {}), [todayKey]: prevVal + amount },
+            updatedAt: Date.now(),
+          });
+        }
+        const prevVal = Number(prev.dailyComments?.[todayKey] || 0);
+        return sanitizeQuestState({
+          ...prev,
+          dailyComments: { ...(prev.dailyComments || {}), [todayKey]: prevVal + amount },
+          updatedAt: Date.now(),
+        });
+      });
+    };
+    window.addEventListener(QUEST_ACTIVITY_EVENT, onSocialQuestActivity);
+    return () => window.removeEventListener(QUEST_ACTIVITY_EVENT, onSocialQuestActivity);
   }, []);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.CLOUD_AUTH, cloudAuth), [cloudAuth]);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.GLOBAL_CACHE, globalStats), [globalStats]);
