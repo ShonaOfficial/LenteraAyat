@@ -2031,8 +2031,8 @@ async function readGlobalStats(db) {
 
 async function readAppConfig(db) {
   const rows = await db
-    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind('announcement', 'changelog', 'doaList', 'support', 'memorial', 'menuOrder', 'seo', 'community', 'publisher', 'qr')
+    .prepare('SELECT key, value_json FROM la_app_settings WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind('announcement', 'changelog', 'doaList', 'support', 'memorial', 'menuOrder', 'seo', 'community', 'leveling', 'publisher', 'qr')
     .all();
 
   const map = new Map();
