@@ -9,9 +9,11 @@ import {
   Download,
   Loader2,
   LogOut,
+  Monitor,
   RefreshCw,
   Save,
   Shield,
+  Sunrise,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -33,8 +35,10 @@ import type {
   MurottalStats,
   PublicUserProfile,
   TasbihState,
+  ThemeAutoMode,
   ThemeMode,
 } from '../types';
+import { DEFAULT_SUN_TIMES, type SunTimesInfo } from '../utils/sunTheme';
 import {
   compressAvatarFile,
   extractApiErrorMessage,
@@ -59,7 +63,10 @@ import {
 
 interface SettingsViewProps {
   themeMode: ThemeMode;
+  themeAutoMode?: ThemeAutoMode;
+  sunTimes?: SunTimesInfo | null;
   onSetTheme: (mode: ThemeMode) => void;
+  onSetThemeAutoMode?: (mode: ThemeAutoMode) => void;
   autoNextSurah: boolean;
   onToggleAutoNext: () => void;
   cloudAuth: CloudAuth;
@@ -99,7 +106,10 @@ function splitPlaceDate(value: string): { place: string; date: string } {
 
 export function SettingsView({
   themeMode,
+  themeAutoMode = 'manual',
+  sunTimes,
   onSetTheme,
+  onSetThemeAutoMode,
   autoNextSurah,
   onToggleAutoNext,
   cloudAuth,
@@ -575,6 +585,63 @@ export function SettingsView({
               );
             })()}
           </div>
+
+          {/* Sinkronisasi Tema Otomatis (Manual / Terbit–Terbenam / Sistem) */}
+          {onSetThemeAutoMode && (
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[13.5px] font-bold text-[var(--ink)]">
+                    Sinkronisasi Tema Otomatis
+                  </p>
+                  <p className="text-[11.5px] text-[var(--ink-muted)]">
+                    {themeAutoMode === 'sunset'
+                      ? `Otomatis gelap saat matahari terbenam (${sunTimes?.sunset || DEFAULT_SUN_TIMES.sunset}) & terang saat terbit (${sunTimes?.sunrise || DEFAULT_SUN_TIMES.sunrise}).`
+                      : themeAutoMode === 'system'
+                        ? 'Otomatis mengikuti mode terang / gelap pada sistem HP atau desktop.'
+                        : 'Menggunakan tema pilihan secara manual.'}
+                  </p>
+                </div>
+              </div>
+
+              <div
+                role="radiogroup"
+                aria-label="Sinkronisasi tema otomatis"
+                className="grid grid-cols-3 gap-2"
+              >
+                {(
+                  [
+                    { id: 'manual', label: 'Manual', icon: <Save className="w-3.5 h-3.5" /> },
+                    {
+                      id: 'sunset',
+                      label: 'Terbit / Terbenam',
+                      icon: <Sunrise className="w-3.5 h-3.5" />,
+                    },
+                    { id: 'system', label: 'Sistem', icon: <Monitor className="w-3.5 h-3.5" /> },
+                  ] as const
+                ).map((mode) => {
+                  const active = themeAutoMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => onSetThemeAutoMode(mode.id)}
+                      className={`rounded-2xl border-2 px-2.5 py-2.5 text-center transition cursor-pointer flex flex-col items-center justify-center gap-1 ${
+                        active
+                          ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)] shadow-sm'
+                          : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--primary)]'
+                      }`}
+                    >
+                      {mode.icon}
+                      <span className="text-[11px] font-bold leading-tight">{mode.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-4">
             <div>

@@ -257,7 +257,7 @@ export function InboxView({
         </div>
         <h2 className="text-xl font-bold text-[var(--ink)]">Pesan Langsung</h2>
         <p className="text-sm text-[var(--ink-muted)] leading-relaxed">
-          Masuk dengan akun Anda untuk berkirim pesan pribadi secara real-time dengan sesama pengguna Lentera Ayat.
+          Masuk dengan akun Anda untuk berkirim pesan pribadi dengan sesama pengguna Lentera Ayat.
         </p>
         <button
           type="button"
@@ -283,7 +283,7 @@ export function InboxView({
               Pesan Langsung
             </h1>
             <p className="text-xs text-[var(--ink-muted)]">
-              Obrolan pribadi antar pengguna secara real-time
+              Obrolan pribadi antar pengguna
             </p>
           </div>
         </div>

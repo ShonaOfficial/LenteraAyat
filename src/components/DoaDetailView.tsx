@@ -143,7 +143,6 @@ export function DoaDetailView({
   const [comments, setComments] = useState<SocialComment[]>([]);
   const [serverCommentsEnabled, setServerCommentsEnabled] = useState(commentsEnabled);
   const [loading, setLoading] = useState(true);
-  const [liveConnected, setLiveConnected] = useState(false);
 
   const [sortMode, setSortMode] = useState<CommentSortMode>('relevant');
   const [visibleTopCount, setVisibleTopCount] = useState(INITIAL_VISIBLE_COMMENTS);
@@ -215,7 +214,6 @@ export function DoaDetailView({
   // Real-time SSE subscription for comments, likes, and shares
   useEffect(() => {
     return subscribeSocialStream(item.id, {
-      onStatus: setLiveConnected,
       onCommentCreated: (payload) => {
         if (payload.itemId !== item.id) return;
         setComments((prev) => {
@@ -1029,28 +1027,14 @@ export function DoaDetailView({
                 {stats.commentCount}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {isAdmin && (
+            {isAdmin && (
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded-md bg-emeraldDeep/10 border border-emeraldDeep/20 px-2 py-0.5 text-[10px] font-bold text-[var(--primary-ink)]">
                   <ShieldCheck className="w-3 h-3" />
                   Mode Moderasi Admin
                 </span>
-              )}
-              <span
-                className={`inline-flex items-center gap-1.5 text-[10.5px] font-bold ${
-                  liveConnected
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    liveConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
-                  }`}
-                />
-                {liveConnected ? 'Real-time aktif' : 'Menghubungkan...'}
-              </span>
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Lock / Ban Alerts */}

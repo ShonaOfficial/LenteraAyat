@@ -7,6 +7,16 @@ import {
   writeAdzanSettings,
   type AdzanSettings,
 } from './utils/adzan';
+import {
+  cleanSunClock,
+  DEFAULT_SUN_TIMES,
+  getThemeColorMeta,
+  readCachedSunTimes,
+  resolveEffectiveTheme,
+  writeCachedSunTimes,
+  type SunTimesInfo,
+} from './utils/sunTheme';
+import { INDONESIAN_CITIES } from './data/learningContent';
 import { DashboardHomeView } from './components/DashboardHomeView';
 import { DzikirView } from './components/DzikirView';
 import { GuideView, RamadhanView } from './components/GuideView';
@@ -120,6 +130,7 @@ import {
 
 const DEFAULT_PREFS: UserPrefs = {
   themeMode: 'default',
+  themeAutoMode: 'manual',
   fontLevel: 'font-md',
   transMode: 'trans-all',
   tajwidOn: true,
@@ -682,7 +693,89 @@ export default function App() {
     };
   }, [appConfig.doaList, customDzikir, mySubmissions]);
 
-  // Apply theme & font level classes on <html>
+  const themeAutoMode = prefs.themeAutoMode ?? 'manual';
+
+  // Track OS prefers-color-scheme: dark
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    mq.addEventListener?.('change', handler);
+    return () => mq.removeEventListener?.('change', handler);
+  }, []);
+
+  // Track today's city sunrise/sunset times for automatic sunset theme sync
+  const [sunTimes, setSunTimes] = useState<SunTimesInfo | null>(() =>
+    readCachedSunTimes(selectedCityId)
+  );
+  const [sunClockTick, setSunClockTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    let active = true;
+    const cached = readCachedSunTimes(selectedCityId);
+    if (cached) setSunTimes(cached);
+
+    const city = INDONESIAN_CITIES.find((c) => c.id === selectedCityId) || INDONESIAN_CITIES[0];
+    fetch(
+      `https://api.aladhan.com/v1/timings?latitude=${city.lat}&longitude=${city.lng}&method=20`
+    )
+      .then((r) => r.json())
+      .then((json: { data?: { timings?: { Sunrise?: string; Sunset?: string; Maghrib?: string } } }) => {
+        if (!active || !json.data?.timings) return;
+        const sunrise = cleanSunClock(json.data.timings.Sunrise) || DEFAULT_SUN_TIMES.sunrise;
+        const sunset =
+          cleanSunClock(json.data.timings.Sunset || json.data.timings.Maghrib) ||
+          DEFAULT_SUN_TIMES.sunset;
+        const info: SunTimesInfo = {
+          dateKey: getTodayDateKey(),
+          cityId: selectedCityId,
+          sunrise,
+          sunset,
+        };
+        setSunTimes(info);
+        writeCachedSunTimes(info);
+      })
+      .catch(() => {
+        // Keep cached or default sunrise/sunset times when offline
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedCityId]);
+
+  // Re-evaluate sunrise/sunset window every minute and when tab wakes up
+  useEffect(() => {
+    if (themeAutoMode !== 'sunset') return;
+    const id = window.setInterval(() => setSunClockTick(Date.now()), 60000);
+    const onWake = () => {
+      if (document.visibilityState === 'visible') setSunClockTick(Date.now());
+    };
+    window.addEventListener('visibilitychange', onWake);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('visibilitychange', onWake);
+    };
+  }, [themeAutoMode]);
+
+  const effectiveThemeMode = useMemo(
+    () =>
+      resolveEffectiveTheme({
+        manualTheme: prefs.themeMode,
+        autoMode: themeAutoMode,
+        sunTimes,
+        systemDark: systemPrefersDark,
+        now: new Date(sunClockTick),
+      }),
+    [prefs.themeMode, themeAutoMode, sunTimes, systemPrefersDark, sunClockTick]
+  );
+
+  // Apply effective theme & font level classes on <html> + theme-color meta
   useEffect(() => {
     const html = document.documentElement;
     html.classList.remove(
@@ -693,22 +786,27 @@ export default function App() {
       'theme-sage',
       'dark'
     );
-    if (prefs.themeMode === 'theme-sepia') {
+    if (effectiveThemeMode === 'theme-sepia') {
       html.classList.add('theme-sepia');
     } else if (
-      prefs.themeMode === 'theme-liquid' ||
-      prefs.themeMode === 'theme-blush' ||
-      prefs.themeMode === 'theme-sage'
+      effectiveThemeMode === 'theme-liquid' ||
+      effectiveThemeMode === 'theme-blush' ||
+      effectiveThemeMode === 'theme-sage'
     ) {
-      html.classList.add(prefs.themeMode);
-    } else if (prefs.themeMode === 'theme-night') {
+      html.classList.add(effectiveThemeMode);
+    } else if (effectiveThemeMode === 'theme-night') {
       html.classList.add('theme-night', 'dark');
     }
     // Default 'Langit & Taman' pastoral poster theme stays bright (no .dark class)
 
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', getThemeColorMeta(effectiveThemeMode));
+    }
+
     html.classList.remove('font-sm', 'font-md', 'font-lg');
     html.classList.add(prefs.fontLevel);
-  }, [prefs.themeMode, prefs.fontLevel]);
+  }, [effectiveThemeMode, prefs.fontLevel]);
 
   // Persist state to localStorage
   useEffect(() => writeJsonStorage(STORAGE_KEYS.PREFS, prefs), [prefs]);
@@ -1999,16 +2097,16 @@ export default function App() {
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 bg-islamic-pattern opacity-80"
       />
-      {(prefs.themeMode === 'theme-liquid' ||
-        prefs.themeMode === 'theme-blush' ||
-        prefs.themeMode === 'theme-sage') && (
+      {(effectiveThemeMode === 'theme-liquid' ||
+        effectiveThemeMode === 'theme-blush' ||
+        effectiveThemeMode === 'theme-sage') && (
         <div aria-hidden="true" className="ambient-bg">
           <div className="orb orb-1" />
           <div className="orb orb-2" />
           <div className="orb orb-3" />
         </div>
       )}
-      {prefs.themeMode === 'default' && (
+      {effectiveThemeMode === 'default' && (
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
           <div className="absolute -top-24 left-1/2 -translate-x-1/2 h-72 w-[38rem] rounded-full bg-[#fff8dc]/55 blur-[95px]" />
           <svg
@@ -2036,7 +2134,7 @@ export default function App() {
           <div className="absolute -bottom-24 -left-16 h-72 w-80 rounded-full bg-[#9ec8a8]/28 blur-[100px]" />
         </div>
       )}
-      {prefs.themeMode === 'theme-night' && (
+      {effectiveThemeMode === 'theme-night' && (
         <>
           <div
             aria-hidden="true"
@@ -2058,7 +2156,7 @@ export default function App() {
         visible={showCover}
         dataReady={coverDataReady}
         skipAnimation={coverReopened}
-        themeMode={prefs.themeMode}
+        themeMode={effectiveThemeMode}
         memorialConfig={appConfig.memorial}
         onEnter={() => setShowCover(false)}
       />
@@ -2306,12 +2404,13 @@ export default function App() {
             onClearAutoPlay={() => setAutoPlayOnLoad(false)}
             isFullscreen={isFullscreen}
             onToggleFullscreen={() => setIsFullscreen((v) => !v)}
-            themeMode={prefs.themeMode}
+            themeMode={effectiveThemeMode}
             onCycleTheme={() =>
               setPrefs((p) => ({
                 ...p,
+                themeAutoMode: 'manual',
                 themeMode:
-                  THEME_ORDER[(THEME_ORDER.indexOf(p.themeMode) + 1) % THEME_ORDER.length],
+                  THEME_ORDER[(THEME_ORDER.indexOf(effectiveThemeMode) + 1) % THEME_ORDER.length],
               }))
             }
             fontLevel={prefs.fontLevel}
@@ -2382,7 +2481,7 @@ export default function App() {
           <TasbihView
             items={dzikirItems}
             tasbih={tasbih}
-            themeMode={prefs.themeMode}
+            themeMode={effectiveThemeMode}
             active={activeTab === 'tasbih'}
             onSelectPreset={handleSelectTasbihPreset}
             onChangeTarget={(target) =>
@@ -2559,7 +2658,7 @@ export default function App() {
 
         {activeTab === 'statistik' && (
           <StatistikView
-            themeMode={prefs.themeMode}
+            themeMode={effectiveThemeMode}
             murottalStats={murottalStats}
             tasbih={tasbih}
             khatam={khatam}
@@ -2581,8 +2680,25 @@ export default function App() {
 
         {activeTab === 'settings' && (
           <SettingsView
-            themeMode={prefs.themeMode}
-            onSetTheme={(themeMode) => setPrefs((p) => ({ ...p, themeMode }))}
+            themeMode={effectiveThemeMode}
+            themeAutoMode={themeAutoMode}
+            sunTimes={sunTimes}
+            onSetTheme={(themeMode) =>
+              setPrefs((p) => ({ ...p, themeMode, themeAutoMode: 'manual' }))
+            }
+            onSetThemeAutoMode={(mode) => {
+              setPrefs((p) => ({ ...p, themeAutoMode: mode }));
+              if (mode === 'sunset') {
+                const st = sunTimes || DEFAULT_SUN_TIMES;
+                showToast(
+                  `Tema otomatis mengikuti Terbit (${st.sunrise}) & Terbenam (${st.sunset})`
+                );
+              } else if (mode === 'system') {
+                showToast('Tema otomatis mengikuti pengaturan Sistem perangkat');
+              } else {
+                showToast('Mode tema manual aktif');
+              }
+            }}
             autoNextSurah={prefs.autoNextSurah}
             onToggleAutoNext={() =>
               setPrefs((p) => ({ ...p, autoNextSurah: !p.autoNextSurah }))
@@ -2739,7 +2855,7 @@ export default function App() {
 
       <LoginModal
         open={loginModalOpen}
-        themeMode={prefs.themeMode}
+        themeMode={effectiveThemeMode}
         cloudAuth={cloudAuth}
         syncing={syncing}
         syncStatus={syncStatus}

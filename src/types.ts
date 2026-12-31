@@ -30,6 +30,7 @@ export type ThemeMode =
   | 'theme-liquid'
   | 'theme-blush'
   | 'theme-sage';
+export type ThemeAutoMode = 'manual' | 'sunset' | 'system';
 export type FontLevel = 'font-sm' | 'font-md' | 'font-lg';
 export type TransMode = 'trans-all' | 'trans-arti' | 'trans-latin' | 'trans-none';
 export type SurahFilter = 'all' | 'juz' | 'Mekah' | 'Madinah';
@@ -264,6 +265,7 @@ export interface QuizQuestion {
 
 export interface UserPrefs {
   themeMode: ThemeMode;
+  themeAutoMode?: ThemeAutoMode;
   fontLevel: FontLevel;
   transMode: TransMode;
   tajwidOn: boolean;
