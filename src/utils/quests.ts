@@ -45,6 +45,37 @@ export function sanitizeScheduleDays(raw: unknown): number[] {
   return Array.from(new Set(valid)).sort((a, b) => a - b);
 }
 
+export function sanitizeQuestStartTime(raw: unknown): string | undefined {
+  const val = String(raw || '').trim();
+  if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(val)) return undefined;
+  return val;
+}
+
+export function isQuestTimeLocked(def: QuestDefinition, now = new Date()): boolean {
+  const st = sanitizeQuestStartTime(def.startTime);
+  if (!st) return false;
+  const [hStr, mStr] = st.split(':');
+  const unlockMinutes = Number(hStr) * 60 + Number(mStr);
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  return currentMinutes < unlockMinutes;
+}
+
+export function getQuestUnlockMs(def: QuestDefinition, now = new Date()): number {
+  const st = sanitizeQuestStartTime(def.startTime);
+  if (!st) return 0;
+  const [hStr, mStr] = st.split(':');
+  const target = new Date(now);
+  target.setHours(Number(hStr), Number(mStr), 0, 0);
+  const diff = target.getTime() - now.getTime();
+  return diff > 0 ? diff : 0;
+}
+
+export function formatQuestStartTimeLabel(startTime?: string): string {
+  const st = sanitizeQuestStartTime(startTime);
+  if (!st) return '';
+  return st.replace(':', '.');
+}
+
 export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
@@ -102,6 +133,7 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
   const targetLabel = String(obj.targetLabel || '').trim().slice(0, 90) || undefined;
   const scheduleDays = sanitizeScheduleDays(obj.scheduleDays);
   const autoSchedule = Boolean(obj.autoSchedule) && scheduleDays.length > 0 && scheduleDays.length < 7;
+  const startTime = sanitizeQuestStartTime(obj.startTime);
 
   return {
     id,
@@ -119,6 +151,7 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
     targetLabel,
     scheduleDays,
     autoSchedule,
+    startTime,
     enabled: obj.enabled !== false,
     isCustom: true,
     createdAt: Number(obj.createdAt) || Date.now(),
@@ -740,6 +773,7 @@ export function countClaimableQuests(
   const defs = levelingConfig ? getActiveQuests(levelingConfig, now) : QUEST_DEFINITIONS;
   let count = 0;
   for (const def of defs) {
+    if (isQuestTimeLocked(def, now)) continue;
     if (isQuestClaimed(def, questState, metrics)) continue;
     if (getQuestCurrentValue(def, metrics) >= def.target) count += 1;
   }

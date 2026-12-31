@@ -66,6 +66,7 @@ import {
   DAY_OF_WEEK_OPTIONS,
   DEFAULT_LEVELING_CONFIG,
   formatQuestScheduleLabel,
+  formatQuestStartTimeLabel,
   formatQuestUnitValue,
   QUEST_DEFINITIONS,
   sanitizeLevelingConfig,
@@ -265,6 +266,7 @@ export function AdminPanelView({
   const [qRewardXp, setQRewardXp] = useState<number>(80);
   const [qAutoSchedule, setQAutoSchedule] = useState<boolean>(true);
   const [qScheduleDays, setQScheduleDays] = useState<number[]>([5]);
+  const [qStartTime, setQStartTime] = useState<string>('');
   const [qEnabled, setQEnabled] = useState<boolean>(true);
 
   // User rename / reset-avatar modal state
@@ -1745,6 +1747,19 @@ export function AdminPanelView({
             try {
               const clean = sanitizeLevelingConfig(nextRaw);
               const updated = await saveAdminSettings(cloudAuth.token, { leveling: clean });
+              const sentCustomCount = (clean.customQuests || []).length;
+              const serverSupportsCustom = Array.isArray(updated.leveling?.customQuests);
+              const serverCustomCount = serverSupportsCustom
+                ? updated.leveling!.customQuests!.length
+                : 0;
+
+              if (sentCustomCount > 0 && (!serverSupportsCustom || serverCustomCount === 0)) {
+                setLeveling(clean);
+                onConfigUpdated({ ...updated, leveling: clean });
+                onToast('Backend server perlu diperbarui agar Quest Kustom tersimpan permanen');
+                return;
+              }
+
               onConfigUpdated(updated);
               if (updated.leveling) setLeveling(sanitizeLevelingConfig(updated.leveling));
               else setLeveling(clean);
@@ -1770,6 +1785,7 @@ export function AdminPanelView({
             setQRewardXp(80);
             setQAutoSchedule(true);
             setQScheduleDays([5]);
+            setQStartTime('');
             setQEnabled(true);
           };
 
@@ -1796,6 +1812,7 @@ export function AdminPanelView({
             setQScheduleDays(
               Array.isArray(q.scheduleDays) && q.scheduleDays.length > 0 ? q.scheduleDays : [5]
             );
+            setQStartTime(q.startTime || '');
             setQEnabled(q.enabled !== false);
             setQuestEditorOpen(true);
           };
@@ -1864,6 +1881,7 @@ export function AdminPanelView({
               targetLabel,
               autoSchedule: qAutoSchedule && qScheduleDays.length > 0 && qScheduleDays.length < 7,
               scheduleDays: qAutoSchedule ? qScheduleDays : [],
+              startTime: qStartTime || undefined,
               enabled: qEnabled,
               isCustom: true,
               createdAt: editingQuestId
@@ -2002,10 +2020,10 @@ export function AdminPanelView({
                         },
                       },
                       {
-                        label: 'Al-Mulk Harian',
+                        label: 'Al-Mulk (Mulai 18.00)',
                         tpl: {
                           title: 'Murottal Al-Mulk',
-                          desc: 'Dengarkan QS. Al-Mulk selama 5 menit sebagai pelindung malam.',
+                          desc: 'Dengarkan QS. Al-Mulk selama 5 menit mulai pukul 18.00 sebagai pelindung malam.',
                           period: 'daily' as QuestPeriod,
                           category: 'surah' as QuestCategory,
                           targetSurah: 67,
@@ -2014,6 +2032,7 @@ export function AdminPanelView({
                           rewardXp: 90,
                           autoSchedule: false,
                           scheduleDays: [],
+                          startTime: '18:00',
                         },
                       },
                       {
@@ -2313,6 +2332,62 @@ export function AdminPanelView({
                       )}
                     </div>
 
+                    {/* Start Time / Unlock Schedule */}
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-extrabold text-[var(--ink)] flex items-center gap-1.5">
+                            <Lock className="w-3.5 h-3.5 text-amber-500" />
+                            Jam Mulai Quest (Opsional)
+                          </p>
+                          <p className="text-[11px] text-[var(--ink-muted)]">
+                            Jika diatur (mis. 18.00), quest tampil terkunci dengan ikon gembok hingga waktu tiba.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="time"
+                            value={qStartTime}
+                            onChange={(e) => setQStartTime(e.target.value)}
+                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
+                          />
+                          {qStartTime && (
+                            <button
+                              type="button"
+                              onClick={() => setQStartTime('')}
+                              className="px-2 py-1.5 rounded-lg text-[10.5px] font-bold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                            >
+                              Bebas
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { label: 'Bebas', value: '' },
+                          { label: '04.30 (Subuh)', value: '04:30' },
+                          { label: '06.00 (Pagi)', value: '06:00' },
+                          { label: '12.00 (Dzuhur)', value: '12:00' },
+                          { label: '15.30 (Ashar)', value: '15:30' },
+                          { label: '18.00 (Maghrib)', value: '18:00' },
+                          { label: '19.30 (Isya)', value: '19:30' },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => setQStartTime(preset.value)}
+                            className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer transition ${
+                              qStartTime === preset.value
+                                ? 'bg-[var(--primary)] text-white border-[var(--primary)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
                     <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
@@ -2360,10 +2435,17 @@ export function AdminPanelView({
                             </p>
                             <p className="text-[11px] text-[var(--ink-muted)] mt-0.5 leading-relaxed">
                               {q.period === 'daily' ? 'Harian' : 'Mingguan'} · {formatQuestScheduleLabel(q)}
+                              {q.startTime ? ` · Mulai ${formatQuestStartTimeLabel(q.startTime)}` : ''}
                               {q.targetLabel ? ` · ${q.targetLabel}` : ''}
                             </p>
-                            <p className="text-[10.5px] font-semibold text-[var(--primary-ink)] mt-0.5 tabular-nums">
-                              Target: {formatQuestUnitValue(q.target, q.unit)} · +{q.rewardXp} XP
+                            <p className="text-[10.5px] font-semibold text-[var(--primary-ink)] mt-0.5 tabular-nums flex items-center gap-1.5 flex-wrap">
+                              <span>Target: {formatQuestUnitValue(q.target, q.unit)} · +{q.rewardXp} XP</span>
+                              {q.startTime && (
+                                <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
+                                  <Lock className="w-3 h-3" />
+                                  Terkunci s.d. {formatQuestStartTimeLabel(q.startTime)}
+                                </span>
+                              )}
                             </p>
                           </div>
                           <button

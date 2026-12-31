@@ -8,6 +8,7 @@ import {
   CircleDot,
   Clock,
   Headphones,
+  Lock,
   LogIn,
   ShieldCheck,
   Sparkles,
@@ -28,12 +29,15 @@ import {
   computeQuestMetrics,
   formatQuestCountdown,
   formatQuestScheduleLabel,
+  formatQuestStartTimeLabel,
   formatQuestUnitValue,
   getActiveQuests,
   getNextDailyResetMs,
   getNextWeeklyResetMs,
   getQuestCurrentValue,
+  getQuestUnlockMs,
   isQuestClaimed,
+  isQuestTimeLocked,
 } from '../utils/quests';
 
 interface QuestViewProps {
@@ -143,15 +147,17 @@ export function QuestView({
       activeDefs.map((def) => {
         const current = getQuestCurrentValue(def, metrics);
         const claimed = isQuestClaimed(def, questState, metrics);
+        const locked = !claimed && isQuestTimeLocked(def, nowDate);
+        const unlockMs = locked ? getQuestUnlockMs(def, nowDate) : 0;
         const completed = current >= def.target;
         const pct = Math.max(0, Math.min(100, Math.round((current / Math.max(1, def.target)) * 100)));
-        return { def, current, claimed, completed, pct };
+        return { def, current, claimed, locked, unlockMs, completed, pct };
       }),
-    [activeDefs, metrics, questState]
+    [activeDefs, metrics, questState, nowDate]
   );
 
   const claimable = useMemo(
-    () => enrichedQuests.filter((q) => q.completed && !q.claimed),
+    () => enrichedQuests.filter((q) => q.completed && !q.claimed && !q.locked),
     [enrichedQuests]
   );
   const claimableXp = useMemo(
@@ -212,34 +218,46 @@ export function QuestView({
   };
 
   const renderQuestCard = (row: (typeof enrichedQuests)[number]) => {
-    const { def, current, claimed, completed, pct } = row;
+    const { def, current, claimed, locked, unlockMs, completed, pct } = row;
     const cat = CATEGORY_META[def.category] || CATEGORY_META.murottal;
     const Icon = cat.Icon;
     const clampedCurrent = Math.min(current, def.target);
-    const canClaim = completed && !claimed;
+    const canClaim = completed && !claimed && !locked;
     const scheduleText = def.isCustom ? formatQuestScheduleLabel(def) : '';
+    const startTimeLabel = formatQuestStartTimeLabel(def.startTime);
+    const unlockCountdown = locked && unlockMs > 0 ? formatQuestCountdown(unlockMs) : '';
 
     return (
       <article
         key={def.id}
         className={`glass-panel rounded-2xl p-4 border transition flex flex-col justify-between gap-3 ${
-          canClaim
-            ? 'border-amber-400/65 shadow-[0_8px_24px_rgba(217,119,6,0.16)]'
-            : claimed
-              ? 'border-emerald-500/35 opacity-90'
-              : 'border-[var(--border-subtle)]'
+          locked
+            ? 'border-dashed border-amber-400/45 bg-[var(--surface)]/80'
+            : canClaim
+              ? 'border-amber-400/65 shadow-[0_8px_24px_rgba(217,119,6,0.16)]'
+              : claimed
+                ? 'border-emerald-500/35 opacity-90'
+                : 'border-[var(--border-subtle)]'
         }`}
       >
         <div className="flex items-start gap-3">
-          <div
-            className={`la-icon-tile ${cat.tileClass} w-10 h-10 sm:w-11 sm:h-11 rounded-2xl flex items-center justify-center shrink-0`}
-          >
-            <Icon className="w-5 h-5" strokeWidth={2.2} />
+          <div className="relative shrink-0">
+            <div
+              className={`la-icon-tile ${cat.tileClass} w-10 h-10 sm:w-11 sm:h-11 rounded-2xl flex items-center justify-center ${
+                locked ? 'grayscale-[40%] opacity-60' : ''
+              }`}
+            >
+              {locked ? (
+                <Lock className="w-5 h-5" strokeWidth={2.3} />
+              ) : (
+                <Icon className="w-5 h-5" strokeWidth={2.2} />
+              )}
+            </div>
           </div>
 
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-start justify-between gap-2">
-              <h3 className="text-sm font-extrabold text-[var(--ink)] leading-snug">
+              <h3 className={`text-sm font-extrabold leading-snug ${locked ? 'text-[var(--ink)]/85' : 'text-[var(--ink)]'}`}>
                 {def.title}
               </h3>
               <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-700 dark:text-amber-300 shrink-0 tabular-nums">
@@ -264,10 +282,27 @@ export function QuestView({
                   </span>
                 </>
               )}
+              {startTimeLabel && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      locked ? 'text-amber-700 dark:text-amber-300 font-bold' : ''
+                    }`}
+                  >
+                    {locked ? <Lock className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                    {locked ? `Tersedia pukul ${startTimeLabel}` : `Mulai ${startTimeLabel}`}
+                  </span>
+                </>
+              )}
             </div>
 
             <p className="text-[11.5px] text-[var(--ink-muted)] leading-relaxed">
-              {def.desc}
+              {locked
+                ? `Quest ini baru bisa dimulai pukul ${startTimeLabel}. ${
+                    unlockCountdown ? `Terbuka dalam ${unlockCountdown}.` : 'Tunggu hingga waktunya tiba.'
+                  }`
+                : def.desc}
             </p>
           </div>
         </div>
@@ -277,28 +312,46 @@ export function QuestView({
             <div className="h-2 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-500 ${
-                  claimed
-                    ? 'bg-emerald-500'
-                    : canClaim
-                      ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400'
-                      : 'bg-gradient-to-r from-[var(--primary)] to-amber-400'
+                  locked
+                    ? 'bg-slate-400/50'
+                    : claimed
+                      ? 'bg-emerald-500'
+                      : canClaim
+                        ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400'
+                        : 'bg-gradient-to-r from-[var(--primary)] to-amber-400'
                 }`}
-                style={{ width: `${pct}%` }}
+                style={{ width: `${locked ? 0 : pct}%` }}
               />
             </div>
             <div className="flex items-center justify-between gap-2 text-[10.5px]">
               <span className="font-bold text-[var(--ink-muted)] tabular-nums">
-                {formatQuestUnitValue(clampedCurrent, def.unit)} /{' '}
-                {formatQuestUnitValue(def.target, def.unit)}
+                {locked
+                  ? `Target: ${formatQuestUnitValue(def.target, def.unit)}`
+                  : `${formatQuestUnitValue(clampedCurrent, def.unit)} / ${formatQuestUnitValue(def.target, def.unit)}`}
               </span>
               <span className="font-extrabold text-[var(--primary-ink)] tabular-nums">
-                {pct}%
+                {locked ? (
+                  <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
+                    <Lock className="w-3 h-3" />
+                    Terkunci
+                  </span>
+                ) : (
+                  `${pct}%`
+                )}
               </span>
             </div>
           </div>
 
           <div className="flex items-center justify-end">
-            {claimed ? (
+            {locked ? (
+              <span
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[11px] font-bold border border-amber-400/40 bg-amber-400/12 text-amber-800 dark:text-amber-200 select-none"
+                title={`Quest dibuka pukul ${startTimeLabel}`}
+              >
+                <Lock className="w-3.5 h-3.5" />
+                Dibuka {startTimeLabel}
+              </span>
+            ) : claimed ? (
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Terklaim
