@@ -15,9 +15,57 @@ const DEFAULT_ANNOUNCEMENT = {
 };
 
 const DEFAULT_CHANGELOG = {
-  version: '0.0.2',
+  version: '0.0.5',
   autoTrack: true,
   items: [
+    {
+      title: 'Album Foto, Hapus & Privasi Foto Profil / Sampul',
+      desc: 'Tersedia tab Album Foto di halaman Profil untuk menyimpan riwayat foto profil dan sampul (dengan filter Semua, Foto Profil, Sampul), pratinjau penuh, jadikan aktif, hapus foto, serta pengaturan privasi Publik atau Hanya Saya untuk foto profil, sampul, album, dan masing-masing foto.',
+      date: '2026-12-31',
+      source: 'auto',
+    },
+    {
+      title: 'Berbagi Doa & Dzikir Kustom di Profil & Publik',
+      desc: 'Pengguna dapat memilih membagikan doa dan dzikir kustom ke profil atau publik (atau hanya pribadi), melihat serta menyimpan kiriman pengguna lain melalui tab Doa & Dzikir di Profil dan tab Dari Pengguna, serta mengajukan doa/dzikir milik pengguna lain menjadi permanen untuk disetujui admin.',
+      date: '2026-12-31',
+      source: 'auto',
+    },
+    {
+      title: 'Sinkronisasi Tema Otomatis (Terbit/Terbenam & Sistem)',
+      desc: 'Pengaturan tema kini mendukung opsi sinkronisasi otomatis mengikuti waktu matahari terbit/terbenam atau tema sistem perangkat, serta merapikan indikator teks status di halaman Detail Doa dan Pesan.',
+      date: '2026-12-31',
+      source: 'auto',
+    },
+    {
+      title: 'Adzan Otomatis & Notifikasi HP/Desktop',
+      desc: 'Penambahan suara adzan otomatis tepat pada jam sholat lengkap dengan notifikasi perangkat HP maupun desktop.',
+      date: '2026-12-30',
+      source: 'auto',
+    },
+    {
+      title: 'Pencarian Langsung (Live Search) & Animasi Ikon',
+      desc: 'Tersedia tombol dan bilah live search di header untuk mencari ayat, doa, dzikir, dan konten lainnya secara langsung, selaras dengan warna tema aktif serta dilengkapi animasi ikon notifikasi, pesan, dan pencarian.',
+      date: '2026-12-30',
+      source: 'auto',
+    },
+    {
+      title: 'Edit Foto Profil & Sampul di Halaman Profil',
+      desc: 'Pengguna kini dapat mengganti atau menghapus foto profil dan foto sampul (banner) langsung dari halaman Profil dengan kompresi otomatis tanpa perlu berpindah ke Pengaturan.',
+      date: '2026-12-29',
+      source: 'auto',
+    },
+    {
+      title: 'Tema Glass Neumorphism, Pemilih Kubah & QR Code',
+      desc: 'Pilihan tema di Pengaturan kini tampil sebagai kartu kubah ringkas, nama tema diperjelas menjadi Glass Neumorphism dengan tampilan kaca toska yang kontras dari Mode Malam, serta peningkatan ukuran dan ketajaman QR Code kartu kutipan agar lebih mudah dipindai.',
+      date: '2026-12-29',
+      source: 'auto',
+    },
+    {
+      title: 'Menu Jadwal Sunnah Bekam',
+      desc: 'Tersedia menu baru daftar jadwal Sunnah bekam (tanggal 17, 19, dan 21 Hijriah) lengkap dengan tanggal Masehi & Hijriah, koreksi ±1/±2 hari Kemenag RI, penanda hari utama (Senin, Selasa, Kamis), panduan dalil & titik bekam, serta pencatat Log Bekam pribadi.',
+      date: '2026-12-28',
+      source: 'auto',
+    },
     {
       title: 'Ayat Harian, Doa Harian & Murottal',
       desc: 'Tersedia kartu Ayat Harian (lengkap dengan warna Tajwid & sorotan Tartil per kata) dan Doa Harian di Beranda beserta murottal Qari pilihan, mode ulangi, navigasi harian/acak, berbagi gambar, tautan langsung ke Mushaf rujukan, serta pencatatan akurat ke statistik murottal.',
@@ -671,14 +719,17 @@ async function ensureSchema(db) {
       user_id TEXT NOT NULL,
       id TEXT NOT NULL,
       title TEXT NOT NULL,
-      arab TEXT NOT NULL,
+      arab TEXT NOT NULL DEFAULT '',
       latin TEXT NOT NULL DEFAULT '',
       arti TEXT NOT NULL DEFAULT '',
       target INTEGER NOT NULL DEFAULT 33,
+      kind TEXT NOT NULL DEFAULT 'dzikir',
+      visibility TEXT NOT NULL DEFAULT 'private',
       created_at INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (user_id, id),
       FOREIGN KEY (user_id) REFERENCES la_users(id) ON DELETE CASCADE
     )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_custom_dzikir_visibility ON la_custom_dzikir(visibility, created_at)`,
     `CREATE TABLE IF NOT EXISTS la_global_stats (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       total_dzikir INTEGER NOT NULL DEFAULT 0,
@@ -861,6 +912,16 @@ async function ensureSchema(db) {
       FOREIGN KEY (author_id) REFERENCES la_users(id) ON DELETE CASCADE
     )`,
     `CREATE INDEX IF NOT EXISTS idx_la_profile_posts_author ON la_profile_posts(author_id, created_at)`,
+    `CREATE TABLE IF NOT EXISTS la_profile_photos (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'avatar',
+      url TEXT NOT NULL,
+      visibility TEXT NOT NULL DEFAULT 'public',
+      created_at INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (user_id) REFERENCES la_users(id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_la_profile_photos_user ON la_profile_photos(user_id, created_at)`,
   ];
   await db.batch(statements.map((sql) => db.prepare(sql)));
   // Safe additive migrations for existing D1 databases
@@ -884,7 +945,27 @@ async function ensureSchema(db) {
   } catch {
     // Column already exists
   }
+  try {
+    await db.prepare("ALTER TABLE la_custom_dzikir ADD COLUMN kind TEXT NOT NULL DEFAULT 'dzikir'").run();
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db.prepare("ALTER TABLE la_custom_dzikir ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'").run();
+  } catch {
+    // Column already exists
+  }
   schemaInitialized = true;
+}
+
+function normalizeDzikirVisibility(val) {
+  if (val === 'public' || val === 'profile' || val === 'private') return val;
+  return 'private';
+}
+
+function normalizeDzikirKind(val, id = '') {
+  if (val === 'doa' || val === 'dzikir') return val;
+  return String(id || '').startsWith('custom_doa_') ? 'doa' : 'dzikir';
 }
 
 const DEFAULT_COMMUNITY = {
@@ -894,6 +975,9 @@ const DEFAULT_COMMUNITY = {
   usernameChangeLimit: 2,
   usernameChangePeriod: 'month',
   chatAutoDelete: 'off',
+  commentsInitialCount: 5,
+  repliesInitialCount: 2,
+  commentsLoadMoreStep: 5,
 };
 const VALID_CHAT_AUTO_DELETE = new Set(['off', '24h', '3d', '7d', '14d', '30d']);
 const CONTACT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -1231,6 +1315,18 @@ function sanitizeCommunityConfig(raw) {
     ? Math.max(0, Math.min(100, Math.floor(rawLimit)))
     : DEFAULT_COMMUNITY.usernameChangeLimit;
   const chatAutoDelete = sanitizeChatAutoDelete(obj.chatAutoDelete);
+  const rawInitComments = Number(obj.commentsInitialCount);
+  const commentsInitialCount = Number.isFinite(rawInitComments)
+    ? Math.max(1, Math.min(50, Math.floor(rawInitComments)))
+    : DEFAULT_COMMUNITY.commentsInitialCount;
+  const rawInitReplies = Number(obj.repliesInitialCount);
+  const repliesInitialCount = Number.isFinite(rawInitReplies)
+    ? Math.max(0, Math.min(20, Math.floor(rawInitReplies)))
+    : DEFAULT_COMMUNITY.repliesInitialCount;
+  const rawLoadStep = Number(obj.commentsLoadMoreStep);
+  const commentsLoadMoreStep = Number.isFinite(rawLoadStep)
+    ? Math.max(1, Math.min(50, Math.floor(rawLoadStep)))
+    : DEFAULT_COMMUNITY.commentsLoadMoreStep;
   return {
     commentsEnabled: obj.commentsEnabled !== false,
     dmEnabled: obj.dmEnabled !== false,
@@ -1238,6 +1334,9 @@ function sanitizeCommunityConfig(raw) {
     usernameChangeLimit,
     usernameChangePeriod,
     chatAutoDelete,
+    commentsInitialCount,
+    repliesInitialCount,
+    commentsLoadMoreStep,
   };
 }
 
@@ -1358,6 +1457,10 @@ async function notifyAdminsDb(db, env, payload) {
   }
 }
 
+function normalizeMediaVis(val) {
+  return val === 'private' ? 'private' : 'public';
+}
+
 function parseSocialSettings(raw) {
   let obj = {};
   try {
@@ -1369,7 +1472,52 @@ function parseSocialSettings(raw) {
   return {
     allowFriendRequests: obj.allowFriendRequests !== false,
     statsVisibility: obj.statsVisibility === 'friends' ? 'friends' : 'public',
+    avatarVisibility: normalizeMediaVis(obj.avatarVisibility),
+    coverVisibility: normalizeMediaVis(obj.coverVisibility),
+    albumVisibility: normalizeMediaVis(obj.albumVisibility),
   };
+}
+
+async function archiveProfilePhotoDb(db, userId, kind, url, visibility) {
+  const clean = String(url || '').trim();
+  if (!clean) return;
+  const now = Date.now();
+  const existing = await db
+    .prepare('SELECT id FROM la_profile_photos WHERE user_id = ? AND kind = ? AND url = ? LIMIT 1')
+    .bind(userId, kind, clean)
+    .first()
+    .catch(() => null);
+  if (existing?.id) {
+    await db
+      .prepare('UPDATE la_profile_photos SET created_at = ? WHERE id = ?')
+      .bind(now, String(existing.id))
+      .run()
+      .catch(() => {});
+    return;
+  }
+  const countRow = await db
+    .prepare('SELECT COUNT(*) AS cnt FROM la_profile_photos WHERE user_id = ?')
+    .bind(userId)
+    .first()
+    .catch(() => ({ cnt: 0 }));
+  if (Number(countRow?.cnt || 0) >= 40) {
+    await db
+      .prepare(
+        `DELETE FROM la_profile_photos WHERE id IN (
+           SELECT id FROM la_profile_photos WHERE user_id = ? ORDER BY created_at ASC LIMIT ?
+         )`
+      )
+      .bind(userId, Number(countRow.cnt) - 39)
+      .run()
+      .catch(() => {});
+  }
+  await db
+    .prepare(
+      'INSERT INTO la_profile_photos (id, user_id, kind, url, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    )
+    .bind(`ph_${crypto.randomUUID()}`, userId, kind, clean, normalizeMediaVis(visibility), now)
+    .run()
+    .catch(() => {});
 }
 
 async function propagateUserIdentityDb(db, userId, newName, newPicture) {
@@ -1988,7 +2136,7 @@ async function handleApi(request, env, path) {
       .first();
 
     const dzikirRes = await env.DB.prepare(
-      'SELECT id, title, arab, latin, arti, target, created_at FROM la_custom_dzikir WHERE user_id = ? ORDER BY created_at DESC'
+      'SELECT id, title, arab, latin, arti, target, kind, visibility, created_at FROM la_custom_dzikir WHERE user_id = ? ORDER BY created_at DESC'
     )
       .bind(session.user_id)
       .all();
@@ -2023,6 +2171,8 @@ async function handleApi(request, env, path) {
         latin: r.latin,
         arti: r.arti,
         target: Number(r.target || 33),
+        kind: normalizeDzikirKind(r.kind, r.id),
+        visibility: normalizeDzikirVisibility(r.visibility),
         isCustom: true,
         createdAt: Number(r.created_at || 0),
       })),
@@ -2108,33 +2258,179 @@ async function handleApi(request, env, path) {
     }
 
     const item = body.item || body;
-    if (!item || !item.id || !item.title || !item.arab) {
+    if (!item || !item.id || !String(item.title || '').trim()) {
       return jsonResponse(request, { ok: false, error: 'INVALID_DZIKIR_ITEM' }, 400);
     }
 
+    const itemId = String(item.id).slice(0, 100);
+    const kind = normalizeDzikirKind(item.kind, itemId);
+    const visibility = normalizeDzikirVisibility(item.visibility);
+
     await env.DB.prepare(
-      `INSERT INTO la_custom_dzikir (user_id, id, title, arab, latin, arti, target, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO la_custom_dzikir (user_id, id, title, arab, latin, arti, target, kind, visibility, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id, id) DO UPDATE SET
          title = excluded.title,
          arab = excluded.arab,
          latin = excluded.latin,
          arti = excluded.arti,
-         target = excluded.target`
+         target = excluded.target,
+         kind = excluded.kind,
+         visibility = excluded.visibility`
     )
       .bind(
         session.user_id,
-        String(item.id).slice(0, 100),
-        String(item.title).slice(0, 120),
-        String(item.arab).slice(0, 1500),
+        itemId,
+        String(item.title).trim().slice(0, 120),
+        String(item.arab || '').slice(0, 1500),
         String(item.latin || '').slice(0, 1500),
         String(item.arti || '').slice(0, 1500),
-        Math.max(1, Math.min(10000, Math.floor(Number(item.target || 33)))),
+        kind === 'doa' ? 1 : Math.max(1, Math.min(10000, Math.floor(Number(item.target || 33)))),
+        kind,
+        visibility,
         Date.now()
       )
       .run();
 
     return jsonResponse(request, { ok: true });
+  }
+
+  if (path === '/api/dzikir/shared' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    const viewerId = session?.user_id || '';
+    const isViewerAdmin = session ? isAdminEmail(session.email, env) : false;
+    const urlObj = new URL(request.url);
+    const targetUserId = String(urlObj.searchParams.get('userId') || '').trim();
+    const kindParam = urlObj.searchParams.get('kind');
+    const kindFilter = kindParam === 'doa' || kindParam === 'dzikir' ? kindParam : '';
+
+    const approvedRes = await env.DB.prepare(
+      `SELECT author_id, source_item_id FROM la_dzikir_submissions WHERE status IN ('approved', 'delete_requested')`
+    )
+      .all()
+      .catch(() => ({ results: [] }));
+    const approvedKeys = new Set(
+      (approvedRes.results || []).map((r) => `${r.author_id}:${r.source_item_id}`)
+    );
+
+    if (targetUserId) {
+      const target = await env.DB.prepare(
+        'SELECT id, name, picture, email, social_settings_json FROM la_users WHERE id = ? LIMIT 1'
+      )
+        .bind(targetUserId)
+        .first();
+      if (!target) return jsonResponse(request, { ok: true, items: [], hiddenByPrivacy: false });
+      const isSelf = viewerId === String(target.id);
+      if (!isSelf && !isViewerAdmin) {
+        const targetSettings = parseSocialSettings(target.social_settings_json);
+        if (viewerId) {
+          const flags = await getBlockFlagsDb(viewerId, targetUserId);
+          if (flags.blockedMe) {
+            return jsonResponse(request, { ok: true, items: [], hiddenByPrivacy: true });
+          }
+        }
+        if (targetSettings.statsVisibility === 'friends') {
+          if (!viewerId) {
+            return jsonResponse(request, { ok: true, items: [], hiddenByPrivacy: true });
+          }
+          const pairKey = getPairKey(viewerId, targetUserId);
+          const frRow = await env.DB.prepare(
+            'SELECT status FROM la_friendships WHERE pair_key = ? LIMIT 1'
+          )
+            .bind(pairKey)
+            .first();
+          if (!frRow || String(frRow.status) !== 'accepted') {
+            return jsonResponse(request, { ok: true, items: [], hiddenByPrivacy: true });
+          }
+        }
+      }
+      const rows = await env.DB.prepare(
+        `SELECT id, title, arab, latin, arti, target, kind, visibility, created_at
+         FROM la_custom_dzikir
+         WHERE user_id = ? AND visibility IN ('profile', 'public')
+         ORDER BY created_at DESC
+         LIMIT 100`
+      )
+        .bind(targetUserId)
+        .all();
+      const items = (rows.results || [])
+        .map((r) => {
+          const k = normalizeDzikirKind(r.kind, r.id);
+          return {
+            id: String(r.id),
+            title: String(r.title || ''),
+            arab: String(r.arab || ''),
+            latin: String(r.latin || ''),
+            arti: String(r.arti || ''),
+            target: Number(r.target || (k === 'doa' ? 1 : 33)),
+            kind: k,
+            visibility: normalizeDzikirVisibility(r.visibility),
+            isCustom: false,
+            isSharedCustom: true,
+            source: 'custom',
+            authorId: String(target.id),
+            authorName: String(target.name || 'Pengguna'),
+            authorPicture: String(target.picture || ''),
+            authorIsAdmin: isAdminEmail(String(target.email || ''), env),
+            createdAt: Number(r.created_at || 0),
+          };
+        })
+        .filter((it) => (!kindFilter ? true : it.kind === kindFilter));
+      return jsonResponse(request, { ok: true, items, hiddenByPrivacy: false });
+    }
+
+    const rows = await env.DB.prepare(
+      `SELECT d.user_id, d.id, d.title, d.arab, d.latin, d.arti, d.target, d.kind, d.visibility, d.created_at,
+              u.name AS author_name, u.picture AS author_picture, u.email AS author_email
+       FROM la_custom_dzikir d
+       LEFT JOIN la_users u ON u.id = d.user_id
+       WHERE d.visibility = 'public'
+       ORDER BY d.created_at DESC
+       LIMIT 120`
+    ).all();
+
+    const blockedByOwners = new Set();
+    if (viewerId && !isViewerAdmin) {
+      const blkRes = await env.DB.prepare(
+        'SELECT blocker_id FROM la_user_blocks WHERE blocked_id = ?'
+      )
+        .bind(viewerId)
+        .all()
+        .catch(() => ({ results: [] }));
+      for (const b of blkRes.results || []) {
+        blockedByOwners.add(String(b.blocker_id));
+      }
+    }
+
+    const items = [];
+    for (const r of rows.results || []) {
+      const ownerId = String(r.user_id);
+      if (!ownerId || !r.author_name) continue;
+      if (ownerId !== viewerId && blockedByOwners.has(ownerId)) continue;
+      if (approvedKeys.has(`${ownerId}:${r.id}`)) continue;
+      const k = normalizeDzikirKind(r.kind, r.id);
+      if (kindFilter && k !== kindFilter) continue;
+      items.push({
+        id: String(r.id),
+        title: String(r.title || ''),
+        arab: String(r.arab || ''),
+        latin: String(r.latin || ''),
+        arti: String(r.arti || ''),
+        target: Number(r.target || (k === 'doa' ? 1 : 33)),
+        kind: k,
+        visibility: 'public',
+        isCustom: false,
+        isSharedCustom: true,
+        source: 'custom',
+        authorId: ownerId,
+        authorName: String(r.author_name || 'Pengguna'),
+        authorPicture: String(r.author_picture || ''),
+        authorIsAdmin: isAdminEmail(String(r.author_email || ''), env),
+        createdAt: Number(r.created_at || 0),
+      });
+      if (items.length >= 100) break;
+    }
+    return jsonResponse(request, { ok: true, items, hiddenByPrivacy: false });
   }
 
   // User Community Submissions Endpoints
@@ -2163,34 +2459,82 @@ async function handleApi(request, env, path) {
     const target = kind === 'doa' ? 1 : Math.max(1, Math.min(10000, Math.floor(Number(body.target || 33))));
     const now = Date.now();
 
+    const sourceOwnerId = String(body.sourceOwnerId || '').trim().slice(0, 100);
+    const isPeerRequest = Boolean(sourceOwnerId && sourceOwnerId !== session.user_id);
+
+    let effectiveAuthorId = session.user_id;
+    let effectiveAuthorName = session.name;
+    let effectiveAuthorEmail = session.email;
+    let finalKind = kind;
+    let finalTitle = title;
+    let finalArab = arab;
+    let finalLatin = latin;
+    let finalArti = arti;
+    let finalTarget = target;
+
+    if (isPeerRequest) {
+      const ownerRow = await env.DB.prepare(
+        'SELECT d.id, d.title, d.arab, d.latin, d.arti, d.target, d.kind, d.visibility, u.id AS owner_id, u.name AS owner_name, u.email AS owner_email FROM la_custom_dzikir d JOIN la_users u ON u.id = d.user_id WHERE d.user_id = ? AND d.id = ? LIMIT 1'
+      )
+        .bind(sourceOwnerId, sourceItemId)
+        .first();
+      if (!ownerRow) {
+        return jsonResponse(request, { ok: false, error: 'SHARED_ITEM_NOT_FOUND' }, 404);
+      }
+      const vis = normalizeDzikirVisibility(ownerRow.visibility);
+      if (vis !== 'profile' && vis !== 'public') {
+        return jsonResponse(request, { ok: false, error: 'ITEM_PRIVATE' }, 403);
+      }
+      if (!isAdminEmail(session.email, env)) {
+        const flags = await getBlockFlagsDb(session.user_id, sourceOwnerId);
+        if (flags.blockedMe) return jsonResponse(request, { ok: false, error: 'FORBIDDEN' }, 403);
+      }
+      effectiveAuthorId = String(ownerRow.owner_id);
+      effectiveAuthorName = String(ownerRow.owner_name || 'Pengguna');
+      effectiveAuthorEmail = String(ownerRow.owner_email || '');
+      finalKind = normalizeDzikirKind(ownerRow.kind, ownerRow.id);
+      finalTitle = String(ownerRow.title || title);
+      finalArab = String(ownerRow.arab || '');
+      finalLatin = String(ownerRow.latin || '');
+      finalArti = String(ownerRow.arti || '');
+      finalTarget = finalKind === 'doa' ? 1 : Math.max(1, Math.min(10000, Math.floor(Number(ownerRow.target || 33))));
+    }
+
     const existing = await env.DB.prepare(
       `SELECT * FROM la_dzikir_submissions WHERE author_id = ? AND source_item_id = ? AND status != 'deleted' LIMIT 1`
     )
-      .bind(session.user_id, sourceItemId)
+      .bind(effectiveAuthorId, sourceItemId)
       .first();
 
     if (existing && (existing.status === 'approved' || existing.status === 'delete_requested')) {
       return jsonResponse(request, { ok: false, error: 'ALREADY_APPROVED' }, 409);
     }
+    if (isPeerRequest && existing && existing.status === 'pending') {
+      return jsonResponse(request, { ok: false, error: 'ALREADY_PENDING' }, 409);
+    }
+
+    const note = isPeerRequest ? `Diusulkan permanen oleh ${session.name}` : '';
+    const kindLabel = finalKind === 'dzikir' ? 'Dzikir' : 'Doa';
 
     if (existing) {
       await env.DB.prepare(
         `UPDATE la_dzikir_submissions
          SET kind = ?, category = ?, title = ?, arab = ?, latin = ?, arti = ?, target = ?,
-             author_name = ?, author_email = ?, status = 'pending', admin_note = '', delete_reason = '', updated_at = ?
+             author_name = ?, author_email = ?, status = 'pending', admin_note = ?, delete_reason = '', updated_at = ?
          WHERE id = ?`
       )
-        .bind(kind, category, title, arab, latin, arti, target, session.name, session.email, now, existing.id)
+        .bind(finalKind, category, finalTitle, finalArab, finalLatin, finalArti, finalTarget, effectiveAuthorName, effectiveAuthorEmail, note, now, existing.id)
         .run();
       const updatedRow = await env.DB.prepare('SELECT * FROM la_dzikir_submissions WHERE id = ?').bind(existing.id).first();
-      const kindLabel = kind === 'dzikir' ? 'Dzikir' : 'Doa';
       await notifyAdminsDb(env.DB, env, {
         type: 'admin_request',
         actorId: session.user_id,
         actorName: session.name,
         actorPicture: session.picture || '',
-        title: `Pengajuan Ulang ${kindLabel}`,
-        body: `"${title}" oleh ${session.name}`,
+        title: isPeerRequest ? `Usulan Permanen ${kindLabel}` : `Pengajuan Ulang ${kindLabel}`,
+        body: isPeerRequest
+          ? `"${finalTitle}" karya ${effectiveAuthorName} (diusulkan oleh ${session.name})`
+          : `"${finalTitle}" oleh ${effectiveAuthorName}`,
         targetKind: 'admin_submission',
         targetItemId: existing.id,
       });
@@ -2201,19 +2545,20 @@ async function handleApi(request, env, path) {
     await env.DB.prepare(
       `INSERT INTO la_dzikir_submissions
        (id, source_item_id, kind, category, title, arab, latin, arti, target, author_id, author_name, author_email, status, admin_note, delete_reason, approved_doa_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', '', ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, '', '', ?, ?)`
     )
-      .bind(id, sourceItemId, kind, category, title, arab, latin, arti, target, session.user_id, session.name, session.email, now, now)
+      .bind(id, sourceItemId, finalKind, category, finalTitle, finalArab, finalLatin, finalArti, finalTarget, effectiveAuthorId, effectiveAuthorName, effectiveAuthorEmail, note, now, now)
       .run();
     const createdRow = await env.DB.prepare('SELECT * FROM la_dzikir_submissions WHERE id = ?').bind(id).first();
-    const kindLabel = kind === 'dzikir' ? 'Dzikir' : 'Doa';
     await notifyAdminsDb(env.DB, env, {
       type: 'admin_request',
       actorId: session.user_id,
       actorName: session.name,
       actorPicture: session.picture || '',
-      title: `Pengajuan ${kindLabel} Baru`,
-      body: `"${title}" oleh ${session.name}`,
+      title: isPeerRequest ? `Usulan Permanen ${kindLabel}` : `Pengajuan ${kindLabel} Baru`,
+      body: isPeerRequest
+        ? `"${finalTitle}" karya ${effectiveAuthorName} (diusulkan oleh ${session.name})`
+        : `"${finalTitle}" oleh ${effectiveAuthorName}`,
       targetKind: 'admin_submission',
       targetItemId: id,
     });
@@ -2845,6 +3190,18 @@ async function handleApi(request, env, path) {
       if (nameChanged || pictureChanged) {
         await propagateUserIdentityDb(env.DB, session.user_id, nextName, nextPicture);
       }
+      if ((pictureChanged && nextPicture) || (coverChanged && nextCover)) {
+        const sRow = await env.DB.prepare('SELECT social_settings_json FROM la_users WHERE id = ? LIMIT 1')
+          .bind(session.user_id)
+          .first();
+        const curSet = parseSocialSettings(sRow?.social_settings_json);
+        if (pictureChanged && nextPicture) {
+          await archiveProfilePhotoDb(env.DB, session.user_id, 'avatar', nextPicture, curSet.avatarVisibility);
+        }
+        if (coverChanged && nextCover) {
+          await archiveProfilePhotoDb(env.DB, session.user_id, 'cover', nextCover, curSet.coverVisibility);
+        }
+      }
     }
 
     const moderation = await getUserModerationSnapshotDb(env.DB, session.user_id);
@@ -2956,7 +3313,9 @@ async function handleApi(request, env, path) {
           env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_social_comments WHERE author_id = ?').bind(targetId).first(),
           env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_social_likes WHERE user_id = ?').bind(targetId).first(),
           env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_social_comment_likes WHERE user_id = ?').bind(targetId).first(),
-          env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_custom_dzikir WHERE user_id = ?').bind(targetId).first(),
+          isSelf || isAdmin
+            ? env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_custom_dzikir WHERE user_id = ?').bind(targetId).first()
+            : env.DB.prepare("SELECT COUNT(*) AS cnt FROM la_custom_dzikir WHERE user_id = ? AND visibility IN ('profile', 'public')").bind(targetId).first(),
           env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_profile_posts WHERE author_id = ?').bind(targetId).first().catch(() => ({ cnt: 0 })),
         ]);
 
@@ -3009,13 +3368,17 @@ async function handleApi(request, env, path) {
       };
     }
 
+    const avatarHiddenByPrivacy = !isSelf && !isAdmin && targetSettings.avatarVisibility === 'private';
+    const coverHiddenByPrivacy = !isSelf && !isAdmin && targetSettings.coverVisibility === 'private';
+    const albumHiddenByPrivacy = !isSelf && !isAdmin && targetSettings.albumVisibility === 'private';
+
     return jsonResponse(request, {
       ok: true,
       profile: {
         id: String(target.id),
         name: String(target.name || ''),
-        picture: String(target.picture || ''),
-        coverPicture: String(target.cover_picture || ''),
+        picture: avatarHiddenByPrivacy ? '' : String(target.picture || ''),
+        coverPicture: coverHiddenByPrivacy ? '' : String(target.cover_picture || ''),
         isAdmin: isAdminEmail(String(target.email || ''), env),
         createdAt: Number(target.created_at || 0),
       },
@@ -3027,8 +3390,194 @@ async function handleApi(request, env, path) {
         blockedMe,
         statsHiddenByPrivacy,
         allowFriendRequests: targetSettings.allowFriendRequests,
+        avatarHiddenByPrivacy,
+        coverHiddenByPrivacy,
+        albumHiddenByPrivacy,
+        ...(isSelf || isAdmin
+          ? {
+              avatarVisibility: targetSettings.avatarVisibility,
+              coverVisibility: targetSettings.coverVisibility,
+              albumVisibility: targetSettings.albumVisibility,
+            }
+          : {}),
       },
     });
+  }
+
+  // Profile Photo Album Endpoints
+  if (path === '/api/users/photos' && request.method === 'GET') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const urlObj = new URL(request.url);
+    const targetId = String(urlObj.searchParams.get('userId') || '').trim() || session.user_id;
+    const target = await env.DB.prepare(
+      'SELECT id, social_settings_json FROM la_users WHERE id = ? LIMIT 1'
+    )
+      .bind(targetId)
+      .first();
+    if (!target) return jsonResponse(request, { ok: true, photos: [], hiddenByPrivacy: false });
+    const isSelf = String(target.id) === session.user_id;
+    const isAdmin = isAdminEmail(session.email, env);
+    const targetSettings = parseSocialSettings(target.social_settings_json);
+
+    if (!isSelf && !isAdmin) {
+      const flags = await getBlockFlagsDb(session.user_id, targetId);
+      if (flags.blockedMe) {
+        return jsonResponse(request, { ok: true, photos: [], hiddenByPrivacy: true });
+      }
+      if (targetSettings.albumVisibility === 'private') {
+        return jsonResponse(request, { ok: true, photos: [], hiddenByPrivacy: true });
+      }
+    }
+
+    const res =
+      isSelf || isAdmin
+        ? await env.DB.prepare(
+            'SELECT id, user_id, kind, url, visibility, created_at FROM la_profile_photos WHERE user_id = ? ORDER BY created_at DESC LIMIT 60'
+          )
+            .bind(targetId)
+            .all()
+        : await env.DB.prepare(
+            "SELECT id, user_id, kind, url, visibility, created_at FROM la_profile_photos WHERE user_id = ? AND visibility = 'public' ORDER BY created_at DESC LIMIT 60"
+          )
+            .bind(targetId)
+            .all();
+
+    const photos = (res.results || []).map((r) => ({
+      id: String(r.id),
+      userId: String(r.user_id),
+      kind: String(r.kind) === 'cover' ? 'cover' : 'avatar',
+      url: String(r.url || ''),
+      visibility: normalizeMediaVis(r.visibility),
+      createdAt: Number(r.created_at || 0),
+    }));
+
+    return jsonResponse(request, {
+      ok: true,
+      photos,
+      hiddenByPrivacy: false,
+      ...(isSelf || isAdmin ? { albumVisibility: targetSettings.albumVisibility } : {}),
+    });
+  }
+
+  if (path === '/api/users/photos' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const kind = body.kind === 'cover' ? 'cover' : 'avatar';
+    const rawUrl = String(body.url || '').trim();
+    const safeUrl = kind === 'cover' ? isSafeCoverUrl(rawUrl) : isSafeAvatarUrl(rawUrl);
+    if (!safeUrl) {
+      return jsonResponse(request, { ok: false, error: 'INVALID_IMAGE', detail: 'Format gambar tidak valid.' }, 400);
+    }
+    const visibility = normalizeMediaVis(body.visibility);
+    const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM la_profile_photos WHERE user_id = ?')
+      .bind(session.user_id)
+      .first();
+    if (Number(countRow?.cnt || 0) >= 40) {
+      await env.DB.prepare(
+        `DELETE FROM la_profile_photos WHERE id IN (
+           SELECT id FROM la_profile_photos WHERE user_id = ? ORDER BY created_at ASC LIMIT ?
+         )`
+      )
+        .bind(session.user_id, Number(countRow.cnt) - 39)
+        .run();
+    }
+    const id = `ph_${crypto.randomUUID()}`;
+    const now = Date.now();
+    await env.DB.prepare(
+      'INSERT INTO la_profile_photos (id, user_id, kind, url, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    )
+      .bind(id, session.user_id, kind, safeUrl, visibility, now)
+      .run();
+
+    if (body.setActive) {
+      if (kind === 'cover') {
+        await env.DB.prepare('UPDATE la_users SET cover_picture = ?, updated_at = ? WHERE id = ?')
+          .bind(safeUrl, now, session.user_id)
+          .run();
+      } else {
+        await env.DB.prepare(
+          'UPDATE la_users SET picture = ?, picture_customized = 1, updated_at = ? WHERE id = ?'
+        )
+          .bind(safeUrl, now, session.user_id)
+          .run();
+        await propagateUserIdentityDb(env.DB, session.user_id, String(session.name || ''), safeUrl);
+      }
+    }
+
+    return jsonResponse(request, {
+      ok: true,
+      photo: { id, userId: session.user_id, kind, url: safeUrl, visibility, createdAt: now },
+    });
+  }
+
+  if (path === '/api/users/photos/privacy' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const id = String(body.id || '').trim();
+    if (!id) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    const existing = await env.DB.prepare('SELECT * FROM la_profile_photos WHERE id = ? LIMIT 1')
+      .bind(id)
+      .first();
+    if (!existing) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    if (String(existing.user_id) !== session.user_id && !isAdminEmail(session.email, env)) {
+      return jsonResponse(request, { ok: false, error: 'FORBIDDEN' }, 403);
+    }
+    const vis = normalizeMediaVis(body.visibility);
+    await env.DB.prepare('UPDATE la_profile_photos SET visibility = ? WHERE id = ?')
+      .bind(vis, id)
+      .run();
+    return jsonResponse(request, {
+      ok: true,
+      photo: {
+        id: String(existing.id),
+        userId: String(existing.user_id),
+        kind: String(existing.kind) === 'cover' ? 'cover' : 'avatar',
+        url: String(existing.url || ''),
+        visibility: vis,
+        createdAt: Number(existing.created_at || 0),
+      },
+    });
+  }
+
+  if (path === '/api/users/photos/delete' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const id = String(body.id || '').trim();
+    if (!id) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    const existing = await env.DB.prepare('SELECT * FROM la_profile_photos WHERE id = ? LIMIT 1')
+      .bind(id)
+      .first();
+    if (!existing) return jsonResponse(request, { ok: false, error: 'NOT_FOUND' }, 404);
+    if (String(existing.user_id) !== session.user_id && !isAdminEmail(session.email, env)) {
+      return jsonResponse(request, { ok: false, error: 'FORBIDDEN' }, 403);
+    }
+    await env.DB.prepare('DELETE FROM la_profile_photos WHERE id = ?').bind(id).run();
+    let clearedActive = null;
+    const owner = await env.DB.prepare('SELECT id, name, picture, cover_picture FROM la_users WHERE id = ? LIMIT 1')
+      .bind(existing.user_id)
+      .first();
+    if (owner) {
+      const now = Date.now();
+      if (String(existing.kind) === 'avatar' && String(owner.picture || '') === String(existing.url || '')) {
+        await env.DB.prepare(
+          "UPDATE la_users SET picture = '', picture_customized = 1, updated_at = ? WHERE id = ?"
+        )
+          .bind(now, owner.id)
+          .run();
+        await propagateUserIdentityDb(env.DB, String(owner.id), String(owner.name || ''), '');
+        clearedActive = 'avatar';
+      } else if (String(existing.kind) === 'cover' && String(owner.cover_picture || '') === String(existing.url || '')) {
+        await env.DB.prepare("UPDATE la_users SET cover_picture = '', updated_at = ? WHERE id = ?")
+          .bind(now, owner.id)
+          .run();
+        clearedActive = 'cover';
+      }
+    }
+    return jsonResponse(request, { ok: true, clearedActive });
   }
 
   if (path === '/api/users/posts' && request.method === 'GET') {
@@ -3305,6 +3854,18 @@ async function handleApi(request, env, path) {
         body.statsVisibility === 'friends' || body.statsVisibility === 'public'
           ? body.statsVisibility
           : prev.statsVisibility,
+      avatarVisibility:
+        body.avatarVisibility === 'private' || body.avatarVisibility === 'public'
+          ? body.avatarVisibility
+          : prev.avatarVisibility,
+      coverVisibility:
+        body.coverVisibility === 'private' || body.coverVisibility === 'public'
+          ? body.coverVisibility
+          : prev.coverVisibility,
+      albumVisibility:
+        body.albumVisibility === 'private' || body.albumVisibility === 'public'
+          ? body.albumVisibility
+          : prev.albumVisibility,
     };
     await env.DB.prepare(
       'UPDATE la_users SET social_settings_json = ?, updated_at = ? WHERE id = ?'

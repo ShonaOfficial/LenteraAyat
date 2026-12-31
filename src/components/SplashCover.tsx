@@ -426,14 +426,14 @@ export function SplashCover({
           {/* Logo Medallion */}
           <div className="relative flex items-center justify-center w-[80px] h-[80px] sm:w-[88px] sm:h-[88px] mb-5">
             <div
-              className="w-full h-full rounded-[25%] flex items-center justify-center"
+              className="w-full h-full rounded-[25%] overflow-hidden flex items-center justify-center"
               style={{
                 background: t.medallionBg,
                 border: t.medallionBorder,
                 boxShadow: t.medallionShadow,
               }}
             >
-              <BrandLogo variant="mark" className="w-12 h-12 sm:w-14 sm:h-14 drop-shadow-sm" />
+              <BrandLogo className="w-full h-full rounded-[24%]" />
             </div>
           </div>
 
@@ -570,7 +570,7 @@ export function SplashCover({
                   }
             }
           >
-            <BrandLogo variant="mark" className="w-6 h-6 shrink-0" />
+            <BrandLogo className="w-6 h-6 rounded-[26%] shrink-0 shadow-xs" />
             <span>Buka LenteraAyat</span>
           </button>
 

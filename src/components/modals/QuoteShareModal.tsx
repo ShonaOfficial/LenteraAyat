@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Share2, X } from 'lucide-react';
 import { CLOUDFLARE_API_BASE } from '../../data/constants';
-import { getCachedQrConfig } from '../../utils/cloudSync';
+import {
+  appendShareAttribution,
+  getActiveShareAttribution,
+  getCachedQrConfig,
+} from '../../utils/cloudSync';
 import { hasEmbeddedCenterLogo, isLightQrBackground } from '../../utils/qrVisual';
 
 export interface QuoteCardData {
@@ -64,16 +68,16 @@ function resolveFullShareUrl(quoteUrl?: string): string {
     try {
       const parsed = new URL(trimmed);
       if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        return parsed.toString();
+        return appendShareAttribution(parsed.toString());
       }
     } catch {
       // Ignore malformed URL
     }
   }
   if (typeof window !== 'undefined' && window.location.origin) {
-    return window.location.origin;
+    return appendShareAttribution(window.location.origin);
   }
-  return 'https://lentera-ayat.vercel.app';
+  return appendShareAttribution('https://lentera-ayat.vercel.app');
 }
 
 function wrapText(
@@ -280,6 +284,8 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
       }
     }
 
+    const headerLogoImg = await loadImageSafe('/pwa-192x192.png');
+
     if (seq !== renderSeqRef.current) {
       if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
       return;
@@ -337,8 +343,31 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Emblem top
-    drawLanternEmblem(ctx, W / 2, 150, gold);
+    // Emblem top (exact official LenteraAyat Header logo)
+    if (headerLogoImg) {
+      const emblemSize = 96;
+      const ex = (W - emblemSize) / 2;
+      const ey = 96;
+      ctx.save();
+      drawRoundedRect(ctx, ex, ey, emblemSize, emblemSize, 24);
+      ctx.fillStyle = '#0a362b';
+      ctx.fill();
+      ctx.save();
+      drawRoundedRect(ctx, ex, ey, emblemSize, emblemSize, 24);
+      ctx.clip();
+      const zoom = 1.18;
+      const dSize = emblemSize * zoom;
+      const dOff = (emblemSize - dSize) / 2;
+      ctx.drawImage(headerLogoImg, ex + dOff, ey + dOff, dSize, dSize);
+      ctx.restore();
+      drawRoundedRect(ctx, ex, ey, emblemSize, emblemSize, 24);
+      ctx.strokeStyle = isEmerald ? 'rgba(240, 200, 105, 0.55)' : 'rgba(159, 107, 24, 0.45)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      drawLanternEmblem(ctx, W / 2, 150, gold);
+    }
 
     // Kind badge
     const kindLabel =
@@ -623,9 +652,11 @@ export function QuoteShareModal({ open, quote, onClose, onToast }: QuoteShareMod
     };
     if (typeof nav.share === 'function' && nav.canShare?.({ files: [file] })) {
       try {
+        const sharer = getActiveShareAttribution();
+        const creditLine = sharer ? `Dibagikan oleh ${sharer.name} — LenteraAyat` : '— LenteraAyat';
         await nav.share({
           title: quote.source,
-          text: `${quote.source}\n\n${quote.translation}\n\n— LenteraAyat`,
+          text: `${quote.source}\n\n${quote.translation}\n\n${creditLine}`,
           files: [file],
         });
         return;

@@ -116,6 +116,8 @@ export interface LastRead {
   savedAt?: number;
 }
 
+export type DzikirVisibility = 'private' | 'profile' | 'public';
+
 export interface DzikirItem {
   id: string;
   title: string;
@@ -127,10 +129,15 @@ export interface DzikirItem {
   kind?: 'doa' | 'dzikir';
   category?: string;
   source?: 'builtin' | 'admin' | 'community' | 'custom';
+  visibility?: DzikirVisibility;
+  isSharedCustom?: boolean;
   authorId?: string;
   authorName?: string;
   authorEmail?: string;
+  authorPicture?: string;
+  authorIsAdmin?: boolean;
   submissionId?: string;
+  createdAt?: number;
 }
 
 export interface TasbihState {
@@ -338,6 +345,7 @@ export interface DzikirSubmission {
   adminNote?: string;
   deleteReason?: string;
   approvedDoaId?: string;
+  requestedByName?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -426,6 +434,9 @@ export interface AppCommunityConfig {
   usernameChangeLimit: number;
   usernameChangePeriod: UsernameChangePeriod;
   chatAutoDelete?: ChatAutoDeleteOption;
+  commentsInitialCount?: number;
+  repliesInitialCount?: number;
+  commentsLoadMoreStep?: number;
 }
 
 export type PublisherPageId =
@@ -637,9 +648,24 @@ export interface ShareToProfilePayload {
   ayatNo?: number;
 }
 
+export type MediaVisibility = 'public' | 'private';
+export type ProfilePhotoKind = 'avatar' | 'cover';
+
+export interface ProfilePhoto {
+  id: string;
+  userId: string;
+  kind: ProfilePhotoKind;
+  url: string;
+  visibility: MediaVisibility;
+  createdAt: number;
+}
+
 export interface UserSocialSettings {
   allowFriendRequests: boolean;
   statsVisibility: 'public' | 'friends';
+  avatarVisibility?: MediaVisibility;
+  coverVisibility?: MediaVisibility;
+  albumVisibility?: MediaVisibility;
 }
 
 export interface UserProfileRelationship {
@@ -649,6 +675,12 @@ export interface UserProfileRelationship {
   blockedMe: boolean;
   statsHiddenByPrivacy?: boolean;
   allowFriendRequests?: boolean;
+  avatarHiddenByPrivacy?: boolean;
+  coverHiddenByPrivacy?: boolean;
+  albumHiddenByPrivacy?: boolean;
+  avatarVisibility?: MediaVisibility;
+  coverVisibility?: MediaVisibility;
+  albumVisibility?: MediaVisibility;
 }
 
 export interface UserProfileDetail {

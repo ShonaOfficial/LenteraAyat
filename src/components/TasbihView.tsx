@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { TASBIH_TARGETS } from '../data/constants';
 import type { DzikirItem, TasbihState, ThemeMode } from '../types';
-import { playTapTone, triggerHaptic } from '../utils/helpers';
+import { getTodayDzikirCount, playTapTone, triggerHaptic } from '../utils/helpers';
 
 interface TasbihViewProps {
   items: DzikirItem[];
@@ -446,8 +446,18 @@ export function TasbihView({
               <p className="text-[13.5px] font-bold text-[var(--ink)] truncate">
                 {activeItem?.title || 'Pilih Dzikir'}
               </p>
-              <p className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums">
-                Target {tasbih.target} · Total hari ini {tasbih.lifetimeTotal}
+              <p className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums leading-snug">
+                Target {tasbih.target} · Dzikir Hari Ini:{' '}
+                <strong className="text-[var(--primary-ink)]">
+                  {getTodayDzikirCount(tasbih).toLocaleString('id-ID')}
+                </strong>{' '}
+                · Total Dzikir:{' '}
+                <strong className="text-[var(--ink)]">
+                  {tasbih.lifetimeTotal.toLocaleString('id-ID')}
+                </strong>
+                <span className="block text-[10px] font-normal opacity-80">
+                  Dzikir hari ini reset otomatis setiap jam 00.00
+                </span>
               </p>
             </div>
             <ChevronDown

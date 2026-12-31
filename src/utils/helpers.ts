@@ -19,6 +19,25 @@ export function getYesterdayDateKey(): string {
   return getTodayDateKey(d);
 }
 
+export function getTodayDzikirCount(tasbih: {
+  dailyCounts?: Record<string, number>;
+  countsMap?: Record<string, number>;
+  lastResetDate?: string;
+}): number {
+  const today = getTodayDateKey();
+  const dailyVal = tasbih.dailyCounts?.[today];
+  if (typeof dailyVal === 'number' && Number.isFinite(dailyVal) && dailyVal >= 0) {
+    return Math.floor(dailyVal);
+  }
+  if (tasbih.lastResetDate === today && tasbih.countsMap) {
+    return Object.values(tasbih.countsMap).reduce(
+      (sum, v) => sum + Math.max(0, Math.floor(Number(v) || 0)),
+      0
+    );
+  }
+  return 0;
+}
+
 export function fmtTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '00:00';
   const total = Math.floor(sec);

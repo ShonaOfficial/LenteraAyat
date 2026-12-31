@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookmarkPlus,
   CheckCircle2,
   CircleDot,
   Clock,
   Copy,
+  Globe,
   Heart,
+  Lock,
   MessageCircle,
   Pencil,
   Plus,
@@ -14,6 +17,7 @@ import {
   Sparkles,
   Trash2,
   Undo2,
+  User,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -23,6 +27,7 @@ import { ShareChoiceModal } from './modals/ShareChoiceModal';
 import type {
   DzikirItem,
   DzikirSubmission,
+  DzikirVisibility,
   PublicUserProfile,
   ShareToProfilePayload,
   SocialItemStats,
@@ -36,7 +41,7 @@ import {
   toggleSocialLike,
 } from '../utils/cloudSync';
 
-type FilterTab = 'all' | 'builtin' | 'admin' | 'community' | 'custom';
+type FilterTab = 'all' | 'builtin' | 'admin' | 'community' | 'shared' | 'custom';
 
 interface DzikirViewProps {
   mode: 'doa' | 'dzikir';
@@ -56,12 +61,17 @@ interface DzikirViewProps {
   onUpdateCustom: (id: string, item: Omit<DzikirItem, 'id' | 'isCustom'>) => void;
   onDeleteCustom: (id: string) => void;
   onShareSubmission?: (item: DzikirItem) => Promise<void>;
+  onAdoptSharedItem?: (item: DzikirItem) => void;
+  onChangeCustomVisibility?: (id: string, visibility: DzikirVisibility) => void;
   onRequestDeleteSubmission?: (submissionId: string, reason: string) => Promise<void>;
   onCancelDeleteRequest?: (submissionId: string) => Promise<void>;
   onOpenInTasbih?: (id: string) => void;
   onOpenTasbihPage?: () => void;
   onSwitchMode: (mode: 'doa' | 'dzikir') => void;
   commentsEnabled?: boolean;
+  commentInitialCount?: number;
+  replyInitialCount?: number;
+  commentLoadMoreStep?: number;
   commentBanUntil?: number;
   commentBanReason?: string;
   onOpenUserProfile?: (profile: PublicUserProfile) => void;
@@ -87,12 +97,17 @@ export function DzikirView({
   onUpdateCustom,
   onDeleteCustom,
   onShareSubmission,
+  onAdoptSharedItem,
+  onChangeCustomVisibility,
   onRequestDeleteSubmission,
   onCancelDeleteRequest,
   onOpenInTasbih,
   onOpenTasbihPage,
   onSwitchMode,
   commentsEnabled = true,
+  commentInitialCount,
+  replyInitialCount,
+  commentLoadMoreStep,
   commentBanUntil = 0,
   commentBanReason = '',
   onOpenUserProfile,
@@ -119,7 +134,8 @@ export function DzikirView({
   const [arab, setArab] = useState('');
   const [latin, setLatin] = useState('');
   const [arti, setArti] = useState('');
-  const [target, setTarget] = useState(isDoa ? 3 : 33);
+  const [target, setTarget] = useState(isDoa ? 1 : 33);
+  const [visibility, setVisibility] = useState<DzikirVisibility>('private');
 
   const labelSingular = isDoa ? 'Doa' : 'Dzikir';
   const labelLower = isDoa ? 'doa' : 'dzikir';
@@ -286,6 +302,9 @@ export function DzikirView({
   const getSourceLabel = useCallback(
     (item: DzikirItem) => {
       if (item.isCustom) return `${labelSingular} Kustom`;
+      if (item.isSharedCustom) {
+        return item.authorName ? `Dari ${item.authorName}` : 'Dari Pengguna';
+      }
       if (item.source === 'community') return 'Komunitas';
       if (item.source === 'builtin') return 'Bawaan';
       if (adminDoaMeta?.[item.id]) return `${adminDoaMeta[item.id]} · Pilihan Admin`;
@@ -309,31 +328,34 @@ export function DzikirView({
     let builtin = 0;
     let admin = 0;
     let community = 0;
+    let shared = 0;
     let custom = 0;
     for (const item of items) {
       if (item.isCustom) custom += 1;
+      else if (item.isSharedCustom) shared += 1;
       else if (item.source === 'community') community += 1;
       else if (item.source === 'builtin') builtin += 1;
       else if (adminDoaMeta?.[item.id]) admin += 1;
       else builtin += 1;
     }
-    return { all: items.length, builtin, admin, community, custom };
+    return { all: items.length, builtin, admin, community, shared, custom };
   }, [items, adminDoaMeta]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
       if (filter === 'custom' && !item.isCustom) return false;
+      if (filter === 'shared' && !item.isSharedCustom) return false;
       if (filter === 'community' && item.source !== 'community') return false;
       if (
         filter === 'admin' &&
-        (item.isCustom || item.source === 'community' || item.source === 'builtin' || !adminDoaMeta?.[item.id])
+        (item.isCustom || item.isSharedCustom || item.source === 'community' || item.source === 'builtin' || !adminDoaMeta?.[item.id])
       ) {
         return false;
       }
       if (
         filter === 'builtin' &&
-        (item.isCustom || item.source === 'community' || (item.source !== 'builtin' && adminDoaMeta?.[item.id]))
+        (item.isCustom || item.isSharedCustom || item.source === 'community' || (item.source !== 'builtin' && adminDoaMeta?.[item.id]))
       ) {
         return false;
       }
@@ -354,6 +376,7 @@ export function DzikirView({
     setLatin('');
     setArti('');
     setTarget(isDoa ? 1 : 33);
+    setVisibility('private');
     setEditingId(null);
     setShowForm(false);
   };
@@ -365,6 +388,7 @@ export function DzikirView({
     setLatin(item.latin || '');
     setArti(item.arti || '');
     setTarget(isDoa ? 1 : Math.max(1, item.target || 33));
+    setVisibility(item.visibility || 'private');
     setShowForm(true);
     window.requestAnimationFrame(() => {
       formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -384,6 +408,7 @@ export function DzikirView({
       arti: arti.trim(),
       target: isDoa ? 1 : Math.max(1, Math.min(10000, Number(target) || 33)),
       kind: mode,
+      visibility,
     };
     if (editingId) {
       onUpdateCustom(editingId, payload);
@@ -418,6 +443,9 @@ export function DzikirView({
     ...(counts.community > 0
       ? [{ id: 'community' as FilterTab, label: 'Komunitas', count: counts.community }]
       : []),
+    ...(counts.shared > 0
+      ? [{ id: 'shared' as FilterTab, label: 'Dari Pengguna', count: counts.shared }]
+      : []),
     { id: 'custom', label: `${labelSingular} Kustom`, count: counts.custom },
   ];
 
@@ -449,6 +477,9 @@ export function DzikirView({
           onOpenUserProfile={onOpenUserProfile}
           onShareToProfile={onShareToProfile}
           commentsEnabled={commentsEnabled}
+          initialCommentsCount={commentInitialCount}
+          initialRepliesCount={replyInitialCount}
+          loadMoreStep={commentLoadMoreStep}
           commentBanUntil={commentBanUntil}
           commentBanReason={commentBanReason}
           onToast={onToast}
@@ -619,6 +650,70 @@ export function DzikirView({
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--ink)] outline-none focus:border-[var(--primary)] resize-none"
               />
             </label>
+
+            {/* Visibility Selector */}
+            <div className="space-y-1.5 pt-1">
+              <span className="text-[11.5px] font-bold text-[var(--ink-muted)]">
+                Siapa yang Bisa Melihat?
+              </span>
+              <div
+                className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                role="radiogroup"
+                aria-label="Visibilitas bacaan kustom"
+              >
+                {(
+                  [
+                    {
+                      id: 'private' as DzikirVisibility,
+                      label: 'Hanya Saya',
+                      desc: 'Pribadi, tersimpan di akunmu',
+                      icon: Lock,
+                    },
+                    {
+                      id: 'profile' as DzikirVisibility,
+                      label: 'Bagikan di Profil',
+                      desc: 'Tampil di halaman profilmu',
+                      icon: User,
+                    },
+                    {
+                      id: 'public' as DzikirVisibility,
+                      label: 'Bagikan Publik',
+                      desc: 'Tampil di profil & tab Dari Pengguna',
+                      icon: Globe,
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.icon;
+                  const active = visibility === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setVisibility(opt.id)}
+                      className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                        active
+                          ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--primary)]/50'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-[12px] font-bold leading-tight">{opt.label}</p>
+                        <p className="text-[10.5px] text-[var(--ink-muted)] leading-snug mt-0.5">
+                          {opt.desc}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10.5px] text-[var(--ink-muted)] leading-relaxed">
+                Bacaan yang dibagikan tetap bisa diajukan menjadi permanen di katalog utama (dengan persetujuan Admin).
+              </p>
+            </div>
+
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -713,38 +808,126 @@ export function DzikirView({
 
               const itemStats = socialStatsMap[item.id] || EMPTY_SOCIAL_STATS;
 
+              const isSharedFromOther = Boolean(
+                item.isSharedCustom && (!currentUserId || item.authorId !== currentUserId)
+              );
+              const itemVis: DzikirVisibility = item.visibility || 'private';
+
               return (
                 <article
-                  key={item.id}
+                  key={`${item.isSharedCustom ? `shared_${item.authorId}_` : ''}${item.id}`}
                   className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-4 flex flex-col justify-between gap-3 transition hover:border-emeraldDeep/40"
                   style={{ boxShadow: 'var(--shadow-soft)' }}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2 mb-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveItemId(item.id, false)}
-                        className="min-w-0 text-left cursor-pointer group flex-1"
-                      >
-                        <h3 className="text-[14.5px] font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors">
-                          {item.title}
-                        </h3>
+                      <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => setActiveItemId(item.id, false)}
+                          className="min-w-0 text-left cursor-pointer group block w-full"
+                        >
+                          <h3 className="text-[14.5px] font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors">
+                            {item.title}
+                          </h3>
+                        </button>
                         <p className="text-[11px] font-semibold text-[var(--ink-muted)] tabular-nums mt-0.5 flex flex-wrap items-center gap-1.5">
                           <span>
                             {item.isCustom
                               ? `${labelSingular} Kustom`
-                              : isApprovedCommunity
-                                ? isOwnApproved
-                                  ? 'Karya Anda · Permanen'
-                                  : `Komunitas${item.authorName ? ` · ${item.authorName}` : ''}`
-                                : item.source === 'builtin'
-                                  ? 'Bawaan'
-                                  : adminDoaMeta?.[item.id]
-                                    ? `${adminDoaMeta[item.id]} · Pilihan Admin`
-                                    : 'Bawaan'}
+                              : item.isSharedCustom
+                                ? 'Dibagikan Pengguna'
+                                : isApprovedCommunity
+                                  ? isOwnApproved
+                                    ? 'Karya Anda · Permanen'
+                                    : `Komunitas${item.authorName ? ` · ${item.authorName}` : ''}`
+                                  : item.source === 'builtin'
+                                    ? 'Bawaan'
+                                    : adminDoaMeta?.[item.id]
+                                      ? `${adminDoaMeta[item.id]} · Pilihan Admin`
+                                      : 'Bawaan'}
                             {!isDoa ? ` · Target ${item.target}x` : ''}
                           </span>
+                          {item.isSharedCustom && item.authorId && item.authorName && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenUserProfile?.({
+                                  id: item.authorId!,
+                                  name: item.authorName!,
+                                  picture: item.authorPicture || '',
+                                  isAdmin: item.authorIsAdmin,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 font-bold text-[var(--primary-ink)] hover:underline cursor-pointer"
+                            >
+                              · {item.authorName}
+                            </button>
+                          )}
                         </p>
+
+                        {/* Own Custom Visibility Badge (quick-toggleable) */}
+                        {item.isCustom && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            {onChangeCustomVisibility ? (
+                              <select
+                                value={itemVis}
+                                aria-label={`Visibilitas ${item.title}`}
+                                onChange={(e) =>
+                                  onChangeCustomVisibility(
+                                    item.id,
+                                    e.target.value as DzikirVisibility
+                                  )
+                                }
+                                className={`rounded-md border px-2 py-0.5 text-[10px] font-bold cursor-pointer outline-none ${
+                                  itemVis === 'public'
+                                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                                    : itemVis === 'profile'
+                                      ? 'bg-sky-500/15 border-sky-500/30 text-sky-700 dark:text-sky-300'
+                                      : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                                }`}
+                              >
+                                <option value="private">Hanya Saya</option>
+                                <option value="profile">Di Profil</option>
+                                <option value="public">Publik</option>
+                              </select>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                                  itemVis === 'public'
+                                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                                    : itemVis === 'profile'
+                                      ? 'bg-sky-500/15 border-sky-500/30 text-sky-700 dark:text-sky-300'
+                                      : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                                }`}
+                              >
+                                {itemVis === 'public' ? (
+                                  <>
+                                    <Globe className="w-2.5 h-2.5" />
+                                    Publik
+                                  </>
+                                ) : itemVis === 'profile' ? (
+                                  <>
+                                    <User className="w-2.5 h-2.5" />
+                                    Di Profil
+                                  </>
+                                ) : (
+                                  <>
+                                    <Lock className="w-2.5 h-2.5" />
+                                    Hanya Saya
+                                  </>
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {item.isSharedCustom && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                            <Globe className="w-3 h-3" />
+                            Publik dari Pengguna
+                          </span>
+                        )}
 
                         {/* Submission Status Badges */}
                         {linkedSub?.status === 'pending' && (
@@ -777,7 +960,7 @@ export function DzikirView({
                             Publik &amp; Permanen
                           </span>
                         )}
-                      </button>
+                      </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
@@ -944,7 +1127,7 @@ export function DzikirView({
                     )}
 
                   <div className="space-y-2">
-                    {/* Community Share / Request Delete Action Row */}
+                    {/* Community Share / Request Permanent Action Row */}
                     {item.isCustom &&
                       onShareSubmission &&
                       (!linkedSub || linkedSub.status === 'rejected') && (
@@ -967,10 +1150,44 @@ export function DzikirView({
                             : linkedSub?.status === 'rejected'
                               ? 'Ajukan Ulang ke Admin'
                               : isLoggedIn
-                                ? 'Bagikan ke Publik (Perlu Persetujuan Admin)'
-                                : 'Masuk & Bagikan ke Publik'}
+                                ? 'Ajukan Jadi Permanen (ACC Admin)'
+                                : 'Masuk & Ajukan Permanen'}
                         </button>
                       )}
+
+                    {/* Actions for Shared Custom Items from Other Users */}
+                    {isSharedFromOther && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {onAdoptSharedItem && (
+                          <button
+                            type="button"
+                            onClick={() => onAdoptSharedItem(item)}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--primary)]/35 bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary-ink)] hover:text-white py-2 px-2.5 text-[11px] font-bold cursor-pointer transition"
+                          >
+                            <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
+                            Simpan ke Milik Saya
+                          </button>
+                        )}
+                        {onShareSubmission && (
+                          <button
+                            type="button"
+                            disabled={busySubId === item.id}
+                            onClick={async () => {
+                              setBusySubId(item.id);
+                              try {
+                                await onShareSubmission(item);
+                              } finally {
+                                setBusySubId(null);
+                              }
+                            }}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-500/30 bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 py-2 px-2.5 text-[11px] font-bold cursor-pointer transition disabled:opacity-60"
+                          >
+                            <Send className="w-3.5 h-3.5 shrink-0" />
+                            {busySubId === item.id ? 'Mengusulkan...' : 'Ajukan Permanen'}
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                     {isOwnApproved && linkedSub && linkedSub.status === 'approved' && (
                       <button

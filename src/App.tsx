@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bell, Sparkles, User, X } from 'lucide-react';
 import { AdminPanelView } from './components/AdminPanelView';
 import { AdzanAlertManager } from './components/AdzanAlertManager';
 import { BekamView } from './components/BekamView';
@@ -82,6 +83,7 @@ import type {
   CloudUser,
   DirectMessage,
   DzikirItem,
+  DzikirVisibility,
   FontLevel,
   GlobalStats,
   KhatamState,
@@ -110,15 +112,19 @@ import {
   fetchAppConfig,
   fetchMyProfile,
   fetchMySubmissions,
+  fetchPublicSharedDzikir,
+  fetchUserProfileDetail,
   fetchWorkerGlobalStats,
   fetchWorkerSync,
   logoutWorker,
   pushWorkerProgress,
   requestDeleteSubmission,
+  setActiveShareAttribution,
   submitCommunityDzikir,
   subscribeUserStream,
   syncWorkerCustomDzikir,
 } from './utils/cloudSync';
+import { isSafeAvatarUrl } from './utils/avatar';
 import { applySeoToHead } from './utils/seo';
 import {
   getTodayDateKey,
@@ -321,6 +327,7 @@ export default function App() {
   const [customDzikir, setCustomDzikir] = useState<DzikirItem[]>(() =>
     readJsonStorage<DzikirItem[]>(STORAGE_KEYS.CUSTOM_DZIKIR, [])
   );
+  const [sharedPublicDzikir, setSharedPublicDzikir] = useState<DzikirItem[]>([]);
   const [tasbih, setTasbih] = useState<TasbihState>(() => {
     const saved = readJsonStorage<Partial<TasbihState>>(STORAGE_KEYS.TASBIH, {});
     const today = getTodayDateKey();
@@ -419,6 +426,54 @@ export default function App() {
     setUnreadDm(counts.unreadDm);
     setUnreadNotif(counts.unreadNotif);
   }, []);
+
+  // Sharer attribution when opening a shared link (?ref=<userId>&by=<name>)
+  const [sharedByBanner, setSharedByBanner] = useState<PublicUserProfile | null>(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const refId = (sp.get('ref') || '').trim().slice(0, 80);
+      const byName = (sp.get('by') || '').trim().slice(0, 60);
+      if (!refId && !byName) return null;
+      return {
+        id: refId,
+        name: byName || 'Pengguna LenteraAyat',
+        picture: '',
+      };
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    setActiveShareAttribution(cloudAuth.user || null);
+  }, [cloudAuth.user]);
+
+  useEffect(() => {
+    const refId = sharedByBanner?.id;
+    const token = cloudAuth.token;
+    if (!refId || !token) return;
+    let cancelled = false;
+    fetchUserProfileDetail(token, refId)
+      .then((res) => {
+        if (cancelled || !res?.profile) return;
+        setSharedByBanner((prev) =>
+          prev && prev.id === refId
+            ? {
+                id: res.profile.id,
+                name: res.profile.name || prev.name,
+                picture: res.profile.picture || '',
+                isAdmin: res.profile.isAdmin,
+              }
+            : prev
+        );
+      })
+      .catch(() => {
+        // Keep fallback name from ?by= param when guest/offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sharedByBanner?.id, cloudAuth.token]);
 
   const handleProfileUpdated = useCallback((updatedUser: CloudUser) => {
     setCloudAuth((prev) => ({
@@ -569,13 +624,14 @@ export default function App() {
   }>({ open: false, ayat: null, text: '', loading: false });
   const tafsirCacheRef = useRef<Record<number, Record<number, string>>>({});
 
-  // Toast
+  // Top Notification Toast (all notifications including Dzikir target tercapai)
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2600);
+    const isMilestone = /tercapai|masyaallah|alhamdulillah|khatam|selesai|selamat/i.test(msg);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), isMilestone ? 4200 : 3000);
   }, []);
   showToastRef.current = showToast;
 
@@ -687,11 +743,23 @@ export default function App() {
       .filter((item) => !(item.kind === 'doa' || item.id.startsWith('custom_doa_')))
       .map((item) => ({ ...item, kind: 'dzikir' as const, isCustom: true, source: 'custom' as const }));
 
+    const myCustomIds = new Set(customDzikir.map((i) => i.id));
+    const sharedDoa = sharedPublicDzikir.filter(
+      (item) =>
+        item.kind === 'doa' &&
+        !(cloudAuth.user?.id && item.authorId === cloudAuth.user.id && myCustomIds.has(item.id))
+    );
+    const sharedDzk = sharedPublicDzikir.filter(
+      (item) =>
+        item.kind !== 'doa' &&
+        !(cloudAuth.user?.id && item.authorId === cloudAuth.user.id && myCustomIds.has(item.id))
+    );
+
     return {
-      doaItems: [...resolvedBuiltinDoa, ...adminDoa, ...customDoa],
-      dzikirItems: [...resolvedBuiltinDzikir, ...adminDzikir, ...customDzk],
+      doaItems: [...resolvedBuiltinDoa, ...adminDoa, ...customDoa, ...sharedDoa],
+      dzikirItems: [...resolvedBuiltinDzikir, ...adminDzikir, ...customDzk, ...sharedDzk],
     };
-  }, [appConfig.doaList, customDzikir, mySubmissions]);
+  }, [appConfig.doaList, customDzikir, mySubmissions, sharedPublicDzikir, cloudAuth.user?.id]);
 
   const themeAutoMode = prefs.themeAutoMode ?? 'manual';
 
@@ -988,9 +1056,9 @@ export default function App() {
     }
   }, [prefs.qariId, currentSurah, fetchChapterAudio]);
 
-  // Daily midnight rollover check every minute
+  // Exact midnight (00:00) daily rollover check + fallback interval
   useEffect(() => {
-    const id = window.setInterval(() => {
+    const applyMidnightRollover = () => {
       const today = getTodayDateKey();
       setTasbih((prev) =>
         prev.lastResetDate !== today
@@ -1000,8 +1068,35 @@ export default function App() {
       setKhatam((prev) =>
         prev.todayDate !== today ? { ...prev, todayDate: today, todayCount: 0 } : prev
       );
-    }, 60000);
-    return () => window.clearInterval(id);
+    };
+
+    applyMidnightRollover();
+
+    let midnightTimer: number | null = null;
+    const scheduleNextMidnight = () => {
+      const now = new Date();
+      const next = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+        0,
+        0,
+        0,
+        250
+      );
+      const delayMs = Math.max(1000, next.getTime() - now.getTime());
+      midnightTimer = window.setTimeout(() => {
+        applyMidnightRollover();
+        scheduleNextMidnight();
+      }, delayMs);
+    };
+    scheduleNextMidnight();
+
+    const intervalId = window.setInterval(applyMidnightRollover, 30000);
+    return () => {
+      if (midnightTimer) window.clearTimeout(midnightTimer);
+      window.clearInterval(intervalId);
+    };
   }, []);
 
   // Handlers
@@ -1705,19 +1800,21 @@ export default function App() {
   const handleTasbihIncrement = useCallback(() => {
     const today = getTodayDateKey();
     setTasbih((prev) => {
-      const nextCount = prev.count + 1;
+      const isNewDay = prev.lastResetDate !== today;
+      const baseMap = isNewDay ? {} : prev.countsMap || {};
+      const baseCount = isNewDay ? 0 : prev.count;
+      const nextCount = baseCount + 1;
+      const nextMap = { ...baseMap, [prev.presetId]: nextCount };
       const nextDaily = { ...(prev.dailyCounts || {}) };
       const existingToday = Number(nextDaily[today]) || 0;
-      const countsSum = Object.values({
-        ...prev.countsMap,
-        [prev.presetId]: nextCount,
-      }).reduce((sum, v) => sum + (Number(v) || 0), 0);
+      const countsSum = Object.values(nextMap).reduce((sum, v) => sum + (Number(v) || 0), 0);
       nextDaily[today] = Math.max(existingToday + 1, countsSum);
       return {
         ...prev,
         count: nextCount,
-        countsMap: { ...prev.countsMap, [prev.presetId]: nextCount },
+        countsMap: nextMap,
         dailyCounts: nextDaily,
+        lastResetDate: today,
         lifetimeTotal: prev.lifetimeTotal + 1,
         updatedAt: Date.now(),
       };
@@ -1727,6 +1824,9 @@ export default function App() {
   const handleTasbihDecrement = useCallback(() => {
     const today = getTodayDateKey();
     setTasbih((prev) => {
+      if (prev.lastResetDate !== today) {
+        return { ...prev, count: 0, countsMap: {}, lastResetDate: today };
+      }
       if (prev.count <= 0) return prev;
       const nextCount = prev.count - 1;
       const nextDaily = { ...(prev.dailyCounts || {}) };
@@ -1738,28 +1838,51 @@ export default function App() {
         count: nextCount,
         countsMap: { ...prev.countsMap, [prev.presetId]: nextCount },
         dailyCounts: nextDaily,
+        lastResetDate: today,
         lifetimeTotal: Math.max(0, prev.lifetimeTotal - 1),
         updatedAt: Date.now(),
       };
     });
   }, []);
 
+  const refreshSharedPublicDzikir = useCallback(async () => {
+    const items = await fetchPublicSharedDzikir(undefined, cloudAuth.token);
+    setSharedPublicDzikir(items);
+  }, [cloudAuth.token]);
+
+  useEffect(() => {
+    refreshSharedPublicDzikir();
+  }, [refreshSharedPublicDzikir]);
+
   const handleAddCustomDzikir = useCallback(
     (data: Omit<DzikirItem, 'id' | 'isCustom'>) => {
       const kind = data.kind === 'doa' ? 'doa' : 'dzikir';
+      const visibility: DzikirVisibility = data.visibility || 'private';
       const item: DzikirItem = {
         ...data,
         kind,
+        visibility,
         id: `custom_${kind}_${Date.now()}`,
         isCustom: true,
+        createdAt: Date.now(),
       };
       setCustomDzikir((prev) => [item, ...prev]);
       if (cloudAuth.token) {
-        syncWorkerCustomDzikir(cloudAuth.token, item, 'upsert');
+        syncWorkerCustomDzikir(cloudAuth.token, item, 'upsert').then((ok) => {
+          if (ok && visibility === 'public') refreshSharedPublicDzikir();
+        });
       }
-      showToast(`"${item.title}" ditambahkan ke ${kind === 'doa' ? 'Doa-Doa' : 'Dzikir & Wirid'}`);
+      const visNote =
+        visibility === 'public'
+          ? ' (dibagikan ke publik & profil)'
+          : visibility === 'profile'
+            ? ' (dibagikan di profil)'
+            : '';
+      showToast(
+        `"${item.title}" ditambahkan ke ${kind === 'doa' ? 'Doa-Doa' : 'Dzikir & Wirid'}${visNote}`
+      );
     },
-    [cloudAuth.token, showToast]
+    [cloudAuth.token, refreshSharedPublicDzikir, showToast]
   );
 
   const handleUpdateCustomDzikir = useCallback(
@@ -1769,11 +1892,13 @@ export default function App() {
         data.kind === 'doa' || existing?.kind === 'doa' || id.startsWith('custom_doa_')
           ? 'doa'
           : 'dzikir';
+      const visibility: DzikirVisibility = data.visibility || existing?.visibility || 'private';
       const updatedItem: DzikirItem = {
         ...existing,
         ...data,
         id,
         kind,
+        visibility,
         target: kind === 'doa' ? 1 : Math.max(1, Math.min(10000, Number(data.target) || 33)),
         isCustom: true,
       };
@@ -1789,10 +1914,74 @@ export default function App() {
         });
       }
       if (cloudAuth.token) {
-        syncWorkerCustomDzikir(cloudAuth.token, updatedItem, 'upsert');
+        syncWorkerCustomDzikir(cloudAuth.token, updatedItem, 'upsert').then((ok) => {
+          if (ok) refreshSharedPublicDzikir();
+        });
       }
       showToast(
         `"${updatedItem.title}" diperbarui di ${kind === 'doa' ? 'Doa-Doa' : 'Dzikir & Wirid'}`
+      );
+    },
+    [customDzikir, cloudAuth.token, refreshSharedPublicDzikir, showToast]
+  );
+
+  const handleChangeCustomVisibility = useCallback(
+    (id: string, visibility: DzikirVisibility) => {
+      const existing = customDzikir.find((i) => i.id === id);
+      if (!existing) return;
+      const updatedItem: DzikirItem = {
+        ...existing,
+        visibility,
+        isCustom: true,
+      };
+      setCustomDzikir((prev) => prev.map((i) => (i.id === id ? updatedItem : i)));
+      if (cloudAuth.token) {
+        syncWorkerCustomDzikir(cloudAuth.token, updatedItem, 'upsert').then((ok) => {
+          if (ok) refreshSharedPublicDzikir();
+        });
+      }
+      showToast(
+        visibility === 'public'
+          ? `"${existing.title}" kini tampil publik & di profilmu`
+          : visibility === 'profile'
+            ? `"${existing.title}" kini dibagikan di profilmu`
+            : `"${existing.title}" diubah menjadi Hanya Saya`
+      );
+    },
+    [customDzikir, cloudAuth.token, refreshSharedPublicDzikir, showToast]
+  );
+
+  const handleAdoptSharedItem = useCallback(
+    (source: DzikirItem) => {
+      const kind: 'doa' | 'dzikir' = source.kind === 'doa' ? 'doa' : 'dzikir';
+      const duplicate = customDzikir.find(
+        (c) =>
+          (c.kind === kind || (kind === 'doa' && c.id.startsWith('custom_doa_'))) &&
+          c.title.trim().toLowerCase() === source.title.trim().toLowerCase() &&
+          (c.arab || '').trim() === (source.arab || '').trim()
+      );
+      if (duplicate) {
+        showToast(`"${source.title}" sudah ada di ${kind === 'doa' ? 'Doa' : 'Dzikir'} kustommu`);
+        return;
+      }
+      const newItem: DzikirItem = {
+        id: `custom_${kind}_${Date.now()}`,
+        title: source.title,
+        arab: source.arab || '',
+        latin: source.latin || '',
+        arti: source.arti || '',
+        target: kind === 'doa' ? 1 : Math.max(1, Number(source.target) || 33),
+        kind,
+        visibility: 'private',
+        isCustom: true,
+        createdAt: Date.now(),
+      };
+      setCustomDzikir((prev) => [newItem, ...prev]);
+      if (cloudAuth.token) {
+        syncWorkerCustomDzikir(cloudAuth.token, newItem, 'upsert');
+      }
+      showToast(
+        `"${source.title}" disimpan ke ${kind === 'doa' ? 'Doa' : 'Dzikir'} kustom milikmu`
       );
     },
     [customDzikir, cloudAuth.token, showToast]
@@ -1826,7 +2015,9 @@ export default function App() {
       const found = customDzikir.find((i) => i.id === id);
       setCustomDzikir((prev) => prev.filter((i) => i.id !== id));
       if (found && cloudAuth.token) {
-        syncWorkerCustomDzikir(cloudAuth.token, found, 'delete');
+        syncWorkerCustomDzikir(cloudAuth.token, found, 'delete').then((ok) => {
+          if (ok && found.visibility === 'public') refreshSharedPublicDzikir();
+        });
       }
       showToast(
         found?.kind === 'doa' || id.startsWith('custom_doa_')
@@ -1834,19 +2025,23 @@ export default function App() {
           : 'Dzikir kustom dihapus'
       );
     },
-    [customDzikir, mySubmissions, cloudAuth.token, showToast]
+    [customDzikir, mySubmissions, cloudAuth.token, refreshSharedPublicDzikir, showToast]
   );
 
   const handleShareSubmission = useCallback(
     async (item: DzikirItem) => {
       if (!cloudAuth.token) {
-        showToast('Masuk dengan Google terlebih dahulu untuk membagikan ke publik');
+        showToast('Masuk dengan Google terlebih dahulu untuk mengajukan ke Admin');
         setLoginModalOpen(true);
         return;
       }
+      const isPeerRequest = Boolean(
+        item.isSharedCustom && item.authorId && item.authorId !== cloudAuth.user?.id
+      );
       try {
         const sub = await submitCommunityDzikir(cloudAuth.token, {
           sourceItemId: item.id,
+          ...(isPeerRequest ? { sourceOwnerId: item.authorId } : {}),
           kind: item.kind === 'dzikir' ? 'dzikir' : 'doa',
           category: item.category || (item.kind === 'dzikir' ? 'Dzikir & Wirid' : 'Doa Harian'),
           title: item.title,
@@ -1855,21 +2050,31 @@ export default function App() {
           arti: item.arti,
           target: item.target,
         });
-        setMySubmissions((prev) => {
-          const rest = prev.filter((s) => s.id !== sub.id && s.sourceItemId !== sub.sourceItemId);
-          return [sub, ...rest];
-        });
-        showToast(`"${item.title}" diajukan untuk ditinjau & disetujui Admin`);
+        if (!isPeerRequest) {
+          setMySubmissions((prev) => {
+            const rest = prev.filter((s) => s.id !== sub.id && s.sourceItemId !== sub.sourceItemId);
+            return [sub, ...rest];
+          });
+        }
+        showToast(
+          isPeerRequest
+            ? `"${item.title}" diusulkan ke Admin untuk dijadikan permanen`
+            : `"${item.title}" diajukan untuk ditinjau & disetujui Admin`
+        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
-        if (msg.includes('409')) {
-          showToast('Item ini sudah disetujui dan tampil publik');
+        if (msg.includes('ALREADY_PENDING')) {
+          showToast('Bacaan ini sudah sedang menunggu tinjauan Admin');
+        } else if (msg.includes('ALREADY_APPROVED') || msg.includes('409')) {
+          showToast('Item ini sudah disetujui dan tampil publik permanen');
+        } else if (msg.includes('ITEM_PRIVATE')) {
+          showToast('Bacaan ini tidak lagi dibagikan oleh pemiliknya');
         } else {
           showToast('Gagal mengajukan doa/dzikir ke server');
         }
       }
     },
-    [cloudAuth.token, showToast]
+    [cloudAuth.token, cloudAuth.user?.id, showToast]
   );
 
   const handleRequestDeleteSubmission = useCallback(
@@ -2542,6 +2747,8 @@ export default function App() {
             onUpdateCustom={handleUpdateCustomDzikir}
             onDeleteCustom={handleDeleteCustomDzikir}
             onShareSubmission={handleShareSubmission}
+            onAdoptSharedItem={handleAdoptSharedItem}
+            onChangeCustomVisibility={handleChangeCustomVisibility}
             onRequestDeleteSubmission={handleRequestDeleteSubmission}
             onCancelDeleteRequest={handleCancelDeleteRequest}
             onOpenInTasbih={
@@ -2570,6 +2777,9 @@ export default function App() {
               }
             }}
             commentsEnabled={appConfig.community?.commentsEnabled !== false}
+            commentInitialCount={appConfig.community?.commentsInitialCount}
+            replyInitialCount={appConfig.community?.repliesInitialCount}
+            commentLoadMoreStep={appConfig.community?.commentsLoadMoreStep}
             commentBanUntil={cloudAuth.user?.moderation?.commentBanUntil || 0}
             commentBanReason={cloudAuth.user?.moderation?.banReason || ''}
             onOpenUserProfile={openUserProfile}
@@ -2601,6 +2811,9 @@ export default function App() {
             cloudAuth={cloudAuth}
             dmEnabled={appConfig.community?.dmEnabled !== false}
             commentsEnabled={appConfig.community?.commentsEnabled !== false}
+            commentInitialCount={appConfig.community?.commentsInitialCount}
+            replyInitialCount={appConfig.community?.repliesInitialCount}
+            commentLoadMoreStep={appConfig.community?.commentsLoadMoreStep}
             focusPostId={activeProfilePostId}
             onBack={() => {
               const target = profileReturnTab === 'profile' ? 'home' : profileReturnTab;
@@ -2649,6 +2862,9 @@ export default function App() {
                 }
               })
             }
+            onAdoptSharedItem={handleAdoptSharedItem}
+            onRequestPermanentItem={handleShareSubmission}
+            onChangeCustomVisibility={handleChangeCustomVisibility}
             onRequireLogin={() => setLoginModalOpen(true)}
             onProfileUpdated={handleProfileUpdated}
             onSocialMutated={() => setSocialRefreshKey((k) => k + 1)}
@@ -2958,13 +3174,90 @@ export default function App() {
 
       <OfflineIndicator />
 
-      {/* Toast Notification */}
+      {/* Shared-by Attribution Banner (when opened via shared link with ?ref=/?by=) */}
+      {sharedByBanner && !showCover && activeTab !== 'profile' && (
+        <div
+          role="region"
+          aria-label="Dibagikan oleh pengguna"
+          className="animate-notif-slide-in fixed top-[max(4.7rem,calc(env(safe-area-inset-top)+4.1rem))] lg:top-4 left-1/2 -translate-x-1/2 z-[105] w-[calc(100%-1.5rem)] max-w-md"
+        >
+          <div className="glass-panel rounded-2xl border border-[var(--border-strong)] px-3.5 py-2.5 shadow-2xl flex items-center gap-2.5 backdrop-blur-xl">
+            <span className="w-8 h-8 rounded-full overflow-hidden bg-teal-600/20 border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+              {isSafeAvatarUrl(sharedByBanner.picture) ? (
+                <img
+                  src={sharedByBanner.picture}
+                  alt={sharedByBanner.name}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <User className="w-4 h-4 text-[var(--primary-ink)]" />
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] leading-none">
+                Dibagikan oleh
+              </p>
+              <p className="text-xs font-extrabold text-[var(--ink)] truncate mt-0.5">
+                {sharedByBanner.name}
+              </p>
+            </div>
+            {sharedByBanner.id && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = sharedByBanner;
+                  setSharedByBanner(null);
+                  openUserProfile(target);
+                }}
+                className="rounded-xl bg-[var(--primary)] hover:opacity-95 text-white px-2.5 py-1.5 text-[11px] font-bold shrink-0 cursor-pointer transition"
+              >
+                Profil
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSharedByBanner(null)}
+              aria-label="Tutup info pembagi"
+              className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Top Notification Toast (all notifications & Dzikir target achieved) */}
       {toastMsg && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-[60] rounded-xl bg-emeraldDeep text-white border border-goldAccent/50 px-4 py-2.5 text-xs font-semibold shadow-lg whitespace-nowrap max-w-[90vw] truncate pointer-events-none"
+          aria-live="polite"
+          onClick={() => setToastMsg(null)}
+          className="animate-notif-slide-in fixed top-[max(4.75rem,calc(env(safe-area-inset-top)+4.15rem))] lg:top-4 left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:right-5 z-[115] max-w-[92vw] sm:max-w-sm cursor-pointer"
         >
-          {toastMsg}
+          <div className="flex items-center gap-2.5 rounded-2xl bg-[#073026]/95 text-white border border-amber-300/55 px-4 py-2.5 text-xs font-semibold shadow-2xl backdrop-blur-md">
+            {/tercapai|masyaallah|alhamdulillah|khatam|selesai|selamat/i.test(toastMsg) ? (
+              <span className="w-6 h-6 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0">
+                <Sparkles className="w-3.5 h-3.5" />
+              </span>
+            ) : (
+              <span className="w-6 h-6 rounded-xl bg-teal-400/20 text-teal-300 flex items-center justify-center shrink-0">
+                <Bell className="w-3.5 h-3.5" />
+              </span>
+            )}
+            <span className="leading-snug">{toastMsg}</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setToastMsg(null);
+              }}
+              aria-label="Tutup notifikasi"
+              className="ml-1 p-0.5 rounded-md text-white/70 hover:text-white shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
     </div>

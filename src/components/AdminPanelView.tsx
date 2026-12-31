@@ -1905,6 +1905,90 @@ export function AdminPanelView({
               </p>
             </div>
 
+            {/* Comment Pagination / Progressive Display Settings */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-3">
+              <div className="space-y-0.5">
+                <p className="text-sm font-bold text-[var(--ink)]">
+                  Tampilan &amp; Muat Bertahap Komentar
+                </p>
+                <p className="text-[11.5px] text-[var(--ink-muted)]">
+                  Atur berapa banyak komentar dan balasan yang tampil di awal agar utas tetap ringkas di layar HP maupun desktop.
+                </p>
+              </div>
+              <div className="grid sm:grid-cols-3 gap-3">
+                <label className="space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">
+                    Komentar Awal
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={community.commentsInitialCount ?? 5}
+                    onChange={(e) =>
+                      setCommunity((p) => ({
+                        ...p,
+                        commentsInitialCount: Math.max(
+                          1,
+                          Math.min(50, Math.floor(Number(e.target.value) || 1))
+                        ),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-semibold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">
+                    Balasan Awal / Utas
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    value={community.repliesInitialCount ?? 2}
+                    onChange={(e) =>
+                      setCommunity((p) => ({
+                        ...p,
+                        repliesInitialCount: Math.max(
+                          0,
+                          Math.min(20, Math.floor(Number(e.target.value) || 0))
+                        ),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-semibold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-xs font-bold text-[var(--ink)]">
+                    Tambah Tiap Muat Ulang
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={community.commentsLoadMoreStep ?? 5}
+                    onChange={(e) =>
+                      setCommunity((p) => ({
+                        ...p,
+                        commentsLoadMoreStep: Math.max(
+                          1,
+                          Math.min(50, Math.floor(Number(e.target.value) || 1))
+                        ),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-semibold text-[var(--ink)] outline-none focus:border-emeraldDeep"
+                  />
+                </label>
+              </div>
+              <p className="text-[11px] text-[var(--ink-muted)]">
+                Saat dibuka tampil <strong>{community.commentsInitialCount ?? 5}</strong> komentar utama dengan{' '}
+                <strong>{community.repliesInitialCount ?? 2}</strong> balasan per utas (isi <strong>0</strong> jika balasan ingin tersembunyi dulu), lalu bertambah{' '}
+                <strong>+{community.commentsLoadMoreStep ?? 5}</strong> tiap kali menekan <em>Muat lebih banyak</em>.
+              </p>
+            </div>
+
             {/* 1-Click Clear All Chats */}
             <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-0.5">

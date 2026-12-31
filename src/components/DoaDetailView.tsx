@@ -76,6 +76,9 @@ interface DoaDetailViewProps {
   onOpenUserProfile?: (profile: PublicUserProfile) => void;
   onShareToProfile?: (payload: ShareToProfilePayload) => void;
   commentsEnabled?: boolean;
+  initialCommentsCount?: number;
+  initialRepliesCount?: number;
+  loadMoreStep?: number;
   commentBanUntil?: number;
   commentBanReason?: string;
   onToast: (msg: string) => void;
@@ -134,10 +137,17 @@ export function DoaDetailView({
   onOpenUserProfile,
   onShareToProfile,
   commentsEnabled = true,
+  initialCommentsCount = 5,
+  initialRepliesCount = 2,
+  loadMoreStep = 5,
   commentBanUntil = 0,
   commentBanReason = '',
   onToast,
 }: DoaDetailViewProps) {
+  const safeInitComments = Math.max(1, Math.min(50, Math.floor(Number(initialCommentsCount) || 5)));
+  const safeInitReplies = Math.max(0, Math.min(20, Math.floor(Number(initialRepliesCount ?? 2))));
+  const safeLoadStep = Math.max(1, Math.min(50, Math.floor(Number(loadMoreStep) || 5)));
+
   const isDoa = mode === 'doa';
   const [stats, setStats] = useState<SocialItemStats>(initialStats || { ...EMPTY_SOCIAL_STATS });
   const [comments, setComments] = useState<SocialComment[]>([]);
@@ -145,9 +155,13 @@ export function DoaDetailView({
   const [loading, setLoading] = useState(true);
 
   const [sortMode, setSortMode] = useState<CommentSortMode>('relevant');
-  const [visibleTopCount, setVisibleTopCount] = useState(INITIAL_VISIBLE_COMMENTS);
-  const [expandedRepliesMap, setExpandedRepliesMap] = useState<Record<string, boolean>>({});
+  const [visibleTopCount, setVisibleTopCount] = useState(safeInitComments);
+  const [visibleRepliesMap, setVisibleRepliesMap] = useState<Record<string, number>>({});
   const [commentLikeBusyMap, setCommentLikeBusyMap] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setVisibleTopCount(safeInitComments);
+  }, [item.id, safeInitComments]);
 
   const [newComment, setNewComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -277,31 +291,43 @@ export function DoaDetailView({
   }, [replyingTo]);
 
   // Build recursive reply map, descendant counts, and apply sorting
-  const { sortedTopLevelComments, childrenByParent, descendantCountById, commentById } = useMemo(() => {
-    const map = new Map<string, SocialComment[]>();
+  const { sortedTopLevelComments, repliesByRoot, descendantCountById, commentById } = useMemo(() => {
     const byId = new Map<string, SocialComment>();
+    for (const c of comments) byId.set(c.id, c);
+
+    // Resolve top-level root id safely so deeply chained replies always flatten under one thread
+    const resolveRootId = (c: SocialComment): string => {
+      if (c.rootId && byId.has(c.rootId) && c.rootId !== c.id) {
+        const rootCandidate = byId.get(c.rootId)!;
+        if (!rootCandidate.parentId) return rootCandidate.id;
+      }
+      let cur: SocialComment = c;
+      const visited = new Set<string>([cur.id]);
+      while (cur.parentId && byId.has(cur.parentId) && !visited.has(cur.parentId)) {
+        visited.add(cur.parentId);
+        cur = byId.get(cur.parentId)!;
+      }
+      return cur.id;
+    };
+
     const roots: SocialComment[] = [];
-    const ids = new Set(comments.map((c) => c.id));
+    const grouped = new Map<string, SocialComment[]>();
     for (const c of comments) {
-      byId.set(c.id, c);
-      if (!c.parentId || !ids.has(c.parentId)) {
+      if (!c.parentId || !byId.has(c.parentId)) {
         roots.push(c);
       } else {
-        const list = map.get(c.parentId);
+        const rId = resolveRootId(c);
+        const list = grouped.get(rId);
         if (list) list.push(c);
-        else map.set(c.parentId, [c]);
+        else grouped.set(rId, [c]);
       }
     }
+
     const descCount = new Map<string, number>();
-    const countSubtree = (id: string): number => {
-      if (descCount.has(id)) return descCount.get(id)!;
-      const kids = map.get(id) || [];
-      let total = kids.length;
-      for (const k of kids) total += countSubtree(k.id);
-      descCount.set(id, total);
-      return total;
-    };
-    for (const c of comments) countSubtree(c.id);
+    for (const [rId, list] of grouped.entries()) {
+      list.sort((a, b) => a.createdAt - b.createdAt);
+      descCount.set(rId, list.length);
+    }
 
     const sortedRoots = [...roots].sort((a, b) => {
       if (sortMode === 'oldest') return a.createdAt - b.createdAt;
@@ -314,7 +340,7 @@ export function DoaDetailView({
 
     return {
       sortedTopLevelComments: sortedRoots,
-      childrenByParent: map,
+      repliesByRoot: grouped,
       descendantCountById: descCount,
       commentById: byId,
     };
@@ -486,7 +512,12 @@ export function DoaDetailView({
           : [...prev, res.comment].sort((a, b) => a.createdAt - b.createdAt)
       );
       commitStats(res.stats);
-      setExpandedRepliesMap((prev) => ({ ...prev, [target.id]: true }));
+      const rootKey = res.comment.rootId || target.rootId || target.id;
+      const currentLen = (repliesByRoot.get(rootKey)?.length || 0) + 1;
+      setVisibleRepliesMap((prev) => ({
+        ...prev,
+        [rootKey]: Math.max(prev[rootKey] ?? safeInitReplies, currentLen),
+      }));
       setReplyingTo(null);
       setReplyText('');
     } catch (err) {
@@ -540,14 +571,11 @@ export function DoaDetailView({
   };
 
   const renderCommentNode = (comment: SocialComment, depth: number) => {
-    const allReplies = childrenByParent.get(comment.id) || [];
-    const isExpandedReplies = Boolean(expandedRepliesMap[comment.id]);
-    const visibleReplies =
-      allReplies.length > INITIAL_VISIBLE_REPLIES && !isExpandedReplies
-        ? allReplies.slice(0, INITIAL_VISIBLE_REPLIES)
-        : allReplies;
-    const hiddenRepliesCount = allReplies.length - visibleReplies.length;
-    const totalDescendants = descendantCountById.get(comment.id) || 0;
+    const allReplies = depth === 0 ? repliesByRoot.get(comment.id) || [] : [];
+    const shownRepliesCount = visibleRepliesMap[comment.id] ?? safeInitReplies;
+    const visibleReplies = depth === 0 ? allReplies.slice(0, shownRepliesCount) : [];
+    const hiddenRepliesCount = Math.max(0, allReplies.length - visibleReplies.length);
+    const totalDescendants = depth === 0 ? descendantCountById.get(comment.id) || 0 : 0;
     const likeCount = Number(comment.likeCount || 0);
     const likedByMe = Boolean(comment.likedByMe);
     const canDelete = Boolean(token && (isAdmin || (currentUserId && comment.authorId === currentUserId)));
@@ -555,8 +583,9 @@ export function DoaDetailView({
     const isReplyingHere = replyingTo?.id === comment.id;
     const isConfirmingDelete = confirmDeleteId === comment.id;
     const isReportingHere = reportingId === comment.id;
-    // Cap visual indentation at depth 3 so mobile stays comfortable, while preserving @mention clarity
-    const indentClass = depth > 0 && depth <= 3 ? 'ml-4 sm:ml-7 pl-3 sm:pl-4 border-l-2 border-[var(--border-subtle)]' : depth > 3 ? 'mt-2' : '';
+    // Flat single-rail indent for all replies so threads never squeeze mobile screens
+    const indentClass =
+      depth > 0 ? 'ml-3 sm:ml-6 pl-2.5 sm:pl-3.5 border-l-2 border-[var(--border-subtle)]' : '';
 
     const isOwnComment = Boolean(currentUserId && comment.authorId === currentUserId);
     const displayAuthorName =
@@ -846,23 +875,41 @@ export function DoaDetailView({
           )}
         </div>
 
-        {visibleReplies.length > 0 && (
+        {depth === 0 && allReplies.length > 0 && (
           <div className="space-y-1">
-            {visibleReplies.map((child) => renderCommentNode(child, depth + 1))}
-            {hiddenRepliesCount > 0 && (
-              <button
-                type="button"
-                onClick={() =>
-                  setExpandedRepliesMap((prev) => ({ ...prev, [comment.id]: true }))
-                }
-                className={`${
-                  depth < 3 ? 'ml-4 sm:ml-7' : ''
-                } mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-[var(--primary-ink)] hover:underline px-2 py-1 cursor-pointer`}
-              >
-                <ChevronDown className="w-3.5 h-3.5" />
-                Tampilkan {hiddenRepliesCount} balasan lainnya
-              </button>
-            )}
+            {visibleReplies.map((child) => renderCommentNode(child, 1))}
+            <div className="ml-3 sm:ml-6 flex flex-wrap items-center gap-2 pt-1">
+              {hiddenRepliesCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleRepliesMap((prev) => ({
+                      ...prev,
+                      [comment.id]: (prev[comment.id] ?? safeInitReplies) + safeLoadStep,
+                    }))
+                  }
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--primary-ink)] hover:border-emeraldDeep cursor-pointer transition"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  Muat {Math.min(hiddenRepliesCount, safeLoadStep)} balasan lainnya ({hiddenRepliesCount} tersisa)
+                </button>
+              )}
+              {visibleReplies.length > safeInitReplies && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleRepliesMap((prev) => ({
+                      ...prev,
+                      [comment.id]: safeInitReplies,
+                    }))
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer transition"
+                >
+                  <ChevronDown className="w-3.5 h-3.5 rotate-180" />
+                  Tutup balasan
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -1157,15 +1204,30 @@ export function DoaDetailView({
           ) : (
             <div className="space-y-3">
               {visibleTopComments.map((root) => renderCommentNode(root, 0))}
-              {sortedTopLevelComments.length > visibleTopCount && (
-                <button
-                  type="button"
-                  onClick={() => setVisibleTopCount((c) => c + LOAD_MORE_COMMENTS_STEP)}
-                  className="w-full py-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-emeraldDeep text-xs font-bold text-[var(--primary-ink)] flex items-center justify-center gap-1.5 cursor-pointer transition"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                  Tampilkan lebih banyak ({sortedTopLevelComments.length - visibleTopCount} tersisa)
-                </button>
+              {(sortedTopLevelComments.length > visibleTopCount ||
+                visibleTopCount > safeInitComments) && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {sortedTopLevelComments.length > visibleTopCount && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleTopCount((c) => c + safeLoadStep)}
+                      className="flex-1 min-w-[200px] py-2.5 px-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-emeraldDeep text-xs font-bold text-[var(--primary-ink)] flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    >
+                      <ChevronDown className="w-4 h-4" />
+                      Muat {Math.min(sortedTopLevelComments.length - visibleTopCount, safeLoadStep)} komentar lainnya ({sortedTopLevelComments.length - visibleTopCount} tersisa)
+                    </button>
+                  )}
+                  {visibleTopCount > safeInitComments && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleTopCount(safeInitComments)}
+                      className="py-2.5 px-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:text-[var(--ink)] text-xs font-semibold text-[var(--ink-muted)] flex items-center justify-center gap-1 cursor-pointer transition"
+                    >
+                      <ChevronDown className="w-4 h-4 rotate-180" />
+                      Ringkas
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

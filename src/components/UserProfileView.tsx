@@ -5,25 +5,32 @@ import {
   BarChart3,
   BookMarked,
   BookOpen,
+  BookmarkPlus,
   Calendar,
   Camera,
+  Check,
   ExternalLink,
   Flag,
+  Globe,
   Headphones,
   Heart,
   ImagePlus,
+  Images,
   Link2,
   Loader2,
   Lock,
   MessageCircle,
   MessageSquare,
+  QrCode,
   RefreshCw,
+  Send,
   Settings,
   Share2,
   Shield,
   Sparkles,
   Trash2,
   Upload,
+  User,
   UserCheck,
   UserMinus,
   UserPlus,
@@ -31,11 +38,17 @@ import {
   X,
 } from 'lucide-react';
 import { ProfilePostComments } from './ProfilePostComments';
+import { ProfileQrModal } from './modals/ProfileQrModal';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
 import { ShareChoiceModal } from './modals/ShareChoiceModal';
 import type {
   CloudAuth,
   CloudUser,
+  DzikirItem,
+  DzikirVisibility,
+  MediaVisibility,
+  ProfilePhoto,
+  ProfilePhotoKind,
   ProfilePost,
   ProfilePostKind,
   PublicUserProfile,
@@ -50,17 +63,23 @@ import {
   isSafeCoverUrl,
 } from '../utils/avatar';
 import {
+  addUserPhoto,
   buildUserProfileUrl,
   deleteProfilePost,
+  deleteUserPhoto,
+  fetchUserPhotos,
   fetchUserProfileDetail,
   fetchUserProfilePosts,
+  fetchUserSharedDzikir,
   incrementSocialShare,
   reportUserProfile,
   respondFriendRequest,
   sendFriendRequest,
   setUserBlockStatus,
   toggleSocialLike,
+  updateFriendsSettings,
   updateMyProfile,
+  updateUserPhotoPrivacy,
 } from '../utils/cloudSync';
 import { formatDurationCompact } from '../utils/helpers';
 
@@ -71,14 +90,19 @@ const REPORT_REASONS = [
   'Akun palsu / peniruan identitas',
 ];
 
-type ProfileSubTab = 'posts' | 'stats';
+type ProfileSubTab = 'posts' | 'custom' | 'album' | 'stats';
 type PostFilter = 'all' | ProfilePostKind;
+type SharedCustomFilter = 'all' | 'doa' | 'dzikir';
+type AlbumFilter = 'all' | ProfilePhotoKind;
 
 interface UserProfileViewProps {
   targetProfile: PublicUserProfile | null;
   cloudAuth: CloudAuth;
   dmEnabled?: boolean;
   commentsEnabled?: boolean;
+  commentInitialCount?: number;
+  replyInitialCount?: number;
+  commentLoadMoreStep?: number;
   focusPostId?: string | null;
   onBack: () => void;
   onStartMessage: (profile: PublicUserProfile) => void;
@@ -86,6 +110,9 @@ interface UserProfileViewProps {
   onOpenAyatInMushaf: (surahNo: number, ayatNo: number) => void;
   onOpenSocialItem: (kind: 'doa' | 'dzikir', itemId: string) => void;
   onOpenUserProfile?: (profile: PublicUserProfile) => void;
+  onAdoptSharedItem?: (item: DzikirItem) => void;
+  onRequestPermanentItem?: (item: DzikirItem) => Promise<void>;
+  onChangeCustomVisibility?: (id: string, visibility: DzikirVisibility) => void;
   onRequireLogin: () => void;
   onProfileUpdated?: (user: CloudUser) => void;
   onSocialMutated?: () => void;
@@ -115,6 +142,9 @@ export function UserProfileView({
   cloudAuth,
   dmEnabled = true,
   commentsEnabled = true,
+  commentInitialCount,
+  replyInitialCount,
+  commentLoadMoreStep,
   focusPostId = null,
   onBack,
   onStartMessage,
@@ -122,6 +152,9 @@ export function UserProfileView({
   onOpenAyatInMushaf,
   onOpenSocialItem,
   onOpenUserProfile,
+  onAdoptSharedItem,
+  onRequestPermanentItem,
+  onChangeCustomVisibility,
   onRequireLogin,
   onProfileUpdated,
   onSocialMutated,
@@ -130,6 +163,10 @@ export function UserProfileView({
   const [detail, setDetail] = useState<UserProfileDetail | null>(null);
   const [posts, setPosts] = useState<ProfilePost[]>([]);
   const [postsHidden, setPostsHidden] = useState(false);
+  const [sharedItems, setSharedItems] = useState<DzikirItem[]>([]);
+  const [sharedHidden, setSharedHidden] = useState(false);
+  const [sharedFilter, setSharedFilter] = useState<SharedCustomFilter>('all');
+  const [busySharedId, setBusySharedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
@@ -139,6 +176,7 @@ export function UserProfileView({
   );
   const [sharePostTarget, setSharePostTarget] = useState<ProfilePost | null>(null);
   const [quoteTarget, setQuoteTarget] = useState<QuoteCardData | null>(null);
+  const [profileQrOpen, setProfileQrOpen] = useState(false);
 
   const [subTab, setSubTab] = useState<ProfileSubTab>('posts');
   const [postFilter, setPostFilter] = useState<PostFilter>('all');
@@ -148,13 +186,26 @@ export function UserProfileView({
   const [note, setNote] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
 
-  // Self avatar & cover photo editing
+  // Self avatar & cover photo editing + Album Foto & Privacy
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const albumAvatarInputRef = useRef<HTMLInputElement | null>(null);
+  const albumCoverInputRef = useRef<HTMLInputElement | null>(null);
   const [mediaBusy, setMediaBusy] = useState<'avatar' | 'cover' | null>(null);
   const [photoEditorTarget, setPhotoEditorTarget] = useState<'avatar' | 'cover' | null>(null);
   const [photoUrlDraft, setPhotoUrlDraft] = useState('');
   const [coverImgBroken, setCoverImgBroken] = useState(false);
+
+  const [photos, setPhotos] = useState<ProfilePhoto[]>([]);
+  const [albumHidden, setAlbumHidden] = useState(false);
+  const [albumFilter, setAlbumFilter] = useState<AlbumFilter>('all');
+  const [busyPhotoId, setBusyPhotoId] = useState<string | null>(null);
+  const [albumUploading, setAlbumUploading] = useState<ProfilePhotoKind | null>(null);
+  const [privacyBusyKey, setPrivacyBusyKey] = useState<'avatar' | 'cover' | 'album' | null>(null);
+  const [avatarVis, setAvatarVis] = useState<MediaVisibility>('public');
+  const [coverVis, setCoverVis] = useState<MediaVisibility>('public');
+  const [albumVis, setAlbumVis] = useState<MediaVisibility>('public');
+  const [lightboxPhoto, setLightboxPhoto] = useState<ProfilePhoto | null>(null);
 
   const resolvedTargetId = targetProfile?.id || cloudAuth.user?.id || '';
   const isViewerAdmin = Boolean(cloudAuth.user?.isAdmin);
@@ -167,13 +218,23 @@ export function UserProfileView({
     if (!resolvedTargetId || !cloudAuth.token) return;
     setLoading(true);
     try {
-      const [det, postsRes] = await Promise.all([
+      const [det, postsRes, sharedRes, photosRes] = await Promise.all([
         fetchUserProfileDetail(cloudAuth.token, resolvedTargetId),
         fetchUserProfilePosts(cloudAuth.token, resolvedTargetId),
+        fetchUserSharedDzikir(cloudAuth.token, resolvedTargetId),
+        fetchUserPhotos(cloudAuth.token, resolvedTargetId),
       ]);
       setDetail(det);
       setPosts(postsRes.posts);
       setPostsHidden(postsRes.hiddenByPrivacy);
+      setSharedItems(sharedRes.items);
+      setSharedHidden(sharedRes.hiddenByPrivacy);
+      setPhotos(photosRes.photos);
+      setAlbumHidden(photosRes.hiddenByPrivacy);
+      if (det.relationship.avatarVisibility) setAvatarVis(det.relationship.avatarVisibility);
+      if (det.relationship.coverVisibility) setCoverVis(det.relationship.coverVisibility);
+      if (det.relationship.albumVisibility) setAlbumVis(det.relationship.albumVisibility);
+      else if (photosRes.albumVisibility) setAlbumVis(photosRes.albumVisibility);
     } catch (err) {
       onToast(extractApiErrorMessage(err, 'Gagal memuat halaman profil.'));
     } finally {
@@ -185,6 +246,13 @@ export function UserProfileView({
     setDetail(null);
     setPosts([]);
     setPostsHidden(false);
+    setSharedItems([]);
+    setSharedHidden(false);
+    setSharedFilter('all');
+    setPhotos([]);
+    setAlbumHidden(false);
+    setAlbumFilter('all');
+    setLightboxPhoto(null);
     setReportOpen(false);
     setSubTab('posts');
     setPostFilter('all');
@@ -213,6 +281,141 @@ export function UserProfileView({
     if (postFilter === 'all') return posts;
     return posts.filter((p) => p.itemKind === postFilter);
   }, [posts, postFilter]);
+
+  const filteredSharedItems = useMemo(() => {
+    if (sharedFilter === 'all') return sharedItems;
+    return sharedItems.filter((it) => it.kind === sharedFilter);
+  }, [sharedItems, sharedFilter]);
+
+  const filteredPhotos = useMemo(() => {
+    if (albumFilter === 'all') return photos;
+    return photos.filter((p) => p.kind === albumFilter);
+  }, [photos, albumFilter]);
+
+  const handleToggleMediaPrivacy = async (
+    target: 'avatar' | 'cover' | 'album',
+    nextVis: MediaVisibility
+  ) => {
+    if (!cloudAuth.token) {
+      onRequireLogin();
+      return;
+    }
+    setPrivacyBusyKey(target);
+    try {
+      const payload =
+        target === 'avatar'
+          ? { avatarVisibility: nextVis }
+          : target === 'cover'
+            ? { coverVisibility: nextVis }
+            : { albumVisibility: nextVis };
+      const updated = await updateFriendsSettings(cloudAuth.token, payload);
+      if (updated.avatarVisibility) setAvatarVis(updated.avatarVisibility);
+      if (updated.coverVisibility) setCoverVis(updated.coverVisibility);
+      if (updated.albumVisibility) setAlbumVis(updated.albumVisibility);
+      const label =
+        target === 'avatar'
+          ? 'Foto profil'
+          : target === 'cover'
+            ? 'Foto sampul'
+            : 'Album foto';
+      onToast(
+        nextVis === 'private'
+          ? `${label} diatur ke Hanya Saya (privat).`
+          : `${label} diatur ke Publik.`
+      );
+    } catch (err) {
+      onToast(extractApiErrorMessage(err, 'Gagal memperbarui privasi.'));
+    } finally {
+      setPrivacyBusyKey(null);
+    }
+  };
+
+  const handleAlbumFileSelected = async (
+    kind: ProfilePhotoKind,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !cloudAuth.token) return;
+    setAlbumUploading(kind);
+    try {
+      const compressed =
+        kind === 'avatar' ? await compressAvatarFile(file) : await compressCoverFile(file);
+      const vis = kind === 'avatar' ? avatarVis : coverVis;
+      const created = await addUserPhoto(cloudAuth.token, {
+        kind,
+        url: compressed,
+        visibility: vis,
+        setActive: false,
+      });
+      setPhotos((prev) => [created, ...prev]);
+      onToast(
+        kind === 'avatar'
+          ? 'Foto profil baru ditambahkan ke album.'
+          : 'Foto sampul baru ditambahkan ke album.'
+      );
+    } catch (err) {
+      onToast(extractApiErrorMessage(err, 'Gagal menambahkan foto ke album.'));
+    } finally {
+      setAlbumUploading(null);
+    }
+  };
+
+  const handleTogglePhotoItemPrivacy = async (photo: ProfilePhoto) => {
+    if (!cloudAuth.token) return;
+    const nextVis: MediaVisibility = photo.visibility === 'private' ? 'public' : 'private';
+    setBusyPhotoId(photo.id);
+    try {
+      const updated = await updateUserPhotoPrivacy(cloudAuth.token, photo.id, nextVis);
+      setPhotos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      onToast(
+        nextVis === 'private'
+          ? 'Foto diubah menjadi Hanya Saya.'
+          : 'Foto diubah menjadi Publik.'
+      );
+    } catch (err) {
+      onToast(extractApiErrorMessage(err, 'Gagal mengubah privasi foto.'));
+    } finally {
+      setBusyPhotoId(null);
+    }
+  };
+
+  const handleDeleteAlbumPhoto = async (photo: ProfilePhoto) => {
+    if (!cloudAuth.token) return;
+    setBusyPhotoId(photo.id);
+    try {
+      const res = await deleteUserPhoto(cloudAuth.token, photo.id);
+      setPhotos((prev) => prev.filter((p) => p.id !== photo.id));
+      if (lightboxPhoto?.id === photo.id) setLightboxPhoto(null);
+      if (res.clearedActive === 'avatar') {
+        const updatedUser: CloudUser = {
+          ...(cloudAuth.user || { email: '', name: displayProfile.name }),
+          id: cloudAuth.user?.id || displayProfile.id,
+          picture: '',
+        };
+        applyUpdatedUser(updatedUser);
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.authorId === (updatedUser.id || cloudAuth.user?.id)
+              ? { ...p, authorPicture: '' }
+              : p
+          )
+        );
+      } else if (res.clearedActive === 'cover') {
+        const updatedUser: CloudUser = {
+          ...(cloudAuth.user || { email: '', name: displayProfile.name }),
+          id: cloudAuth.user?.id || displayProfile.id,
+          coverPicture: '',
+        };
+        applyUpdatedUser(updatedUser);
+      }
+      onToast('Foto dihapus dari album.');
+    } catch (err) {
+      onToast(extractApiErrorMessage(err, 'Gagal menghapus foto.'));
+    } finally {
+      setBusyPhotoId(null);
+    }
+  };
 
   const displayProfile: PublicUserProfile = detail?.profile ||
     targetProfile || {
@@ -292,6 +495,12 @@ export function UserProfileView({
       }
       setPhotoEditorTarget(null);
       setPhotoUrlDraft('');
+      // Refresh album photos so newly uploaded avatar/cover appears immediately
+      if (nextValue !== '' && cloudAuth.token && resolvedTargetId) {
+        fetchUserPhotos(cloudAuth.token, resolvedTargetId)
+          .then((res) => setPhotos(res.photos))
+          .catch(() => {});
+      }
       onToast(
         nextValue === ''
           ? kind === 'avatar'
@@ -585,6 +794,15 @@ export function UserProfileView({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              onClick={() => setProfileQrOpen(true)}
+              className="la-soft-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-[var(--primary-ink)] cursor-pointer"
+              title="QR Code profil"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">QR Profil</span>
+            </button>
+            <button
+              type="button"
               onClick={handleCopyProfileLink}
               className="la-soft-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-[var(--ink)] cursor-pointer"
               title="Salin tautan profil"
@@ -665,6 +883,15 @@ export function UserProfileView({
                   </span>
                   <span className="sm:hidden">Sampul</span>
                 </button>
+                {coverVis === 'private' && (
+                  <span
+                    className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-full bg-black/60 backdrop-blur-md border border-white/25 px-2.5 py-1 text-[10px] font-bold text-amber-200"
+                    title="Sampul hanya terlihat olehmu"
+                  >
+                    <Lock className="w-3 h-3" />
+                    Sampul Privat
+                  </span>
+                )}
               </>
             )}
           </div>
@@ -688,6 +915,14 @@ export function UserProfileView({
                     >
                       {initial}
                     </div>
+                  )}
+                  {isSelf && avatarVis === 'private' && (
+                    <span
+                      className="absolute -top-1 -left-1 w-6 h-6 rounded-full bg-amber-500 text-slate-950 border-2 border-[var(--bg-canvas)] shadow flex items-center justify-center"
+                      title="Foto profil hanya terlihat olehmu"
+                    >
+                      <Lock className="w-3 h-3" />
+                    </span>
                   )}
                   {isSelf && (
                     <button
@@ -950,6 +1185,40 @@ export function UserProfileView({
                     Terapkan Tautan
                   </button>
                 </form>
+
+                {/* Privacy Toggle for Active Avatar / Cover */}
+                <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[var(--ink-muted)]">
+                    Privasi {photoEditorTarget === 'avatar' ? 'Foto Profil' : 'Foto Sampul'}
+                  </span>
+                  <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5">
+                    {(
+                      [
+                        { id: 'public' as MediaVisibility, label: 'Publik', Icon: Globe },
+                        { id: 'private' as MediaVisibility, label: 'Hanya Saya', Icon: Lock },
+                      ] as const
+                    ).map(({ id, label, Icon }) => {
+                      const currentVal = photoEditorTarget === 'avatar' ? avatarVis : coverVis;
+                      const active = currentVal === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          disabled={privacyBusyKey === photoEditorTarget}
+                          onClick={() => handleToggleMediaPrivacy(photoEditorTarget, id)}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer transition disabled:opacity-60 ${
+                            active
+                              ? 'bg-[var(--primary)] text-white shadow-sm'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          <Icon className="w-3 h-3" />
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -1063,13 +1332,13 @@ export function UserProfileView({
           </div>
         </section>
 
-        {/* Sub-Tabs Switch (Kiriman / Statistik) */}
+        {/* Sub-Tabs Switch (Kiriman / Doa & Dzikir / Album Foto / Statistik) */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-1">
+          <div className="inline-flex flex-wrap gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-1">
             <button
               type="button"
               onClick={() => setSubTab('posts')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
                 subTab === 'posts'
                   ? 'bg-[var(--primary)] text-white shadow-sm'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -1080,8 +1349,32 @@ export function UserProfileView({
             </button>
             <button
               type="button"
+              onClick={() => setSubTab('custom')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+                subTab === 'custom'
+                  ? 'bg-[var(--primary)] text-white shadow-sm'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              <Heart className="w-3.5 h-3.5" />
+              Doa &amp; Dzikir ({sharedItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('album')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+                subTab === 'album'
+                  ? 'bg-[var(--primary)] text-white shadow-sm'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              <Images className="w-3.5 h-3.5" />
+              Album Foto ({photos.length})
+            </button>
+            <button
+              type="button"
               onClick={() => setSubTab('stats')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
                 subTab === 'stats'
                   ? 'bg-[var(--primary)] text-white shadow-sm'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -1108,6 +1401,56 @@ export function UserProfileView({
                   onClick={() => setPostFilter(f.id)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
                     postFilter === f.id
+                      ? 'bg-[var(--primary-soft)] text-[var(--primary-ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {subTab === 'custom' && sharedItems.length > 0 && (
+            <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-1">
+              {(
+                [
+                  { id: 'all', label: 'Semua' },
+                  { id: 'doa', label: 'Doa' },
+                  { id: 'dzikir', label: 'Dzikir' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setSharedFilter(f.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                    sharedFilter === f.id
+                      ? 'bg-[var(--primary-soft)] text-[var(--primary-ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {subTab === 'album' && photos.length > 0 && (
+            <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-1">
+              {(
+                [
+                  { id: 'all', label: 'Semua' },
+                  { id: 'avatar', label: 'Foto Profil' },
+                  { id: 'cover', label: 'Sampul' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setAlbumFilter(f.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                    albumFilter === f.id
                       ? 'bg-[var(--primary-soft)] text-[var(--primary-ink)]'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                   }`}
@@ -1325,6 +1668,9 @@ export function UserProfileView({
                         postId={post.id}
                         cloudAuth={cloudAuth}
                         commentsEnabled={commentsEnabled}
+                        initialCommentsCount={commentInitialCount}
+                        initialRepliesCount={replyInitialCount}
+                        loadMoreStep={commentLoadMoreStep}
                         onRequireLogin={onRequireLogin}
                         onOpenUserProfile={onOpenUserProfile}
                         onCommentCountChange={(count) =>
@@ -1335,6 +1681,188 @@ export function UserProfileView({
                         onToast={onToast}
                       />
                     )}
+                  </article>
+                );
+              })
+            )}
+          </section>
+        )}
+
+        {/* Shared Custom Doa & Dzikir Tab */}
+        {subTab === 'custom' && (
+          <section className="space-y-3">
+            {loading && sharedItems.length === 0 ? (
+              <div className="glass-panel rounded-3xl py-12 flex flex-col items-center gap-2 text-xs text-[var(--ink-muted)]">
+                <Loader2 className="w-5 h-5 animate-spin" />
+                Memuat doa &amp; dzikir kustom...
+              </div>
+            ) : sharedHidden ? (
+              <div className="glass-panel rounded-3xl py-12 px-6 text-center space-y-2">
+                <Lock className="w-8 h-8 text-[var(--ink-muted)] opacity-50 mx-auto" />
+                <p className="text-sm font-bold text-[var(--ink)]">Doa &amp; Dzikir Bersifat Privat</p>
+                <p className="text-xs text-[var(--ink-muted)]">
+                  Bertemanlah terlebih dahulu untuk melihat doa dan dzikir kustom yang dibagikan.
+                </p>
+              </div>
+            ) : filteredSharedItems.length === 0 ? (
+              <div className="glass-panel rounded-3xl py-12 px-6 text-center space-y-2">
+                <Heart className="w-8 h-8 text-[var(--ink-muted)] opacity-45 mx-auto" />
+                <p className="text-sm font-bold text-[var(--ink)]">
+                  {sharedFilter === 'all'
+                    ? 'Belum ada doa atau dzikir kustom yang dibagikan'
+                    : `Belum ada ${sharedFilter} kustom yang dibagikan`}
+                </p>
+                <p className="text-xs text-[var(--ink-muted)] max-w-sm mx-auto leading-relaxed">
+                  {isSelf
+                    ? 'Saat membuat atau mengedit Doa / Dzikir Kustom, pilih "Bagikan di Profil" atau "Bagikan Publik" agar tampil di sini.'
+                    : 'Pengguna ini belum membagikan doa atau dzikir kustom di profilnya.'}
+                </p>
+              </div>
+            ) : (
+              filteredSharedItems.map((item) => {
+                const isDoa = item.kind === 'doa';
+                const vis: DzikirVisibility = item.visibility || 'profile';
+                return (
+                  <article
+                    key={item.id}
+                    className="glass-panel rounded-3xl p-5 space-y-3 border border-[var(--border-subtle)]"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                              isDoa
+                                ? 'bg-amber-400/15 text-amber-700 dark:text-amber-300 border-amber-400/35'
+                                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                            }`}
+                          >
+                            {isDoa ? 'Doa Kustom' : 'Dzikir Kustom'}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                              vis === 'public'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                : 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30'
+                            }`}
+                          >
+                            {vis === 'public' ? (
+                              <>
+                                <Globe className="w-2.5 h-2.5" />
+                                Publik
+                              </>
+                            ) : (
+                              <>
+                                <User className="w-2.5 h-2.5" />
+                                Di Profil
+                              </>
+                            )}
+                          </span>
+                          {!isDoa && (
+                            <span className="text-[10px] font-bold text-[var(--ink-muted)] tabular-nums">
+                              · Target {item.target}x
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-sm font-extrabold text-[var(--ink)]">
+                          {item.title}
+                        </h3>
+                      </div>
+
+                      {isSelf && onChangeCustomVisibility && (
+                        <select
+                          value={vis}
+                          aria-label={`Visibilitas ${item.title}`}
+                          onChange={(e) => {
+                            const nextVis = e.target.value as DzikirVisibility;
+                            onChangeCustomVisibility(item.id, nextVis);
+                            if (nextVis === 'private') {
+                              setSharedItems((prev) => prev.filter((x) => x.id !== item.id));
+                            } else {
+                              setSharedItems((prev) =>
+                                prev.map((x) =>
+                                  x.id === item.id ? { ...x, visibility: nextVis } : x
+                                )
+                              );
+                            }
+                          }}
+                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1 text-[10.5px] font-bold text-[var(--ink)] cursor-pointer outline-none"
+                        >
+                          <option value="private">Hanya Saya</option>
+                          <option value="profile">Di Profil</option>
+                          <option value="public">Publik</option>
+                        </select>
+                      )}
+                    </div>
+
+                    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2">
+                      {item.arab && (
+                        <p
+                          dir="rtl"
+                          className="font-arabic text-[24px] leading-[2] text-[var(--arab-ink)] text-right"
+                        >
+                          {item.arab}
+                        </p>
+                      )}
+                      {item.latin && (
+                        <p className="text-xs italic font-semibold text-[var(--primary-ink)] leading-relaxed">
+                          {item.latin}
+                        </p>
+                      )}
+                      {item.arti && (
+                        <p className="text-xs sm:text-[13px] text-[var(--arti-ink)] leading-relaxed">
+                          &ldquo;{item.arti}&rdquo;
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!isSelf && onAdoptSharedItem && (
+                          <button
+                            type="button"
+                            onClick={() => onAdoptSharedItem(item)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--primary)]/35 bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary-ink)] hover:text-white px-3 py-1.5 text-[11px] font-bold cursor-pointer transition"
+                          >
+                            <BookmarkPlus className="w-3.5 h-3.5" />
+                            Simpan ke Milik Saya
+                          </button>
+                        )}
+                        {onRequestPermanentItem && (
+                          <button
+                            type="button"
+                            disabled={busySharedId === item.id}
+                            onClick={async () => {
+                              setBusySharedId(item.id);
+                              try {
+                                await onRequestPermanentItem(item);
+                              } finally {
+                                setBusySharedId(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-500/30 bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 px-3 py-1.5 text-[11px] font-bold cursor-pointer transition disabled:opacity-60"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            {busySharedId === item.id
+                              ? 'Mengirim...'
+                              : isSelf
+                                ? 'Ajukan Permanen (ACC Admin)'
+                                : 'Usulkan Jadi Permanen'}
+                          </button>
+                        )}
+                      </div>
+
+                      {(isSelf || vis === 'public') && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenSocialItem(isDoa ? 'doa' : 'dzikir', item.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border-subtle)] hover:border-[var(--primary)] text-[var(--ink)] px-3 py-1.5 text-[11px] font-bold cursor-pointer transition"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          Buka di {isDoa ? 'Doa' : 'Dzikir'}
+                        </button>
+                      )}
+                    </div>
                   </article>
                 );
               })
@@ -1432,7 +1960,281 @@ export function UserProfileView({
             )}
           </section>
         )}
+
+        {/* Album Foto Tab */}
+        {subTab === 'album' && (
+          <section className="space-y-4">
+            {isSelf && (
+              <div className="glass-panel rounded-3xl p-4 sm:p-5 border border-[var(--border-subtle)] space-y-3">
+                <input
+                  ref={albumAvatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => handleAlbumFileSelected('avatar', e)}
+                  className="hidden"
+                />
+                <input
+                  ref={albumCoverInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => handleAlbumFileSelected('cover', e)}
+                  className="hidden"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-extrabold text-[var(--ink)] flex items-center gap-1.5">
+                      <Images className="w-4 h-4 text-[var(--primary-ink)]" />
+                      Privasi Album Foto
+                    </p>
+                    <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                      Atur apakah album foto profil &amp; sampulmu dapat dilihat publik atau hanya dirimu sendiri.
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-0.5 shrink-0">
+                    {(
+                      [
+                        { id: 'public' as MediaVisibility, label: 'Publik', Icon: Globe },
+                        { id: 'private' as MediaVisibility, label: 'Hanya Saya', Icon: Lock },
+                      ] as const
+                    ).map(({ id, label, Icon }) => {
+                      const active = albumVis === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          disabled={privacyBusyKey === 'album'}
+                          onClick={() => handleToggleMediaPrivacy('album', id)}
+                          className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-bold cursor-pointer transition disabled:opacity-60 ${
+                            active
+                              ? 'bg-[var(--primary)] text-white shadow-sm'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          <Icon className="w-3 h-3" />
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                  <button
+                    type="button"
+                    disabled={albumUploading !== null}
+                    onClick={() => albumAvatarInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] hover:opacity-95 text-white px-3.5 py-2 text-[11.5px] font-bold cursor-pointer disabled:opacity-60 transition"
+                  >
+                    {albumUploading === 'avatar' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Camera className="w-3.5 h-3.5" />
+                    )}
+                    Tambah Foto Profil
+                  </button>
+                  <button
+                    type="button"
+                    disabled={albumUploading !== null}
+                    onClick={() => albumCoverInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--primary)] text-[var(--ink)] px-3.5 py-2 text-[11.5px] font-bold cursor-pointer disabled:opacity-60 transition"
+                  >
+                    {albumUploading === 'cover' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="w-3.5 h-3.5" />
+                    )}
+                    Tambah Sampul
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {loading && photos.length === 0 ? (
+              <div className="glass-panel rounded-3xl py-12 flex flex-col items-center gap-2 text-xs text-[var(--ink-muted)]">
+                <Loader2 className="w-5 h-5 animate-spin" />
+                Memuat album foto...
+              </div>
+            ) : albumHidden ? (
+              <div className="glass-panel rounded-3xl py-12 px-6 text-center space-y-2">
+                <Lock className="w-8 h-8 text-[var(--ink-muted)] opacity-50 mx-auto" />
+                <p className="text-sm font-bold text-[var(--ink)]">Album Foto Bersifat Privat</p>
+                <p className="text-xs text-[var(--ink-muted)]">
+                  Pengguna ini membatasi akses album foto profil dan sampulnya hanya untuk dirinya sendiri.
+                </p>
+              </div>
+            ) : filteredPhotos.length === 0 ? (
+              <div className="glass-panel rounded-3xl py-12 px-6 text-center space-y-2">
+                <Images className="w-8 h-8 text-[var(--ink-muted)] opacity-45 mx-auto" />
+                <p className="text-sm font-bold text-[var(--ink)]">
+                  {albumFilter === 'all'
+                    ? 'Belum ada foto di album'
+                    : albumFilter === 'avatar'
+                      ? 'Belum ada foto profil di album'
+                      : 'Belum ada foto sampul di album'}
+                </p>
+                <p className="text-xs text-[var(--ink-muted)] max-w-sm mx-auto leading-relaxed">
+                  {isSelf
+                    ? 'Setiap foto profil atau sampul yang kamu unggah otomatis tersimpan di album ini.'
+                    : 'Pengguna ini belum memiliki foto publik di albumnya.'}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {filteredPhotos.map((photo) => {
+                  const isActive =
+                    photo.kind === 'avatar'
+                      ? displayProfile.picture === photo.url
+                      : displayProfile.coverPicture === photo.url;
+                  const isCover = photo.kind === 'cover';
+                  const busy = busyPhotoId === photo.id;
+                  return (
+                    <article
+                      key={photo.id}
+                      className="glass-panel rounded-2xl overflow-hidden border border-[var(--border-subtle)] flex flex-col justify-between"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setLightboxPhoto(photo)}
+                        className={`relative block w-full overflow-hidden bg-black/20 cursor-pointer group ${
+                          isCover ? 'aspect-[16/9]' : 'aspect-square'
+                        }`}
+                      >
+                        <img
+                          src={photo.url}
+                          alt={isCover ? 'Foto sampul' : 'Foto profil'}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <div className="absolute top-2 left-2 flex flex-wrap gap-1">
+                          <span className="rounded-full bg-black/60 backdrop-blur-sm border border-white/20 px-2 py-0.5 text-[10px] font-bold text-white">
+                            {isCover ? 'Sampul' : 'Foto Profil'}
+                          </span>
+                          {isActive && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-bold text-white">
+                              <Check className="w-2.5 h-2.5" />
+                              Aktif
+                            </span>
+                          )}
+                        </div>
+                        {isSelf && photo.visibility === 'private' && (
+                          <span className="absolute top-2 right-2 inline-flex items-center gap-0.5 rounded-full bg-amber-500/90 px-2 py-0.5 text-[10px] font-bold text-slate-950">
+                            <Lock className="w-2.5 h-2.5" />
+                            Privat
+                          </span>
+                        )}
+                      </button>
+
+                      <div className="p-2.5 space-y-2">
+                        <p className="text-[10.5px] text-[var(--ink-muted)]">
+                          {formatRelativeTimeId(photo.createdAt)}
+                        </p>
+
+                        {isSelf && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {!isActive && (
+                              <button
+                                type="button"
+                                disabled={busy || mediaBusy !== null}
+                                onClick={() => handleSaveMedia(photo.kind, photo.url)}
+                                className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--primary-soft)] hover:bg-[var(--primary)] text-[var(--primary-ink)] hover:text-white px-2.5 py-1.5 text-[10.5px] font-bold cursor-pointer transition disabled:opacity-60"
+                              >
+                                <Check className="w-3 h-3" />
+                                Jadikan Aktif
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleTogglePhotoItemPrivacy(photo)}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[10.5px] font-bold cursor-pointer transition disabled:opacity-60 ${
+                                photo.visibility === 'private'
+                                  ? 'border-amber-400/40 bg-amber-400/15 text-amber-600 dark:text-amber-300'
+                                  : 'border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                              }`}
+                              title={
+                                photo.visibility === 'private'
+                                  ? 'Hanya terlihat olehmu (klik untuk Publik)'
+                                  : 'Terlihat publik (klik untuk Hanya Saya)'
+                              }
+                            >
+                              {photo.visibility === 'private' ? (
+                                <Lock className="w-3 h-3" />
+                              ) : (
+                                <Globe className="w-3 h-3" />
+                              )}
+                              {photo.visibility === 'private' ? 'Privat' : 'Publik'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleDeleteAlbumPhoto(photo)}
+                              className="inline-flex items-center justify-center rounded-lg border border-rose-400/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 p-1.5 cursor-pointer transition disabled:opacity-60"
+                              aria-label="Hapus foto"
+                              title="Hapus foto dari album"
+                            >
+                              {busy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
       </div>
+
+      {/* Photo Lightbox Modal */}
+      {lightboxPhoto && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setLightboxPhoto(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pratinjau foto"
+        >
+          <div
+            className="relative max-w-3xl w-full flex flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxPhoto(null)}
+              aria-label="Tutup pratinjau"
+              className="absolute -top-2 -right-2 z-10 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/25 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <img
+              src={lightboxPhoto.url}
+              alt={lightboxPhoto.kind === 'cover' ? 'Foto sampul' : 'Foto profil'}
+              referrerPolicy="no-referrer"
+              className="max-h-[75vh] w-auto rounded-2xl border border-white/15 shadow-2xl object-contain"
+            />
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-white/90">
+              <span className="rounded-full bg-white/10 border border-white/20 px-3 py-1 font-bold">
+                {lightboxPhoto.kind === 'cover' ? 'Foto Sampul' : 'Foto Profil'}
+              </span>
+              {isSelf && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteAlbumPhoto(lightboxPhoto)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/85 hover:bg-rose-500 px-3 py-1 font-bold text-white cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Hapus Foto
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <ShareChoiceModal
         open={Boolean(sharePostTarget)}
@@ -1453,6 +2255,15 @@ export function UserProfileView({
         open={Boolean(quoteTarget)}
         quote={quoteTarget}
         onClose={() => setQuoteTarget(null)}
+        onToast={onToast}
+      />
+
+      <ProfileQrModal
+        open={profileQrOpen}
+        profile={displayProfile}
+        profileUrl={buildUserProfileUrl(displayProfile.id)}
+        showAvatar={showAvatar}
+        onClose={() => setProfileQrOpen(false)}
         onToast={onToast}
       />
     </div>

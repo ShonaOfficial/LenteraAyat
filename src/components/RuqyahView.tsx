@@ -401,7 +401,10 @@ export function RuqyahView({
         title,
         artist,
         album: `Ruqyah · ${curCat.title}`,
-        artwork: [{ src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' }],
+        artwork: [
+          { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+        ],
       });
     } catch {
       // Ignore

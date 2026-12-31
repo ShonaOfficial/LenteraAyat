@@ -478,6 +478,7 @@ export async function submitCommunityDzikir(
   token: string,
   item: {
     sourceItemId: string;
+    sourceOwnerId?: string;
     kind: 'doa' | 'dzikir';
     category?: string;
     title: string;
@@ -501,9 +502,59 @@ export async function submitCommunityDzikir(
     },
     10000
   );
-  const data = await parseJsonSafe<{ ok?: boolean; submission?: DzikirSubmission }>(res);
-  if (!data?.submission) throw new Error('SUBMIT_FAILED');
+  const data = await parseJsonSafe<{ ok?: boolean; error?: string; submission?: DzikirSubmission }>(res);
+  if (!res.ok || data?.ok === false || !data?.submission) {
+    throw new Error(data?.error || `HTTP_${res.status}`);
+  }
   return data.submission;
+}
+
+export async function fetchPublicSharedDzikir(
+  kind?: 'doa' | 'dzikir',
+  token?: string | null
+): Promise<DzikirItem[]> {
+  try {
+    const qs = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetchWithTimeout(
+      `${CLOUDFLARE_API_BASE}/api/dzikir/shared${qs}`,
+      { headers },
+      8000
+    );
+    if (!res.ok) return [];
+    const data = await parseJsonSafe<{ ok?: boolean; items?: DzikirItem[] }>(res);
+    return Array.isArray(data?.items) ? data.items : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchUserSharedDzikir(
+  token: string,
+  userId: string
+): Promise<{ items: DzikirItem[]; hiddenByPrivacy: boolean }> {
+  try {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetchWithTimeout(
+      `${CLOUDFLARE_API_BASE}/api/dzikir/shared?userId=${encodeURIComponent(userId)}`,
+      { headers },
+      8000
+    );
+    if (!res.ok) return { items: [], hiddenByPrivacy: false };
+    const data = await parseJsonSafe<{
+      ok?: boolean;
+      items?: DzikirItem[];
+      hiddenByPrivacy?: boolean;
+    }>(res);
+    return {
+      items: Array.isArray(data?.items) ? data.items : [],
+      hiddenByPrivacy: Boolean(data?.hiddenByPrivacy),
+    };
+  } catch {
+    return { items: [], hiddenByPrivacy: false };
+  }
 }
 
 export async function deleteMySubmission(token: string, submissionId: string): Promise<boolean> {
@@ -637,12 +688,45 @@ export const EMPTY_SOCIAL_STATS: SocialItemStats = {
   likedByMe: false,
 };
 
+let activeShareAttribution: { id: string; name: string } | null = null;
+
+export function setActiveShareAttribution(user: { id?: string; name?: string } | null): void {
+  const id = String(user?.id || '').trim();
+  const name = String(user?.name || '').trim().slice(0, 60);
+  activeShareAttribution = id && name ? { id, name } : null;
+}
+
+export function getActiveShareAttribution(): { id: string; name: string } | null {
+  return activeShareAttribution;
+}
+
+export function appendShareAttribution(urlStr: string, options?: { skipIfUserParamMatches?: boolean }): string {
+  const raw = String(urlStr || '').trim();
+  if (!raw || !activeShareAttribution) return raw;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return raw;
+    if (options?.skipIfUserParamMatches && parsed.searchParams.get('user') === activeShareAttribution.id) {
+      return parsed.toString();
+    }
+    if (!parsed.searchParams.get('ref')) {
+      parsed.searchParams.set('ref', activeShareAttribution.id);
+    }
+    if (!parsed.searchParams.get('by') && activeShareAttribution.name) {
+      parsed.searchParams.set('by', activeShareAttribution.name);
+    }
+    return parsed.toString();
+  } catch {
+    return raw;
+  }
+}
+
 export function buildSocialShareUrl(kind: 'doa' | 'dzikir', itemId: string): string {
   if (typeof window === 'undefined') return '';
   const url = new URL(window.location.origin + '/');
   url.searchParams.set('tab', kind);
   url.searchParams.set('item', itemId);
-  return url.toString();
+  return appendShareAttribution(url.toString());
 }
 
 export async function fetchSocialSummary(
@@ -1083,10 +1167,13 @@ export function buildUserProfileUrl(userId: string, postId?: string): string {
     url.searchParams.set('tab', 'profile');
     url.searchParams.set('user', userId);
     if (postId) url.searchParams.set('post', postId);
-    return url.toString();
+    return appendShareAttribution(url.toString(), { skipIfUserParamMatches: true });
   } catch {
     const postQs = postId ? `&post=${encodeURIComponent(postId)}` : '';
-    return `${base}?tab=profile&user=${encodeURIComponent(userId)}${postQs}`;
+    return appendShareAttribution(
+      `${base}?tab=profile&user=${encodeURIComponent(userId)}${postQs}`,
+      { skipIfUserParamMatches: true }
+    );
   }
 }
 
@@ -1254,8 +1341,8 @@ export async function fetchFriendsOverview(token: string): Promise<FriendsOvervi
 
 export async function updateFriendsSettings(
   token: string,
-  settings: { allowFriendRequests: boolean; statsVisibility: 'public' | 'friends' }
-): Promise<{ allowFriendRequests: boolean; statsVisibility: 'public' | 'friends' }> {
+  settings: Partial<import('../types').UserSocialSettings>
+): Promise<import('../types').UserSocialSettings> {
   if (!token) throw new Error('TOKEN_EXPIRED');
   const res = await fetchWithTimeout(
     `${CLOUDFLARE_API_BASE}/api/friends/settings`,
@@ -1274,12 +1361,142 @@ export async function updateFriendsSettings(
     ok?: boolean;
     error?: string;
     detail?: string;
-    settings?: { allowFriendRequests: boolean; statsVisibility: 'public' | 'friends' };
+    settings?: import('../types').UserSocialSettings;
   }>(res);
   if (!res.ok || data?.ok === false) {
     throw new Error(data?.detail || data?.error || 'SETTINGS_UPDATE_FAILED');
   }
-  return data?.settings || settings;
+  return (
+    data?.settings || {
+      allowFriendRequests: settings.allowFriendRequests ?? true,
+      statsVisibility: settings.statsVisibility ?? 'public',
+      avatarVisibility: settings.avatarVisibility ?? 'public',
+      coverVisibility: settings.coverVisibility ?? 'public',
+      albumVisibility: settings.albumVisibility ?? 'public',
+    }
+  );
+}
+
+export async function fetchUserPhotos(
+  token: string,
+  userId?: string
+): Promise<{
+  photos: import('../types').ProfilePhoto[];
+  hiddenByPrivacy: boolean;
+  albumVisibility?: import('../types').MediaVisibility;
+}> {
+  if (!token) return { photos: [], hiddenByPrivacy: false };
+  const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/photos${qs}`,
+    { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } },
+    8000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    photos?: import('../types').ProfilePhoto[];
+    hiddenByPrivacy?: boolean;
+    albumVisibility?: import('../types').MediaVisibility;
+  }>(res);
+  return {
+    photos: Array.isArray(data?.photos) ? data.photos : [],
+    hiddenByPrivacy: Boolean(data?.hiddenByPrivacy),
+    albumVisibility: data?.albumVisibility,
+  };
+}
+
+export async function addUserPhoto(
+  token: string,
+  payload: {
+    kind: import('../types').ProfilePhotoKind;
+    url: string;
+    visibility: import('../types').MediaVisibility;
+    setActive?: boolean;
+  }
+): Promise<import('../types').ProfilePhoto> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/photos`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    },
+    12000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    error?: string;
+    detail?: string;
+    photo?: import('../types').ProfilePhoto;
+  }>(res);
+  if (!res.ok || data?.ok === false || !data?.photo) {
+    throw new Error(data?.detail || data?.error || 'PHOTO_UPLOAD_FAILED');
+  }
+  return data.photo;
+}
+
+export async function updateUserPhotoPrivacy(
+  token: string,
+  id: string,
+  visibility: import('../types').MediaVisibility
+): Promise<import('../types').ProfilePhoto> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/photos/privacy`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ id, visibility }),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    error?: string;
+    photo?: import('../types').ProfilePhoto;
+  }>(res);
+  if (!res.ok || data?.ok === false || !data?.photo) {
+    throw new Error(data?.error || 'PHOTO_PRIVACY_FAILED');
+  }
+  return data.photo;
+}
+
+export async function deleteUserPhoto(
+  token: string,
+  id: string
+): Promise<{ clearedActive: 'avatar' | 'cover' | null }> {
+  if (!token) throw new Error('TOKEN_EXPIRED');
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/users/photos/delete`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ id }),
+    },
+    10000
+  );
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    error?: string;
+    clearedActive?: 'avatar' | 'cover' | null;
+  }>(res);
+  if (!res.ok || data?.ok === false) {
+    throw new Error(data?.error || 'PHOTO_DELETE_FAILED');
+  }
+  return { clearedActive: data?.clearedActive ?? null };
 }
 
 export async function sendFriendRequest(

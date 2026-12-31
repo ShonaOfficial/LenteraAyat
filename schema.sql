@@ -41,14 +41,18 @@ CREATE TABLE IF NOT EXISTS la_custom_dzikir (
   user_id TEXT NOT NULL,
   id TEXT NOT NULL,
   title TEXT NOT NULL,
-  arab TEXT NOT NULL,
+  arab TEXT NOT NULL DEFAULT '',
   latin TEXT NOT NULL DEFAULT '',
   arti TEXT NOT NULL DEFAULT '',
   target INTEGER NOT NULL DEFAULT 33,
+  kind TEXT NOT NULL DEFAULT 'dzikir',
+  visibility TEXT NOT NULL DEFAULT 'private',
   created_at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, id),
   FOREIGN KEY (user_id) REFERENCES la_users(id) ON DELETE CASCADE
 );
+
+CREATE INDEX IF NOT EXISTS idx_la_custom_dzikir_visibility ON la_custom_dzikir(visibility, created_at);
 
 CREATE TABLE IF NOT EXISTS la_global_stats (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -256,4 +260,16 @@ CREATE TABLE IF NOT EXISTS la_profile_posts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_la_profile_posts_author ON la_profile_posts(author_id, created_at);
+
+CREATE TABLE IF NOT EXISTS la_profile_photos (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'avatar',
+  url TEXT NOT NULL,
+  visibility TEXT NOT NULL DEFAULT 'public',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (user_id) REFERENCES la_users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_la_profile_photos_user ON la_profile_photos(user_id, created_at);
 

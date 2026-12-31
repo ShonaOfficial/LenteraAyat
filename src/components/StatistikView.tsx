@@ -11,6 +11,7 @@ import {
   formatDurationCompact,
   formatDurationLong,
   getTodayDateKey,
+  getTodayDzikirCount,
   sumMurottalDays,
 } from '../utils/helpers';
 
@@ -306,13 +307,27 @@ export function StatistikView({
           <h2 className="text-[14px] font-bold text-[var(--ink)]">
             Statistik Dzikir &amp; Doa
           </h2>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
               <p className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                Total Pribadi
+                Dzikir Hari Ini
+              </p>
+              <p className="text-[20px] font-extrabold text-[var(--primary-ink)] tabular-nums mt-0.5">
+                {getTodayDzikirCount(tasbih).toLocaleString('id-ID')}
+              </p>
+              <p className="text-[9.5px] text-[var(--ink-muted)] mt-0.5">
+                Reset setiap 00.00
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">
+              <p className="text-[11px] font-semibold text-[var(--ink-muted)]">
+                Total Dzikir
               </p>
               <p className="text-[20px] font-extrabold text-[var(--ink)] tabular-nums mt-0.5">
                 {tasbih.lifetimeTotal.toLocaleString('id-ID')}
+              </p>
+              <p className="text-[9.5px] text-[var(--ink-muted)] mt-0.5">
+                Akumulasi pribadi
               </p>
             </div>
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-3">

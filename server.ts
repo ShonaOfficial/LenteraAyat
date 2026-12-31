@@ -79,6 +79,7 @@ interface StoredSubmission {
   adminNote: string;
   deleteReason: string;
   approvedDoaId: string;
+  requestedByName?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -168,6 +169,9 @@ interface StoredUser {
   socialSettings?: {
     allowFriendRequests: boolean;
     statsVisibility: 'public' | 'friends';
+    avatarVisibility?: 'public' | 'private';
+    coverVisibility?: 'public' | 'private';
+    albumVisibility?: 'public' | 'private';
   };
   createdAt: number;
   updatedAt: number;
@@ -198,7 +202,19 @@ interface StoredDzikir {
   latin: string;
   arti: string;
   target: number;
+  kind: 'doa' | 'dzikir';
+  visibility: 'private' | 'profile' | 'public';
   createdAt: number;
+}
+
+function normalizeDzikirVisibility(val: unknown): 'private' | 'profile' | 'public' {
+  if (val === 'public' || val === 'profile' || val === 'private') return val;
+  return 'private';
+}
+
+function normalizeDzikirKind(val: unknown, id = ''): 'doa' | 'dzikir' {
+  if (val === 'doa' || val === 'dzikir') return val;
+  return String(id).startsWith('custom_doa_') ? 'doa' : 'dzikir';
 }
 
 const DEFAULT_ANNOUNCEMENT: AppAnnouncement = {
@@ -208,9 +224,57 @@ const DEFAULT_ANNOUNCEMENT: AppAnnouncement = {
 };
 
 const DEFAULT_CHANGELOG: AppChangelog = {
-  version: '0.0.2',
+  version: '0.0.5',
   autoTrack: true,
   items: [
+    {
+      title: 'Album Foto, Hapus & Privasi Foto Profil / Sampul',
+      desc: 'Tersedia tab Album Foto di halaman Profil untuk menyimpan riwayat foto profil dan sampul (dengan filter Semua, Foto Profil, Sampul), pratinjau penuh, jadikan aktif, hapus foto, serta pengaturan privasi Publik atau Hanya Saya untuk foto profil, sampul, album, dan masing-masing foto.',
+      date: '2026-12-31',
+      source: 'auto',
+    },
+    {
+      title: 'Berbagi Doa & Dzikir Kustom di Profil & Publik',
+      desc: 'Pengguna dapat memilih membagikan doa dan dzikir kustom ke profil atau publik (atau hanya pribadi), melihat serta menyimpan kiriman pengguna lain melalui tab Doa & Dzikir di Profil dan tab Dari Pengguna, serta mengajukan doa/dzikir milik pengguna lain menjadi permanen untuk disetujui admin.',
+      date: '2026-12-31',
+      source: 'auto',
+    },
+    {
+      title: 'Sinkronisasi Tema Otomatis (Terbit/Terbenam & Sistem)',
+      desc: 'Pengaturan tema kini mendukung opsi sinkronisasi otomatis mengikuti waktu matahari terbit/terbenam atau tema sistem perangkat, serta merapikan indikator teks status di halaman Detail Doa dan Pesan.',
+      date: '2026-12-31',
+      source: 'auto',
+    },
+    {
+      title: 'Adzan Otomatis & Notifikasi HP/Desktop',
+      desc: 'Penambahan suara adzan otomatis tepat pada jam sholat lengkap dengan notifikasi perangkat HP maupun desktop.',
+      date: '2026-12-30',
+      source: 'auto',
+    },
+    {
+      title: 'Pencarian Langsung (Live Search) & Animasi Ikon',
+      desc: 'Tersedia tombol dan bilah live search di header untuk mencari ayat, doa, dzikir, dan konten lainnya secara langsung, selaras dengan warna tema aktif serta dilengkapi animasi ikon notifikasi, pesan, dan pencarian.',
+      date: '2026-12-30',
+      source: 'auto',
+    },
+    {
+      title: 'Edit Foto Profil & Sampul di Halaman Profil',
+      desc: 'Pengguna kini dapat mengganti atau menghapus foto profil dan foto sampul (banner) langsung dari halaman Profil dengan kompresi otomatis tanpa perlu berpindah ke Pengaturan.',
+      date: '2026-12-29',
+      source: 'auto',
+    },
+    {
+      title: 'Tema Glass Neumorphism, Pemilih Kubah & QR Code',
+      desc: 'Pilihan tema di Pengaturan kini tampil sebagai kartu kubah ringkas, nama tema diperjelas menjadi Glass Neumorphism dengan tampilan kaca toska yang kontras dari Mode Malam, serta peningkatan ukuran dan ketajaman QR Code kartu kutipan agar lebih mudah dipindai.',
+      date: '2026-12-29',
+      source: 'auto',
+    },
+    {
+      title: 'Menu Jadwal Sunnah Bekam',
+      desc: 'Tersedia menu baru daftar jadwal Sunnah bekam (tanggal 17, 19, dan 21 Hijriah) lengkap dengan tanggal Masehi & Hijriah, koreksi ±1/±2 hari Kemenag RI, penanda hari utama (Senin, Selasa, Kamis), panduan dalil & titik bekam, serta pencatat Log Bekam pribadi.',
+      date: '2026-12-28',
+      source: 'auto',
+    },
     {
       title: 'Ayat Harian, Doa Harian & Murottal',
       desc: 'Tersedia kartu Ayat Harian (lengkap dengan warna Tajwid & sorotan Tartil per kata) dan Doa Harian di Beranda beserta murottal Qari pilihan, mode ulangi, navigasi harian/acak, berbagi gambar, tautan langsung ke Mushaf rujukan, serta pencatatan akurat ke statistik murottal.',
@@ -452,6 +516,9 @@ interface AppCommunityConfig {
   usernameChangeLimit: number;
   usernameChangePeriod: 'day' | 'month' | 'year';
   chatAutoDelete: ChatAutoDeleteOption;
+  commentsInitialCount: number;
+  repliesInitialCount: number;
+  commentsLoadMoreStep: number;
 }
 const DEFAULT_COMMUNITY: AppCommunityConfig = {
   commentsEnabled: true,
@@ -460,6 +527,9 @@ const DEFAULT_COMMUNITY: AppCommunityConfig = {
   usernameChangeLimit: 2,
   usernameChangePeriod: 'month',
   chatAutoDelete: 'off',
+  commentsInitialCount: 5,
+  repliesInitialCount: 2,
+  commentsLoadMoreStep: 5,
 };
 interface AppPublisherConfig {
   siteName: string;
@@ -798,6 +868,58 @@ const profileReportsById = new Map<string, StoredProfileReport>();
 const userBlocksByBlocker = new Map<string, Map<string, number>>();
 const friendshipsByPairKey = new Map<string, StoredFriendship>();
 const profilePostsById = new Map<string, StoredProfilePost>();
+
+interface StoredProfilePhoto {
+  id: string;
+  userId: string;
+  kind: 'avatar' | 'cover';
+  url: string;
+  visibility: 'public' | 'private';
+  createdAt: number;
+}
+
+const profilePhotosById = new Map<string, StoredProfilePhoto>();
+
+function normalizeMediaVis(val: unknown): 'public' | 'private' {
+  return val === 'private' ? 'private' : 'public';
+}
+
+function getNormalizedSocialSettings(user: StoredUser) {
+  return {
+    allowFriendRequests: user.socialSettings?.allowFriendRequests !== false,
+    statsVisibility: user.socialSettings?.statsVisibility === 'friends' ? ('friends' as const) : ('public' as const),
+    avatarVisibility: normalizeMediaVis(user.socialSettings?.avatarVisibility),
+    coverVisibility: normalizeMediaVis(user.socialSettings?.coverVisibility),
+    albumVisibility: normalizeMediaVis(user.socialSettings?.albumVisibility),
+  };
+}
+
+function archiveProfilePhoto(userId: string, kind: 'avatar' | 'cover', url: string, visibility: 'public' | 'private') {
+  const clean = url.trim();
+  if (!clean) return;
+  for (const p of profilePhotosById.values()) {
+    if (p.userId === userId && p.kind === kind && p.url === clean) {
+      p.createdAt = Date.now();
+      return;
+    }
+  }
+  const userPhotos = Array.from(profilePhotosById.values())
+    .filter((p) => p.userId === userId)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  while (userPhotos.length >= 40) {
+    const oldest = userPhotos.shift();
+    if (oldest) profilePhotosById.delete(oldest.id);
+  }
+  const id = `ph_${crypto.randomUUID()}`;
+  profilePhotosById.set(id, {
+    id,
+    userId,
+    kind,
+    url: clean,
+    visibility,
+    createdAt: Date.now(),
+  });
+}
 const directMessagesByConv = new Map<string, StoredDirectMessage[]>();
 const conversationAutoDeleteByConv = new Map<string, ChatAutoDeleteOption>();
 const notificationsByUser = new Map<string, StoredNotification[]>();
@@ -1376,6 +1498,18 @@ function sanitizeCommunityConfig(raw: unknown): AppCommunityConfig {
     ? Math.max(0, Math.min(100, Math.floor(rawLimit)))
     : DEFAULT_COMMUNITY.usernameChangeLimit;
   const chatAutoDelete = sanitizeChatAutoDelete(obj.chatAutoDelete);
+  const rawInitComments = Number(obj.commentsInitialCount);
+  const commentsInitialCount = Number.isFinite(rawInitComments)
+    ? Math.max(1, Math.min(50, Math.floor(rawInitComments)))
+    : DEFAULT_COMMUNITY.commentsInitialCount;
+  const rawInitReplies = Number(obj.repliesInitialCount);
+  const repliesInitialCount = Number.isFinite(rawInitReplies)
+    ? Math.max(0, Math.min(20, Math.floor(rawInitReplies)))
+    : DEFAULT_COMMUNITY.repliesInitialCount;
+  const rawLoadStep = Number(obj.commentsLoadMoreStep);
+  const commentsLoadMoreStep = Number.isFinite(rawLoadStep)
+    ? Math.max(1, Math.min(50, Math.floor(rawLoadStep)))
+    : DEFAULT_COMMUNITY.commentsLoadMoreStep;
   return {
     commentsEnabled: obj.commentsEnabled !== false,
     dmEnabled: obj.dmEnabled !== false,
@@ -1383,6 +1517,9 @@ function sanitizeCommunityConfig(raw: unknown): AppCommunityConfig {
     usernameChangeLimit,
     usernameChangePeriod,
     chatAutoDelete,
+    commentsInitialCount,
+    repliesInitialCount,
+    commentsLoadMoreStep,
   };
 }
 
@@ -1727,6 +1864,8 @@ async function startServer() {
             latin: r.latin,
             arti: r.arti,
             target: r.target,
+            kind: normalizeDzikirKind(r.kind, r.id),
+            visibility: normalizeDzikirVisibility(r.visibility),
             isCustom: true,
             createdAt: r.createdAt,
           }))
@@ -1833,25 +1972,135 @@ async function startServer() {
       string,
       unknown
     >;
-    if (!item || !item.id || !item.title || !item.arab) {
+    if (!item || !item.id || !String(item.title || '').trim()) {
       res.status(400).json({ ok: false, error: 'INVALID_DZIKIR_ITEM' });
       return;
     }
 
     const id = String(item.id).slice(0, 100);
+    const kind = normalizeDzikirKind(item.kind, id);
+    const visibility = normalizeDzikirVisibility(item.visibility);
     const existing = userDzikir.get(id);
     userDzikir.set(id, {
       userId: auth.user.id,
       id,
-      title: String(item.title).slice(0, 120),
-      arab: String(item.arab).slice(0, 1500),
+      title: String(item.title).trim().slice(0, 120),
+      arab: String(item.arab || '').slice(0, 1500),
       latin: String(item.latin || '').slice(0, 1500),
       arti: String(item.arti || '').slice(0, 1500),
-      target: Math.max(1, Math.min(10000, Math.floor(Number(item.target || 33)))),
+      target: kind === 'doa' ? 1 : Math.max(1, Math.min(10000, Math.floor(Number(item.target || 33)))),
+      kind,
+      visibility,
       createdAt: existing?.createdAt ?? Date.now(),
     });
 
     res.json({ ok: true });
+  });
+
+  app.get('/api/dzikir/shared', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    const viewerId = auth?.user.id || '';
+    const isViewerAdmin = auth ? isAdminEmail(auth.user.email) : false;
+    const targetUserId = String(req.query.userId || '').trim();
+    const kindFilter = req.query.kind === 'doa' || req.query.kind === 'dzikir' ? req.query.kind : '';
+
+    // Build set of owner:sourceItemId already approved/delete_requested in community catalog
+    const approvedKeys = new Set<string>();
+    for (const sub of submissionsById.values()) {
+      if (sub.status === 'approved' || sub.status === 'delete_requested') {
+        approvedKeys.add(`${sub.authorId}:${sub.sourceItemId}`);
+      }
+    }
+
+    if (targetUserId) {
+      const target = usersById.get(targetUserId);
+      if (!target) {
+        res.json({ ok: true, items: [], hiddenByPrivacy: false });
+        return;
+      }
+      const isSelf = viewerId === target.id;
+      if (!isSelf && !isViewerAdmin) {
+        if (viewerId && isBlockedBy(target.id, viewerId)) {
+          res.json({ ok: true, items: [], hiddenByPrivacy: true });
+          return;
+        }
+        if (target.socialSettings?.statsVisibility === 'friends') {
+          if (!viewerId || getFriendStatusForPair(viewerId, target.id) !== 'friends') {
+            res.json({ ok: true, items: [], hiddenByPrivacy: true });
+            return;
+          }
+        }
+      }
+      const userMap = dzikirByUserId.get(targetUserId);
+      const items = userMap
+        ? Array.from(userMap.values())
+            .filter((r) => {
+              const vis = normalizeDzikirVisibility(r.visibility);
+              if (vis !== 'profile' && vis !== 'public') return false;
+              const k = normalizeDzikirKind(r.kind, r.id);
+              if (kindFilter && k !== kindFilter) return false;
+              return true;
+            })
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .slice(0, 100)
+            .map((r) => ({
+              id: r.id,
+              title: r.title,
+              arab: r.arab,
+              latin: r.latin,
+              arti: r.arti,
+              target: r.target,
+              kind: normalizeDzikirKind(r.kind, r.id),
+              visibility: normalizeDzikirVisibility(r.visibility),
+              isCustom: false,
+              isSharedCustom: true,
+              source: 'custom' as const,
+              authorId: target.id,
+              authorName: target.name || 'Pengguna',
+              authorPicture: target.picture || '',
+              authorIsAdmin: isAdminEmail(target.email),
+              createdAt: r.createdAt,
+            }))
+        : [];
+      res.json({ ok: true, items, hiddenByPrivacy: false });
+      return;
+    }
+
+    // Public custom items across all users
+    const items: Array<Record<string, unknown>> = [];
+    for (const [ownerId, map] of dzikirByUserId.entries()) {
+      if (viewerId && !isViewerAdmin && ownerId !== viewerId && isBlockedBy(ownerId, viewerId)) {
+        continue;
+      }
+      const owner = usersById.get(ownerId);
+      if (!owner) continue;
+      for (const r of map.values()) {
+        if (normalizeDzikirVisibility(r.visibility) !== 'public') continue;
+        if (approvedKeys.has(`${ownerId}:${r.id}`)) continue;
+        const k = normalizeDzikirKind(r.kind, r.id);
+        if (kindFilter && k !== kindFilter) continue;
+        items.push({
+          id: r.id,
+          title: r.title,
+          arab: r.arab,
+          latin: r.latin,
+          arti: r.arti,
+          target: r.target,
+          kind: k,
+          visibility: 'public',
+          isCustom: false,
+          isSharedCustom: true,
+          source: 'custom',
+          authorId: owner.id,
+          authorName: owner.name || 'Pengguna',
+          authorPicture: owner.picture || '',
+          authorIsAdmin: isAdminEmail(owner.email),
+          createdAt: r.createdAt,
+        });
+      }
+    }
+    items.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    res.json({ ok: true, items: items.slice(0, 100), hiddenByPrivacy: false });
   });
 
   app.get('/api/submissions/mine', (req: Request, res: Response) => {
@@ -1889,9 +2138,49 @@ async function startServer() {
     const target = kind === 'doa' ? 1 : Math.max(1, Math.min(10000, Math.floor(Number(body.target || 33))));
     const now = Date.now();
 
+    const sourceOwnerId = String(body.sourceOwnerId || '').trim().slice(0, 100);
+    const isPeerRequest = Boolean(sourceOwnerId && sourceOwnerId !== auth.user.id);
+
+    let effectiveAuthorId = auth.user.id;
+    let effectiveAuthorName = auth.user.name;
+    let effectiveAuthorEmail = auth.user.email;
+    let finalKind: 'doa' | 'dzikir' = kind;
+    let finalTitle = title;
+    let finalArab = arab;
+    let finalLatin = latin;
+    let finalArti = arti;
+    let finalTarget = target;
+
+    if (isPeerRequest) {
+      const owner = usersById.get(sourceOwnerId);
+      const ownerItem = dzikirByUserId.get(sourceOwnerId)?.get(sourceItemId);
+      if (!owner || !ownerItem) {
+        res.status(404).json({ ok: false, error: 'SHARED_ITEM_NOT_FOUND' });
+        return;
+      }
+      const vis = normalizeDzikirVisibility(ownerItem.visibility);
+      if (vis !== 'profile' && vis !== 'public') {
+        res.status(403).json({ ok: false, error: 'ITEM_PRIVATE' });
+        return;
+      }
+      if (!isAdminEmail(auth.user.email) && isBlockedBy(owner.id, auth.user.id)) {
+        res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+        return;
+      }
+      effectiveAuthorId = owner.id;
+      effectiveAuthorName = owner.name;
+      effectiveAuthorEmail = owner.email;
+      finalKind = normalizeDzikirKind(ownerItem.kind, ownerItem.id);
+      finalTitle = ownerItem.title;
+      finalArab = ownerItem.arab;
+      finalLatin = ownerItem.latin;
+      finalArti = ownerItem.arti;
+      finalTarget = ownerItem.target;
+    }
+
     let existing: StoredSubmission | undefined;
     for (const sub of submissionsById.values()) {
-      if (sub.authorId === auth.user.id && sub.sourceItemId === sourceItemId && sub.status !== 'deleted') {
+      if (sub.authorId === effectiveAuthorId && sub.sourceItemId === sourceItemId && sub.status !== 'deleted') {
         existing = sub;
         break;
       }
@@ -1900,39 +2189,46 @@ async function startServer() {
       res.status(409).json({ ok: false, error: 'ALREADY_APPROVED' });
       return;
     }
+    if (isPeerRequest && existing && existing.status === 'pending') {
+      res.status(409).json({ ok: false, error: 'ALREADY_PENDING' });
+      return;
+    }
 
+    const requestedByName = isPeerRequest ? auth.user.name : '';
     const submission: StoredSubmission = existing
       ? {
           ...existing,
-          kind,
+          kind: finalKind,
           category,
-          title,
-          arab,
-          latin,
-          arti,
-          target,
-          authorName: auth.user.name,
-          authorEmail: auth.user.email,
+          title: finalTitle,
+          arab: finalArab,
+          latin: finalLatin,
+          arti: finalArti,
+          target: finalTarget,
+          authorName: effectiveAuthorName,
+          authorEmail: effectiveAuthorEmail,
+          requestedByName,
           status: 'pending',
-          adminNote: '',
+          adminNote: isPeerRequest ? `Diusulkan permanen oleh ${auth.user.name}` : '',
           deleteReason: '',
           updatedAt: now,
         }
       : {
           id: `sub_${crypto.randomUUID()}`,
           sourceItemId,
-          kind,
+          kind: finalKind,
           category,
-          title,
-          arab,
-          latin,
-          arti,
-          target,
-          authorId: auth.user.id,
-          authorName: auth.user.name,
-          authorEmail: auth.user.email,
+          title: finalTitle,
+          arab: finalArab,
+          latin: finalLatin,
+          arti: finalArti,
+          target: finalTarget,
+          authorId: effectiveAuthorId,
+          authorName: effectiveAuthorName,
+          authorEmail: effectiveAuthorEmail,
+          requestedByName,
           status: 'pending',
-          adminNote: '',
+          adminNote: isPeerRequest ? `Diusulkan permanen oleh ${auth.user.name}` : '',
           deleteReason: '',
           approvedDoaId: '',
           createdAt: now,
@@ -1940,14 +2236,20 @@ async function startServer() {
         };
 
     submissionsById.set(submission.id, submission);
-    const kindLabel = kind === 'dzikir' ? 'Dzikir' : 'Doa';
+    const kindLabel = finalKind === 'dzikir' ? 'Dzikir' : 'Doa';
     notifyAdmins({
       type: 'admin_request',
       actorId: auth.user.id,
       actorName: auth.user.name,
       actorPicture: auth.user.picture || '',
-      title: existing ? `Pengajuan Ulang ${kindLabel}` : `Pengajuan ${kindLabel} Baru`,
-      body: `"${title}" oleh ${auth.user.name}`,
+      title: isPeerRequest
+        ? `Usulan Permanen ${kindLabel}`
+        : existing
+          ? `Pengajuan Ulang ${kindLabel}`
+          : `Pengajuan ${kindLabel} Baru`,
+      body: isPeerRequest
+        ? `"${finalTitle}" karya ${effectiveAuthorName} (diusulkan oleh ${auth.user.name})`
+        : `"${finalTitle}" oleh ${effectiveAuthorName}`,
       targetKind: 'admin_submission',
       targetItemId: submission.id,
     });
@@ -3046,6 +3348,12 @@ async function startServer() {
         auth.user.pictureCustomized = true;
         auth.user.updatedAt = now;
         changed = true;
+        archiveProfilePhoto(
+          auth.user.id,
+          'avatar',
+          safePic,
+          normalizeMediaVis(auth.user.socialSettings?.avatarVisibility)
+        );
       }
     }
 
@@ -3068,6 +3376,12 @@ async function startServer() {
         auth.user.coverPicture = safeCover;
         auth.user.updatedAt = now;
         changed = true;
+        archiveProfilePhoto(
+          auth.user.id,
+          'cover',
+          safeCover,
+          normalizeMediaVis(auth.user.socialSettings?.coverVisibility)
+        );
       }
     }
 
@@ -3122,7 +3436,7 @@ async function startServer() {
     return count;
   }
 
-  function computeUserPublicStats(userId: string) {
+  function computeUserPublicStats(userId: string, includePrivate = false) {
     const progress = progressByUserId.get(userId);
     const tasbihObj = (progress?.tasbih || {}) as Record<string, unknown>;
     const murotalObj = (progress?.murotal || {}) as Record<string, unknown>;
@@ -3153,7 +3467,13 @@ async function startServer() {
       if (set.has(userId)) likesGivenCount += 1;
     }
 
-    const customDzikirCount = dzikirByUserId.get(userId)?.size || 0;
+    const userDzikirMap = dzikirByUserId.get(userId);
+    const customDzikirCount = userDzikirMap
+      ? Array.from(userDzikirMap.values()).filter((r) => {
+          const vis = normalizeDzikirVisibility(r.visibility);
+          return includePrivate ? true : vis === 'profile' || vis === 'public';
+        }).length
+      : 0;
     let postsCount = 0;
     for (const p of profilePostsById.values()) {
       if (p.authorId === userId) postsCount += 1;
@@ -3210,11 +3530,7 @@ async function startServer() {
       return;
     }
     const isSelf = target.id === auth.user.id;
-    const targetSettings = {
-      allowFriendRequests: target.socialSettings?.allowFriendRequests !== false,
-      statsVisibility:
-        target.socialSettings?.statsVisibility === 'friends' ? 'friends' : ('public' as const),
-    };
+    const targetSettings = getNormalizedSocialSettings(target);
     const friendStatus = isSelf ? 'none' : getFriendStatusForPair(auth.user.id, target.id);
     const blockedByMe = !isSelf && isBlockedBy(auth.user.id, target.id);
     const blockedMe = !isSelf && isBlockedBy(target.id, auth.user.id);
@@ -3222,18 +3538,21 @@ async function startServer() {
     const statsHiddenByPrivacy =
       !isSelf && !admin && !blockedMe && targetSettings.statsVisibility === 'friends' && friendStatus !== 'friends';
     const hideStats = (blockedMe || statsHiddenByPrivacy) && !admin;
+    const avatarHiddenByPrivacy = !isSelf && !admin && targetSettings.avatarVisibility === 'private';
+    const coverHiddenByPrivacy = !isSelf && !admin && targetSettings.coverVisibility === 'private';
+    const albumHiddenByPrivacy = !isSelf && !admin && targetSettings.albumVisibility === 'private';
 
     res.json({
       ok: true,
       profile: {
         id: target.id,
         name: target.name,
-        picture: target.picture,
-        coverPicture: target.coverPicture || '',
+        picture: avatarHiddenByPrivacy ? '' : target.picture,
+        coverPicture: coverHiddenByPrivacy ? '' : target.coverPicture || '',
         isAdmin: isAdminEmail(target.email),
         createdAt: target.createdAt,
       },
-      stats: hideStats ? null : computeUserPublicStats(target.id),
+      stats: hideStats ? null : computeUserPublicStats(target.id, isSelf || admin),
       relationship: {
         isSelf,
         friendStatus,
@@ -3241,8 +3560,169 @@ async function startServer() {
         blockedMe,
         statsHiddenByPrivacy,
         allowFriendRequests: targetSettings.allowFriendRequests,
+        avatarHiddenByPrivacy,
+        coverHiddenByPrivacy,
+        albumHiddenByPrivacy,
+        ...(isSelf || admin
+          ? {
+              avatarVisibility: targetSettings.avatarVisibility,
+              coverVisibility: targetSettings.coverVisibility,
+              albumVisibility: targetSettings.albumVisibility,
+            }
+          : {}),
       },
     });
+  });
+
+  // Profile Photo Album Endpoints
+  app.get('/api/users/photos', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const targetId = String(req.query.userId || '').trim() || auth.user.id;
+    const target = usersById.get(targetId);
+    if (!target) {
+      res.json({ ok: true, photos: [], hiddenByPrivacy: false });
+      return;
+    }
+    const isSelf = target.id === auth.user.id;
+    const admin = isAdminEmail(auth.user.email);
+    const targetSettings = getNormalizedSocialSettings(target);
+
+    if (!isSelf && !admin) {
+      if (isBlockedBy(target.id, auth.user.id)) {
+        res.json({ ok: true, photos: [], hiddenByPrivacy: true });
+        return;
+      }
+      if (targetSettings.albumVisibility === 'private') {
+        res.json({ ok: true, photos: [], hiddenByPrivacy: true });
+        return;
+      }
+    }
+
+    const photos = Array.from(profilePhotosById.values())
+      .filter((p) => {
+        if (p.userId !== targetId) return false;
+        if (!isSelf && !admin && p.visibility !== 'public') return false;
+        return true;
+      })
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 60);
+
+    res.json({
+      ok: true,
+      photos,
+      hiddenByPrivacy: false,
+      albumVisibility: isSelf || admin ? targetSettings.albumVisibility : undefined,
+    });
+  });
+
+  app.post('/api/users/photos', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const kind: 'avatar' | 'cover' = body.kind === 'cover' ? 'cover' : 'avatar';
+    const rawUrl = String(body.url || '').trim();
+    const safeUrl = kind === 'cover' ? isSafeCoverUrl(rawUrl) : isSafeAvatarUrl(rawUrl);
+    if (!safeUrl) {
+      res.status(400).json({ ok: false, error: 'INVALID_IMAGE', detail: 'Format gambar tidak valid.' });
+      return;
+    }
+    const visibility = normalizeMediaVis(body.visibility);
+    const userPhotos = Array.from(profilePhotosById.values())
+      .filter((p) => p.userId === auth.user.id)
+      .sort((a, b) => a.createdAt - b.createdAt);
+    while (userPhotos.length >= 40) {
+      const oldest = userPhotos.shift();
+      if (oldest) profilePhotosById.delete(oldest.id);
+    }
+    const id = `ph_${crypto.randomUUID()}`;
+    const photo: StoredProfilePhoto = {
+      id,
+      userId: auth.user.id,
+      kind,
+      url: safeUrl,
+      visibility,
+      createdAt: Date.now(),
+    };
+    profilePhotosById.set(id, photo);
+
+    if (body.setActive) {
+      if (kind === 'cover') auth.user.coverPicture = safeUrl;
+      else {
+        auth.user.picture = safeUrl;
+        auth.user.pictureCustomized = true;
+      }
+      auth.user.updatedAt = Date.now();
+      usersById.set(auth.user.id, auth.user);
+      if (kind === 'avatar') propagateUserIdentity(auth.user.id, auth.user.name, auth.user.picture);
+    }
+    res.json({ ok: true, photo });
+  });
+
+  app.post('/api/users/photos/privacy', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const id = String(body.id || '').trim();
+    const existing = profilePhotosById.get(id);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    if (existing.userId !== auth.user.id && !isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    existing.visibility = normalizeMediaVis(body.visibility);
+    profilePhotosById.set(id, existing);
+    res.json({ ok: true, photo: existing });
+  });
+
+  app.post('/api/users/photos/delete', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const id = String(body.id || '').trim();
+    const existing = profilePhotosById.get(id);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+      return;
+    }
+    if (existing.userId !== auth.user.id && !isAdminEmail(auth.user.email)) {
+      res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+      return;
+    }
+    profilePhotosById.delete(id);
+    let clearedActive: 'avatar' | 'cover' | null = null;
+    const owner = usersById.get(existing.userId);
+    if (owner) {
+      if (existing.kind === 'avatar' && owner.picture === existing.url) {
+        owner.picture = '';
+        owner.pictureCustomized = true;
+        owner.updatedAt = Date.now();
+        usersById.set(owner.id, owner);
+        propagateUserIdentity(owner.id, owner.name, '');
+        clearedActive = 'avatar';
+      } else if (existing.kind === 'cover' && owner.coverPicture === existing.url) {
+        owner.coverPicture = '';
+        owner.updatedAt = Date.now();
+        usersById.set(owner.id, owner);
+        clearedActive = 'cover';
+      }
+    }
+    res.json({ ok: true, clearedActive });
   });
 
   app.get('/api/users/posts', (req: Request, res: Response) => {
@@ -3488,10 +3968,7 @@ async function startServer() {
     }
     res.json({
       ok: true,
-      settings: {
-        allowFriendRequests: auth.user.socialSettings?.allowFriendRequests !== false,
-        statsVisibility: auth.user.socialSettings?.statsVisibility === 'friends' ? 'friends' : 'public',
-      },
+      settings: getNormalizedSocialSettings(auth.user),
     });
   });
 
@@ -3502,12 +3979,8 @@ async function startServer() {
       return;
     }
     const body = (req.body || {}) as Record<string, unknown>;
-    const prev: { allowFriendRequests: boolean; statsVisibility: 'public' | 'friends' } = {
-      allowFriendRequests: auth.user.socialSettings?.allowFriendRequests !== false,
-      statsVisibility:
-        auth.user.socialSettings?.statsVisibility === 'friends' ? 'friends' : 'public',
-    };
-    const next: { allowFriendRequests: boolean; statsVisibility: 'public' | 'friends' } = {
+    const prev = getNormalizedSocialSettings(auth.user);
+    const next = {
       allowFriendRequests:
         typeof body.allowFriendRequests === 'boolean'
           ? body.allowFriendRequests
@@ -3516,6 +3989,18 @@ async function startServer() {
         body.statsVisibility === 'friends' || body.statsVisibility === 'public'
           ? body.statsVisibility
           : prev.statsVisibility,
+      avatarVisibility:
+        body.avatarVisibility === 'private' || body.avatarVisibility === 'public'
+          ? body.avatarVisibility
+          : prev.avatarVisibility,
+      coverVisibility:
+        body.coverVisibility === 'private' || body.coverVisibility === 'public'
+          ? body.coverVisibility
+          : prev.coverVisibility,
+      albumVisibility:
+        body.albumVisibility === 'private' || body.albumVisibility === 'public'
+          ? body.albumVisibility
+          : prev.albumVisibility,
     };
     auth.user.socialSettings = next;
     auth.user.updatedAt = Date.now();

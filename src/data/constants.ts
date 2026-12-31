@@ -71,9 +71,39 @@ export const DEFAULT_SUPPORT_CONFIG = {
 };
 
 export const DEFAULT_CHANGELOG: AppChangelog = {
-  version: '0.0.4',
+  version: '0.0.5',
   autoTrack: true,
   items: [
+    {
+      title: 'Album Foto, Hapus & Privasi Foto Profil / Sampul',
+      desc: 'Tersedia tab Album Foto di halaman Profil untuk menyimpan riwayat foto profil dan sampul (dengan filter Semua, Foto Profil, Sampul), pratinjau penuh, jadikan aktif, hapus foto, serta pengaturan privasi Publik atau Hanya Saya untuk foto profil, sampul, album, dan masing-masing foto.',
+      date: '2026-12-31',
+      source: 'auto',
+    },
+    {
+      title: 'Berbagi Doa & Dzikir Kustom di Profil & Publik',
+      desc: 'Pengguna dapat memilih membagikan doa dan dzikir kustom ke profil atau publik (atau hanya pribadi), melihat serta menyimpan kiriman pengguna lain melalui tab Doa & Dzikir di Profil dan tab Dari Pengguna, serta mengajukan doa/dzikir milik pengguna lain menjadi permanen untuk disetujui admin.',
+      date: '2026-12-31',
+      source: 'auto',
+    },
+    {
+      title: 'Sinkronisasi Tema Otomatis (Terbit/Terbenam & Sistem)',
+      desc: 'Pengaturan tema kini mendukung opsi sinkronisasi otomatis mengikuti waktu matahari terbit/terbenam atau tema sistem perangkat, serta merapikan indikator teks status di halaman Detail Doa dan Pesan.',
+      date: '2026-12-31',
+      source: 'auto',
+    },
+    {
+      title: 'Adzan Otomatis & Notifikasi HP/Desktop',
+      desc: 'Penambahan suara adzan otomatis tepat pada jam sholat lengkap dengan notifikasi perangkat HP maupun desktop.',
+      date: '2026-12-30',
+      source: 'auto',
+    },
+    {
+      title: 'Pencarian Langsung (Live Search) & Animasi Ikon',
+      desc: 'Tersedia tombol dan bilah live search di header untuk mencari ayat, doa, dzikir, dan konten lainnya secara langsung, selaras dengan warna tema aktif serta dilengkapi animasi ikon notifikasi, pesan, dan pencarian.',
+      date: '2026-12-30',
+      source: 'auto',
+    },
     {
       title: 'Edit Foto Profil & Sampul di Halaman Profil',
       desc: 'Pengguna kini dapat mengganti atau menghapus foto profil dan foto sampul (banner) langsung dari halaman Profil dengan kompresi otomatis tanpa perlu berpindah ke Pengaturan.',
@@ -850,6 +880,9 @@ export const DEFAULT_COMMUNITY_CONFIG = {
   usernameChangeLimit: 2,
   usernameChangePeriod: 'month' as 'day' | 'month' | 'year',
   chatAutoDelete: 'off' as 'off' | '24h' | '3d' | '7d' | '14d' | '30d',
+  commentsInitialCount: 5,
+  repliesInitialCount: 2,
+  commentsLoadMoreStep: 5,
 };
 
 export const DEFAULT_PUBLISHER_CONFIG = {

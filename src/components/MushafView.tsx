@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { VolumeControl } from './VolumeControl';
 import { announceAudioPlay, subscribeOtherAudioPlay } from '../utils/audioHub';
+import { appendShareAttribution } from '../utils/cloudSync';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
 import { ShareChoiceModal } from './modals/ShareChoiceModal';
 import {
@@ -2195,7 +2196,9 @@ export function MushafView({
           if (!shareAyatTarget || !surah) return;
           const shareUrl =
             typeof window !== 'undefined'
-              ? `${window.location.origin}/?tab=quran&surah=${surah.nomor}&ayat=${shareAyatTarget.nomorAyat}`
+              ? appendShareAttribution(
+                  `${window.location.origin}/?tab=quran&surah=${surah.nomor}&ayat=${shareAyatTarget.nomorAyat}`
+                )
               : '';
           setQuoteTarget({
             source: `QS. ${surah.namaLatin} : ${shareAyatTarget.nomorAyat}`,
@@ -2210,7 +2213,9 @@ export function MushafView({
           if (!shareAyatTarget || !surah) return;
           const shareUrl =
             typeof window !== 'undefined'
-              ? `${window.location.origin}/?tab=quran&surah=${surah.nomor}&ayat=${shareAyatTarget.nomorAyat}`
+              ? appendShareAttribution(
+                  `${window.location.origin}/?tab=quran&surah=${surah.nomor}&ayat=${shareAyatTarget.nomorAyat}`
+                )
               : '';
           try {
             await navigator.clipboard.writeText(shareUrl);

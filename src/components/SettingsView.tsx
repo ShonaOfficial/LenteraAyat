@@ -50,6 +50,7 @@ import {
   formatDurationCompact,
   getMemorialStats,
   getTodayDateKey,
+  getTodayDzikirCount,
   sumMurottalDays,
 } from '../utils/helpers';
 
@@ -263,47 +264,52 @@ export function SettingsView({
     setDownloadingLogo(size);
     setLogoNotice('');
     try {
-      const resp = await fetch('/favicon.svg');
-      if (!resp.ok) throw new Error('Gagal memuat logo');
-      const svgText = await resp.text();
-      const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
-      const blobUrl = URL.createObjectURL(svgBlob);
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const img = new Image();
-          img.onerror = () => reject(new Error('Gagal merender logo'));
-          img.onload = () => {
-            const canvas = document.createElement('canvas');
-            canvas.width = size;
-            canvas.height = size;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) {
-              reject(new Error('Canvas tidak tersedia'));
+      await new Promise<void>((resolve, reject) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Gagal merender logo'));
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas tidak tersedia'));
+            return;
+          }
+          const r = size * 0.25;
+          ctx.beginPath();
+          ctx.moveTo(r, 0);
+          ctx.arcTo(size, 0, size, size, r);
+          ctx.arcTo(size, size, 0, size, r);
+          ctx.arcTo(0, size, 0, 0, r);
+          ctx.arcTo(0, 0, size, 0, r);
+          ctx.closePath();
+          ctx.clip();
+          ctx.fillStyle = '#0a362b';
+          ctx.fillRect(0, 0, size, size);
+          const zoom = 1.18;
+          const drawSize = size * zoom;
+          const offset = (size - drawSize) / 2;
+          ctx.drawImage(img, offset, offset, drawSize, drawSize);
+          canvas.toBlob((pngBlob) => {
+            if (!pngBlob) {
+              reject(new Error('Gagal membuat file PNG'));
               return;
             }
-            ctx.drawImage(img, 0, 0, size, size);
-            canvas.toBlob((pngBlob) => {
-              if (!pngBlob) {
-                reject(new Error('Gagal membuat file PNG'));
-                return;
-              }
-              const pngUrl = URL.createObjectURL(pngBlob);
-              const a = document.createElement('a');
-              a.href = pngUrl;
-              a.download = `logo-lenteraayat-${size}px.png`;
-              document.body.appendChild(a);
-              a.click();
-              a.remove();
-              window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1500);
-              resolve();
-            }, 'image/png');
-          };
-          img.src = blobUrl;
-        });
-        setLogoNotice(`Logo PNG ${size}×${size}px berhasil diunduh.`);
-      } finally {
-        URL.revokeObjectURL(blobUrl);
-      }
+            const pngUrl = URL.createObjectURL(pngBlob);
+            const a = document.createElement('a');
+            a.href = pngUrl;
+            a.download = `logo-lenteraayat-${size}px.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.setTimeout(() => URL.revokeObjectURL(pngUrl), 1500);
+            resolve();
+          }, 'image/png');
+        };
+        img.src = '/pwa-512x512.png';
+      });
+      setLogoNotice(`Logo PNG ${size}×${size}px berhasil diunduh.`);
     } catch {
       setLogoNotice('Gagal mengunduh logo PNG. Silakan coba lagi.');
     } finally {
@@ -1007,7 +1013,8 @@ export function SettingsView({
               <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 leading-relaxed">
                 Murottal 7 hari: <strong className="text-[var(--ink)] tabular-nums">{formatDurationCompact(weekSec)}</strong>
                 {' · '}Hari ini: <strong className="text-[var(--ink)] tabular-nums">{formatDurationCompact(todaySec)}</strong>
-                {' · '}Total dzikir: <strong className="text-[var(--ink)] tabular-nums">{tasbih.lifetimeTotal.toLocaleString('id-ID')}</strong>
+                {' · '}Dzikir Hari Ini: <strong className="text-[var(--primary-ink)] tabular-nums">{getTodayDzikirCount(tasbih).toLocaleString('id-ID')}</strong>
+                {' · '}Total Dzikir: <strong className="text-[var(--ink)] tabular-nums">{tasbih.lifetimeTotal.toLocaleString('id-ID')}</strong>
                 {customDzikirCount > 0 ? ` · ${customDzikirCount} dzikir kustom` : ''}
                 {globalStats.totalUsers > 0 ? ` · ${globalStats.totalUsers.toLocaleString('id-ID')} jamaah` : ''}
               </p>

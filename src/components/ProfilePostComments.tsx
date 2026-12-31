@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Ban,
+  ChevronDown,
   CornerDownRight,
   Loader2,
   Lock,
@@ -27,6 +28,9 @@ interface ProfilePostCommentsProps {
   postId: string;
   cloudAuth: CloudAuth;
   commentsEnabled?: boolean;
+  initialCommentsCount?: number;
+  initialRepliesCount?: number;
+  loadMoreStep?: number;
   onRequireLogin: () => void;
   onOpenUserProfile?: (profile: PublicUserProfile) => void;
   onCommentCountChange?: (count: number) => void;
@@ -56,19 +60,32 @@ export function ProfilePostComments({
   postId,
   cloudAuth,
   commentsEnabled = true,
+  initialCommentsCount = 5,
+  initialRepliesCount = 2,
+  loadMoreStep = 5,
   onRequireLogin,
   onOpenUserProfile,
   onCommentCountChange,
   onToast,
 }: ProfilePostCommentsProps) {
+  const safeInitComments = Math.max(1, Math.min(50, Math.floor(Number(initialCommentsCount) || 5)));
+  const safeInitReplies = Math.max(0, Math.min(20, Math.floor(Number(initialRepliesCount ?? 2))));
+  const safeLoadStep = Math.max(1, Math.min(50, Math.floor(Number(loadMoreStep) || 5)));
+
   const [comments, setComments] = useState<SocialComment[]>([]);
   const [loading, setLoading] = useState(true);
   const [serverEnabled, setServerEnabled] = useState(commentsEnabled);
+  const [visibleTopCount, setVisibleTopCount] = useState(safeInitComments);
+  const [visibleRepliesMap, setVisibleRepliesMap] = useState<Record<string, number>>({});
   const [draft, setDraft] = useState('');
   const [replyingTo, setReplyingTo] = useState<SocialComment | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [busyLikeId, setBusyLikeId] = useState<string | null>(null);
   const [busyDeleteId, setBusyDeleteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setVisibleTopCount(safeInitComments);
+  }, [postId, safeInitComments]);
 
   const isAdmin = Boolean(cloudAuth.user?.isAdmin);
   const currentUserId = cloudAuth.user?.id || '';
@@ -131,6 +148,14 @@ export function ProfilePostComments({
         parentId: replyingTo?.id,
       });
       setComments((prev) => [...prev, res.comment]);
+      if (replyingTo) {
+        const rootKey = res.comment.rootId || replyingTo.rootId || replyingTo.id;
+        const currentLen = (repliesByRoot[rootKey]?.length || 0) + 1;
+        setVisibleRepliesMap((prev) => ({
+          ...prev,
+          [rootKey]: Math.max(prev[rootKey] ?? safeInitReplies, currentLen),
+        }));
+      }
       onCommentCountChange?.(res.stats.commentCount);
       setDraft('');
       setReplyingTo(null);
@@ -299,13 +324,76 @@ export function ProfilePostComments({
           Belum ada komentar. Jadilah yang pertama menulis komentar.
         </p>
       ) : (
-        <div className="space-y-1 max-h-80 overflow-y-auto pr-1">
-          {topLevel.map((comment) => (
-            <div key={comment.id}>
-              {renderComment(comment, false)}
-              {(repliesByRoot[comment.id] || []).map((reply) => renderComment(reply, true))}
+        <div className="space-y-1 max-h-96 overflow-y-auto pr-1">
+          {topLevel.slice(0, visibleTopCount).map((comment) => {
+            const allReplies = repliesByRoot[comment.id] || [];
+            const shownCount = visibleRepliesMap[comment.id] ?? safeInitReplies;
+            const visibleReplies = allReplies.slice(0, shownCount);
+            const hiddenReplies = Math.max(0, allReplies.length - visibleReplies.length);
+            return (
+              <div key={comment.id}>
+                {renderComment(comment, false)}
+                {visibleReplies.map((reply) => renderComment(reply, true))}
+                {allReplies.length > 0 && (hiddenReplies > 0 || visibleReplies.length > safeInitReplies) && (
+                  <div className="pl-8 pt-1 flex flex-wrap items-center gap-2">
+                    {hiddenReplies > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVisibleRepliesMap((prev) => ({
+                            ...prev,
+                            [comment.id]: (prev[comment.id] ?? safeInitReplies) + safeLoadStep,
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[var(--primary-ink)] hover:underline cursor-pointer"
+                      >
+                        <ChevronDown className="w-3 h-3" />
+                        Muat {Math.min(hiddenReplies, safeLoadStep)} balasan lainnya ({hiddenReplies})
+                      </button>
+                    )}
+                    {visibleReplies.length > safeInitReplies && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVisibleRepliesMap((prev) => ({
+                            ...prev,
+                            [comment.id]: safeInitReplies,
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                      >
+                        <ChevronDown className="w-3 h-3 rotate-180" />
+                        Tutup balasan
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {(topLevel.length > visibleTopCount || visibleTopCount > safeInitComments) && (
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              {topLevel.length > visibleTopCount && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleTopCount((c) => c + safeLoadStep)}
+                  className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-bold text-[var(--primary-ink)] hover:border-[var(--primary)] cursor-pointer transition"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  Muat {Math.min(topLevel.length - visibleTopCount, safeLoadStep)} komentar lainnya ({topLevel.length - visibleTopCount} tersisa)
+                </button>
+              )}
+              {visibleTopCount > safeInitComments && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleTopCount(safeInitComments)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer transition"
+                >
+                  Ringkas
+                </button>
+              )}
             </div>
-          ))}
+          )}
         </div>
       )}
 
