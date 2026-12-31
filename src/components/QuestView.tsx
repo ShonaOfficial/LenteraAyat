@@ -607,7 +607,7 @@ export function QuestView({
               </h2>
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)]">
                 <Clock className="w-3.5 h-3.5" />
-                Reset 00:00 ({dailyResetText})
+                Reset 00:00 ({dailyResetText}) · XP otomatis masuk saat reset
               </span>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -625,7 +625,7 @@ export function QuestView({
               </h2>
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)]">
                 <Clock className="w-3.5 h-3.5" />
-                Reset Senin 00:00 ({weeklyResetText})
+                Reset Senin 00:00 ({weeklyResetText}) · XP otomatis masuk saat reset
               </span>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">

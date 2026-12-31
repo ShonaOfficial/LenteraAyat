@@ -794,3 +794,163 @@ export function formatQuestUnitValue(val: number, unit: QuestDefinition['unit'])
   if (unit === 'days') return `${val} hari`;
   return val.toLocaleString('id-ID');
 }
+
+function parseDateKeyLocal(dateKey: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return null;
+  const [y, m, d] = dateKey.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const dt = new Date(y, m - 1, d, 12, 0, 0, 0);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt;
+}
+
+export interface AutoCollectQuestResult {
+  nextState: UserQuestState;
+  collectedCount: number;
+  collectedDailyCount: number;
+  collectedWeeklyCount: number;
+  gainedXp: number;
+}
+
+/**
+ * Automatically collects any completed daily quests from previous days (before today's 00:00 reset)
+ * and completed weekly quests from previous weeks (before this week's Monday 00:00 reset).
+ * Keeps candidate ranges inside retention limits (28 days / 12 weeks) so rewards are never double-claimed.
+ */
+export function autoCollectExpiredQuests(
+  questState: UserQuestState,
+  tasbih: TasbihState,
+  murottalStats: MurottalStats,
+  levelingConfig?: Partial<AppLevelingConfig> | null,
+  now = new Date()
+): AutoCollectQuestResult {
+  const cfg = sanitizeLevelingConfig(levelingConfig);
+  if (!cfg.enabled) {
+    return {
+      nextState: questState,
+      collectedCount: 0,
+      collectedDailyCount: 0,
+      collectedWeeklyCount: 0,
+      gainedXp: 0,
+    };
+  }
+
+  const todayKey = getTodayDateKey(now);
+  const currentWeekKey = getWeekStartDateKey(now);
+  const minDailyDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 28, 12, 0, 0, 0);
+  const minDailyKey = getTodayDateKey(minDailyDate);
+  const minWeekDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 84, 12, 0, 0, 0);
+  const minWeekKey = getWeekStartDateKey(minWeekDate);
+
+  const rawDateKeys = new Set<string>([
+    ...Object.keys(questState.loginDays || {}),
+    ...Object.keys(tasbih.dailyCounts || {}),
+    ...Object.keys(murottalStats.dailySec || {}),
+    ...Object.keys(questState.dailyRuqyahSec || {}),
+    ...Object.keys(questState.dailySurahSec || {}),
+    ...Object.keys(questState.dailyAyatSec || {}),
+    ...Object.keys(questState.dailyDzikirById || {}),
+  ]);
+
+  const pastDateKeys = Array.from(rawDateKeys)
+    .filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && k < todayKey && k >= minDailyKey)
+    .sort();
+
+  const claimedDaily: Record<string, string[]> = {};
+  for (const [k, list] of Object.entries(questState.claimedDaily || {})) {
+    claimedDaily[k] = [...list];
+  }
+  const claimedWeekly: Record<string, string[]> = {};
+  for (const [k, list] of Object.entries(questState.claimedWeekly || {})) {
+    claimedWeekly[k] = [...list];
+  }
+
+  let collectedDailyCount = 0;
+  let collectedWeeklyCount = 0;
+  let gainedXp = 0;
+  const pastWeekKeys = new Set<string>();
+
+  for (const dateKey of pastDateKeys) {
+    const dateObj = parseDateKeyLocal(dateKey);
+    if (!dateObj) continue;
+
+    const wk = getWeekStartDateKey(dateObj);
+    if (wk < currentWeekKey && wk >= minWeekKey) {
+      pastWeekKeys.add(wk);
+    }
+
+    const metrics = computeQuestMetrics(questState, tasbih, murottalStats, dateObj);
+    const activeDefs = getActiveQuests(cfg, dateObj);
+    const existing = new Set(claimedDaily[dateKey] || []);
+    let changedDay = false;
+
+    for (const def of activeDefs) {
+      if (def.period !== 'daily') continue;
+      if (existing.has(def.id)) continue;
+      if (getQuestCurrentValue(def, metrics) >= def.target) {
+        existing.add(def.id);
+        gainedXp += def.rewardXp;
+        collectedDailyCount += 1;
+        changedDay = true;
+      }
+    }
+
+    if (changedDay) {
+      claimedDaily[dateKey] = Array.from(existing);
+    }
+  }
+
+  const disabledSet = new Set(cfg.disabledBuiltinQuestIds || []);
+  const weeklyDefs: QuestDefinition[] = [
+    ...(cfg.customQuests || []).filter((q) => q.period === 'weekly' && q.enabled !== false),
+    ...QUEST_DEFINITIONS.filter((q) => q.period === 'weekly' && !disabledSet.has(q.id)),
+  ];
+
+  for (const wk of Array.from(pastWeekKeys).sort()) {
+    const wkDate = parseDateKeyLocal(wk);
+    if (!wkDate) continue;
+    const metrics = computeQuestMetrics(questState, tasbih, murottalStats, wkDate);
+    const existing = new Set(claimedWeekly[wk] || []);
+    let changedWeek = false;
+
+    for (const def of weeklyDefs) {
+      if (existing.has(def.id)) continue;
+      if (getQuestCurrentValue(def, metrics) >= def.target) {
+        existing.add(def.id);
+        gainedXp += def.rewardXp;
+        collectedWeeklyCount += 1;
+        changedWeek = true;
+      }
+    }
+
+    if (changedWeek) {
+      claimedWeekly[wk] = Array.from(existing);
+    }
+  }
+
+  const collectedCount = collectedDailyCount + collectedWeeklyCount;
+  if (collectedCount === 0) {
+    return {
+      nextState: questState,
+      collectedCount: 0,
+      collectedDailyCount: 0,
+      collectedWeeklyCount: 0,
+      gainedXp: 0,
+    };
+  }
+
+  return {
+    nextState: sanitizeQuestState({
+      ...questState,
+      totalXp: questState.totalXp + gainedXp,
+      claimedDaily,
+      claimedWeekly,
+      updatedAt: Date.now(),
+    }),
+    collectedCount,
+    collectedDailyCount,
+    collectedWeeklyCount,
+    gainedXp,
+  };
+}
+

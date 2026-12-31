@@ -108,6 +108,7 @@ import type {
   WordData,
 } from './types';
 import {
+  autoCollectExpiredQuests,
   computeLevelProgress,
   computeQuestMetrics,
   countClaimableQuests,
@@ -923,6 +924,7 @@ export default function App() {
   useEffect(() => {
     const markTodayLogin = () => {
       const todayKey = getTodayDateKey();
+      setQuestDayKey((prevKey) => (prevKey === todayKey ? prevKey : todayKey));
       setQuestState((prev) => {
         if (prev.loginDays[todayKey]) return prev;
         return sanitizeQuestState({
@@ -1348,6 +1350,8 @@ export default function App() {
   const autoPushTimerRef = useRef<number | null>(null);
   const hasBootPulledRef = useRef(false);
   const hasDirtyCloudRef = useRef(false);
+  const [cloudPullVersion, setCloudPullVersion] = useState(0);
+  const [questDayKey, setQuestDayKey] = useState(() => getTodayDateKey());
 
   const pushAllToCloud = useCallback(
     async (tokenOverride?: string, useKeepalive = false) => {
@@ -1719,6 +1723,7 @@ export default function App() {
         .finally(() => {
           window.setTimeout(() => {
             isPullingRef.current = false;
+            setCloudPullVersion((v) => v + 1);
           }, 150);
         });
     },
@@ -2411,12 +2416,51 @@ export default function App() {
     [appConfig.leveling]
   );
 
+  // Auto-collect completed quests from previous days/weeks after reset (even if never clicked manually).
+  // When signed in, waits until the initial cloud pull finishes to avoid double-granting across devices.
+  useEffect(() => {
+    if (!levelingConfig.enabled) return;
+    if (cloudAuth.token && (isPullingRef.current || cloudPullVersion === 0)) return;
+    const now = new Date();
+    const result = autoCollectExpiredQuests(
+      questState,
+      tasbih,
+      murottalStats,
+      levelingConfig,
+      now
+    );
+    if (result.collectedCount === 0) return;
+
+    const prevLv = computeLevelProgress(questState.totalXp, levelingConfig).level;
+    const nextLv = computeLevelProgress(result.nextState.totalXp, levelingConfig).level;
+    setQuestState(result.nextState);
+
+    if (nextLv > prevLv) {
+      showToast(
+        `${result.collectedCount} quest selesai otomatis diklaim (+${result.gainedXp} XP) · Naik ke Level ${nextLv}!`
+      );
+    } else {
+      showToast(
+        `${result.collectedCount} quest selesai sebelumnya otomatis diklaim (+${result.gainedXp} XP)`
+      );
+    }
+  }, [
+    questDayKey,
+    cloudAuth.token,
+    cloudPullVersion,
+    levelingConfig,
+    questState,
+    tasbih,
+    murottalStats,
+    showToast,
+  ]);
+
   const claimableQuestsCount = useMemo(
     () =>
       levelingConfig.enabled
         ? countClaimableQuests(questState, tasbih, murottalStats, new Date(), levelingConfig)
         : 0,
-    [levelingConfig, questState, tasbih, murottalStats]
+    [levelingConfig, questState, tasbih, murottalStats, questDayKey]
   );
 
   const handleClaimQuest = useCallback(
