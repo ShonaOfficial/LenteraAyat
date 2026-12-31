@@ -120,6 +120,7 @@ import {
   isQuestTimeLocked,
   mergeQuestStates,
   QUEST_ACTIVITY_EVENT,
+  type QuestActivityMeta,
   type QuestSocialAction,
   readQuestState,
   sanitizeLevelingConfig,
@@ -948,10 +949,17 @@ export default function App() {
   // Listen to social quest activities (like / share / comment) from anywhere in the app
   useEffect(() => {
     const onSocialQuestActivity = (e: Event) => {
-      const detail = (e as CustomEvent<{ action?: QuestSocialAction; amount?: number }>).detail;
+      const detail = (
+        e as CustomEvent<{
+          action?: QuestSocialAction;
+          amount?: number;
+          meta?: QuestActivityMeta;
+        }>
+      ).detail;
       const action = detail?.action;
       if (action !== 'like' && action !== 'share' && action !== 'comment') return;
       const amount = Math.max(1, Math.floor(Number(detail?.amount) || 1));
+      const meta = detail?.meta;
       const todayKey = getTodayDateKey();
       setQuestState((prev) => {
         if (action === 'like') {
@@ -964,9 +972,39 @@ export default function App() {
         }
         if (action === 'share') {
           const prevVal = Number(prev.dailyShares?.[todayKey] || 0);
+          const nextShareSurah = prev.dailyShareSurah ? { ...prev.dailyShareSurah } : {};
+          const nextShareAyat = prev.dailyShareAyat ? { ...prev.dailyShareAyat } : {};
+          const nextShareById = prev.dailyShareById ? { ...prev.dailyShareById } : {};
+
+          const surahNo = Number(meta?.surahNo);
+          const ayatNo = Number(meta?.ayatNo);
+          if (Number.isFinite(surahNo) && surahNo >= 1 && surahNo <= 114) {
+            const sKey = String(Math.floor(surahNo));
+            const dayMap = { ...(nextShareSurah[todayKey] || {}) };
+            dayMap[sKey] = Number(dayMap[sKey] || 0) + amount;
+            nextShareSurah[todayKey] = dayMap;
+
+            if (Number.isFinite(ayatNo) && ayatNo >= 1 && ayatNo <= 300) {
+              const aKey = `${sKey}:${Math.floor(ayatNo)}`;
+              const aDayMap = { ...(nextShareAyat[todayKey] || {}) };
+              aDayMap[aKey] = Number(aDayMap[aKey] || 0) + amount;
+              nextShareAyat[todayKey] = aDayMap;
+            }
+          }
+
+          const itemId = typeof meta?.itemId === 'string' ? meta.itemId.trim().slice(0, 120) : '';
+          if (itemId) {
+            const idDayMap = { ...(nextShareById[todayKey] || {}) };
+            idDayMap[itemId] = Number(idDayMap[itemId] || 0) + amount;
+            nextShareById[todayKey] = idDayMap;
+          }
+
           return sanitizeQuestState({
             ...prev,
             dailyShares: { ...(prev.dailyShares || {}), [todayKey]: prevVal + amount },
+            dailyShareSurah: nextShareSurah,
+            dailyShareAyat: nextShareAyat,
+            dailyShareById: nextShareById,
             updatedAt: Date.now(),
           });
         }
@@ -3252,6 +3290,36 @@ export default function App() {
             onOpenDzikirPreset={(presetId) => {
               handleSelectTasbihPreset(presetId);
               setActiveTab('tasbih');
+            }}
+            onOpenDoa={(doaId) => {
+              guardMenuAccess('doa', () => {
+                setActiveTab('doa');
+                setSelectedSocialItemId(doaId || null);
+                try {
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('tab', 'doa');
+                  if (doaId) url.searchParams.set('item', doaId);
+                  else url.searchParams.delete('item');
+                  window.history.replaceState({}, '', url.toString());
+                } catch {
+                  // Ignore history errors
+                }
+              });
+            }}
+            onOpenDzikirItem={(dzikirId) => {
+              guardMenuAccess('dzikir', () => {
+                setActiveTab('dzikir');
+                setSelectedSocialItemId(dzikirId || null);
+                try {
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('tab', 'dzikir');
+                  if (dzikirId) url.searchParams.set('item', dzikirId);
+                  else url.searchParams.delete('item');
+                  window.history.replaceState({}, '', url.toString());
+                } catch {
+                  // Ignore history errors
+                }
+              });
             }}
             onOpenProfile={openOwnProfile}
             onRequireLogin={() => setLoginModalOpen(true)}

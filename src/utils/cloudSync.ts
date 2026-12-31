@@ -866,7 +866,7 @@ export async function incrementSocialShare(
     );
     if (!res.ok) return null;
     const data = (await res.json()) as { ok?: boolean; stats?: SocialItemStats };
-    emitQuestActivity('share', 1);
+    emitQuestActivity('share', 1, { itemId });
     return data?.stats || null;
   } catch {
     return null;
@@ -1238,7 +1238,12 @@ export async function createProfilePost(
   if (!res.ok || data?.ok === false || !data?.post) {
     throw new Error(data?.detail || data?.error || 'POST_CREATE_FAILED');
   }
-  emitQuestActivity('share', 1);
+  emitQuestActivity('share', 1, {
+    kind: payload.itemKind,
+    itemId: payload.itemId || undefined,
+    surahNo: payload.surahNo || undefined,
+    ayatNo: payload.ayatNo || undefined,
+  });
   return data.post;
 }
 

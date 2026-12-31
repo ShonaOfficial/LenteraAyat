@@ -1268,6 +1268,7 @@ export function DzikirView({
             latin: shareTarget.latin,
             translation: shareTarget.arti,
             kind: isDoa ? 'doa' : 'dzikir',
+            itemId: shareTarget.id,
             url: buildSocialShareUrl(mode, shareTarget.id),
           });
         }}

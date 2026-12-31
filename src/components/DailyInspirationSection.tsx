@@ -1324,6 +1324,9 @@ export function DailyInspirationSection({
                     latin: item.latin,
                     translation: item.arti,
                     kind: isAyat ? 'ayat' : 'doa',
+                    surahNo: item.surah,
+                    ayatNo: item.startAyat,
+                    itemId: isAyat ? undefined : item.doaPresetId || undefined,
                     url: fullUrl,
                   });
                 }}

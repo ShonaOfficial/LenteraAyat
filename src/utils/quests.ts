@@ -43,12 +43,23 @@ const VALID_QUEST_CATEGORIES = new Set<string>([
 export type QuestSocialAction = 'like' | 'share' | 'comment';
 export const QUEST_ACTIVITY_EVENT = 'la:quest-activity';
 
-export function emitQuestActivity(action: QuestSocialAction, amount = 1): void {
+export interface QuestActivityMeta {
+  kind?: 'ayat' | 'doa' | 'dzikir' | 'post';
+  surahNo?: number;
+  ayatNo?: number;
+  itemId?: string;
+}
+
+export function emitQuestActivity(
+  action: QuestSocialAction,
+  amount = 1,
+  meta?: QuestActivityMeta
+): void {
   if (typeof window === 'undefined') return;
   try {
     window.dispatchEvent(
       new CustomEvent(QUEST_ACTIVITY_EVENT, {
-        detail: { action, amount: Math.max(1, Math.floor(amount)) },
+        detail: { action, amount: Math.max(1, Math.floor(amount)), meta },
       })
     );
   } catch {
@@ -137,9 +148,19 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
   const rawId = String(obj.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   const id = rawId || `custom_q_${Date.now()}_${idx}`;
 
+  const rawShareKind = String(obj.targetShareKind || '');
+  const targetShareKind: QuestDefinition['targetShareKind'] =
+    category === 'share'
+      ? rawShareKind === 'surah' || rawShareKind === 'doa' || rawShareKind === 'dzikir'
+        ? rawShareKind
+        : 'any'
+      : undefined;
+
+  const allowSurah =
+    category === 'surah' || (category === 'share' && targetShareKind === 'surah');
   const rawSurah = Math.floor(Number(obj.targetSurah));
   const targetSurah =
-    category === 'surah' && Number.isFinite(rawSurah) && rawSurah >= 1 && rawSurah <= 114
+    allowSurah && Number.isFinite(rawSurah) && rawSurah >= 1 && rawSurah <= 114
       ? rawSurah
       : undefined;
 
@@ -160,6 +181,11 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
       ? String(obj.targetDzikirId || '').trim().slice(0, 80) || undefined
       : undefined;
 
+  const targetItemId =
+    category === 'share' && (targetShareKind === 'doa' || targetShareKind === 'dzikir')
+      ? String(obj.targetItemId || '').trim().slice(0, 120) || undefined
+      : undefined;
+
   const targetLabel = String(obj.targetLabel || '').trim().slice(0, 90) || undefined;
   const scheduleDays = sanitizeScheduleDays(obj.scheduleDays);
   const autoSchedule = Boolean(obj.autoSchedule) && scheduleDays.length > 0 && scheduleDays.length < 7;
@@ -178,6 +204,8 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
     targetAyatFrom,
     targetAyatTo,
     targetDzikirId,
+    targetShareKind,
+    targetItemId,
     targetLabel,
     scheduleDays,
     autoSchedule,
@@ -196,10 +224,12 @@ export function getQuestDedupeKey(q: Partial<QuestDefinition>): string {
   const from = q.targetAyatFrom ? String(q.targetAyatFrom) : '';
   const to = q.targetAyatTo ? String(q.targetAyatTo) : from;
   const dzikirId = String(q.targetDzikirId || '').trim().toLowerCase();
+  const shareKind = String(q.targetShareKind || '');
+  const itemId = String(q.targetItemId || '').trim().toLowerCase();
   const target = String(Math.floor(Number(q.target) || 0));
   const days = q.autoSchedule ? sanitizeScheduleDays(q.scheduleDays).join(',') : 'all';
   const startTime = sanitizeQuestStartTime(q.startTime) || '';
-  return [title, period, category, surah, from, to, dzikirId, target, days, startTime].join('|');
+  return [title, period, category, surah, from, to, dzikirId, shareKind, itemId, target, days, startTime].join('|');
 }
 
 export function sanitizeCustomQuests(raw: unknown): QuestDefinition[] {
@@ -585,6 +615,9 @@ export function createEmptyQuestState(): UserQuestState {
     dailyLikes: {},
     dailyShares: {},
     dailyComments: {},
+    dailyShareSurah: {},
+    dailyShareAyat: {},
+    dailyShareById: {},
     updatedAt: 0,
   };
 }
@@ -697,6 +730,9 @@ export function sanitizeQuestState(raw: unknown): UserQuestState {
     dailyLikes: sanitizeCountMap(obj.dailyLikes),
     dailyShares: sanitizeCountMap(obj.dailyShares),
     dailyComments: sanitizeCountMap(obj.dailyComments),
+    dailyShareSurah: sanitizeNestedNumberMap(obj.dailyShareSurah),
+    dailyShareAyat: sanitizeNestedNumberMap(obj.dailyShareAyat),
+    dailyShareById: sanitizeNestedNumberMap(obj.dailyShareById),
     updatedAt: Math.max(0, Number(obj.updatedAt) || 0),
   };
 }
@@ -765,6 +801,9 @@ export function mergeQuestStates(local: UserQuestState, remote: UserQuestState):
     dailyLikes: mergeFlatCountMaps(local.dailyLikes, remote.dailyLikes),
     dailyShares: mergeFlatCountMaps(local.dailyShares, remote.dailyShares),
     dailyComments: mergeFlatCountMaps(local.dailyComments, remote.dailyComments),
+    dailyShareSurah: mergeNestedNumberMaps(local.dailyShareSurah, remote.dailyShareSurah),
+    dailyShareAyat: mergeNestedNumberMaps(local.dailyShareAyat, remote.dailyShareAyat),
+    dailyShareById: mergeNestedNumberMaps(local.dailyShareById, remote.dailyShareById),
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),
   });
 }
@@ -798,6 +837,9 @@ export interface QuestProgressMetrics {
   dailySurahSec: Record<string, Record<string, number>>;
   dailyAyatSec: Record<string, Record<string, number>>;
   dailyDzikirById: Record<string, Record<string, number>>;
+  dailyShareSurah: Record<string, Record<string, number>>;
+  dailyShareAyat: Record<string, Record<string, number>>;
+  dailyShareById: Record<string, Record<string, number>>;
 }
 
 export function computeQuestMetrics(
@@ -857,6 +899,9 @@ export function computeQuestMetrics(
     dailySurahSec: questState.dailySurahSec || {},
     dailyAyatSec: questState.dailyAyatSec || {},
     dailyDzikirById: questState.dailyDzikirById || {},
+    dailyShareSurah: questState.dailyShareSurah || {},
+    dailyShareAyat: questState.dailyShareAyat || {},
+    dailyShareById: questState.dailyShareById || {},
   };
 }
 
@@ -900,6 +945,32 @@ export function getQuestCurrentValue(def: QuestDefinition, metrics: QuestProgres
     return def.period === 'daily' ? metrics.todayLikes : metrics.weekLikes;
   }
   if (def.category === 'share') {
+    if (def.targetShareKind === 'surah' && def.targetSurah) {
+      return keys.reduce((sum, dk) => {
+        if (def.targetAyatFrom) {
+          const from = def.targetAyatFrom;
+          const to = def.targetAyatTo || from;
+          const map = metrics.dailyShareAyat[dk];
+          if (!map) return sum;
+          let daySum = 0;
+          for (const [k, v] of Object.entries(map)) {
+            const [sStr, aStr] = k.split(':');
+            if (Number(sStr) === def.targetSurah) {
+              const a = Number(aStr);
+              if (a >= from && a <= to) daySum += Math.floor(Number(v) || 0);
+            }
+          }
+          return sum + daySum;
+        }
+        return sum + Math.floor(Number(metrics.dailyShareSurah[dk]?.[String(def.targetSurah)] || 0));
+      }, 0);
+    }
+    if ((def.targetShareKind === 'doa' || def.targetShareKind === 'dzikir') && def.targetItemId) {
+      return keys.reduce(
+        (sum, dk) => sum + Math.floor(Number(metrics.dailyShareById[dk]?.[def.targetItemId!] || 0)),
+        0
+      );
+    }
     return def.period === 'daily' ? metrics.todayShares : metrics.weekShares;
   }
   if (def.category === 'comment') {
@@ -1025,6 +1096,9 @@ export function autoCollectExpiredQuests(
     ...Object.keys(questState.dailyLikes || {}),
     ...Object.keys(questState.dailyShares || {}),
     ...Object.keys(questState.dailyComments || {}),
+    ...Object.keys(questState.dailyShareSurah || {}),
+    ...Object.keys(questState.dailyShareAyat || {}),
+    ...Object.keys(questState.dailyShareById || {}),
   ]);
 
   const pastDateKeys = Array.from(rawDateKeys)

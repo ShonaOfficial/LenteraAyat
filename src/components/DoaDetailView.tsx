@@ -1259,6 +1259,7 @@ export function DoaDetailView({
             latin: item.latin,
             translation: item.arti,
             kind: mode,
+            itemId: item.id,
             url: buildSocialShareUrl(mode, item.id),
           })
         }
