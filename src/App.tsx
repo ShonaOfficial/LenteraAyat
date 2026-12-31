@@ -112,10 +112,10 @@ import {
   computeQuestMetrics,
   countClaimableQuests,
   DEFAULT_LEVELING_CONFIG,
+  getActiveQuests,
   getQuestCurrentValue,
   isQuestClaimed,
   mergeQuestStates,
-  QUEST_DEFINITIONS,
   readQuestState,
   sanitizeLevelingConfig,
   sanitizeQuestState,
@@ -1255,19 +1255,61 @@ export default function App() {
     [currentSurah]
   );
 
-  const handleMurottalTick = useCallback((deltaSec: number) => {
-    if (deltaSec <= 0) return;
-    const today = getTodayDateKey();
-    setMurottalStats((prev) => ({
-      ...prev,
-      totalSec: prev.totalSec + deltaSec,
-      dailySec: {
-        ...prev.dailySec,
-        [today]: (prev.dailySec[today] || 0) + deltaSec,
-      },
-      updatedAt: Date.now(),
-    }));
-  }, []);
+  const handleMurottalTick = useCallback(
+    (
+      deltaSec: number,
+      meta?: { kind?: 'surah' | 'ruqyah'; surahNo?: number; ayatNo?: number }
+    ) => {
+      if (deltaSec <= 0) return;
+      const today = getTodayDateKey();
+      setMurottalStats((prev) => ({
+        ...prev,
+        totalSec: prev.totalSec + deltaSec,
+        dailySec: {
+          ...prev.dailySec,
+          [today]: (prev.dailySec[today] || 0) + deltaSec,
+        },
+        updatedAt: Date.now(),
+      }));
+      if (meta?.kind === 'ruqyah') {
+        setQuestState((prev) => {
+          const prevRuqyah = Number(prev.dailyRuqyahSec?.[today] || 0);
+          return sanitizeQuestState({
+            ...prev,
+            dailyRuqyahSec: {
+              ...(prev.dailyRuqyahSec || {}),
+              [today]: prevRuqyah + deltaSec,
+            },
+            updatedAt: Date.now(),
+          });
+        });
+      } else if (meta?.kind === 'surah' && meta.surahNo && meta.surahNo >= 1) {
+        const sKey = String(Math.floor(meta.surahNo));
+        const aKey =
+          meta.ayatNo && meta.ayatNo >= 1 ? `${sKey}:${Math.floor(meta.ayatNo)}` : '';
+        setQuestState((prev) => {
+          const daySurah = { ...(prev.dailySurahSec?.[today] || {}) };
+          daySurah[sKey] = Number(daySurah[sKey] || 0) + deltaSec;
+          const nextAyatMap = { ...(prev.dailyAyatSec || {}) };
+          if (aKey) {
+            const dayAyat = { ...(nextAyatMap[today] || {}) };
+            dayAyat[aKey] = Number(dayAyat[aKey] || 0) + deltaSec;
+            nextAyatMap[today] = dayAyat;
+          }
+          return sanitizeQuestState({
+            ...prev,
+            dailySurahSec: {
+              ...(prev.dailySurahSec || {}),
+              [today]: daySurah,
+            },
+            dailyAyatSec: nextAyatMap,
+            updatedAt: Date.now(),
+          });
+        });
+      }
+    },
+    []
+  );
 
   // Cloud Sync
   const handleRefreshGlobalStats = useCallback(async () => {
@@ -1864,6 +1906,7 @@ export default function App() {
 
   const handleTasbihIncrement = useCallback(() => {
     const today = getTodayDateKey();
+    const activePresetId = tasbih.presetId;
     setTasbih((prev) => {
       const isNewDay = prev.lastResetDate !== today;
       const baseMap = isNewDay ? {} : prev.countsMap || {};
@@ -1884,7 +1927,21 @@ export default function App() {
         updatedAt: Date.now(),
       };
     });
-  }, []);
+    if (activePresetId) {
+      setQuestState((prev) => {
+        const dayMap = { ...(prev.dailyDzikirById?.[today] || {}) };
+        dayMap[activePresetId] = Number(dayMap[activePresetId] || 0) + 1;
+        return sanitizeQuestState({
+          ...prev,
+          dailyDzikirById: {
+            ...(prev.dailyDzikirById || {}),
+            [today]: dayMap,
+          },
+          updatedAt: Date.now(),
+        });
+      });
+    }
+  }, [tasbih.presetId]);
 
   const handleTasbihDecrement = useCallback(() => {
     const today = getTodayDateKey();
@@ -2355,9 +2412,9 @@ export default function App() {
   const claimableQuestsCount = useMemo(
     () =>
       levelingConfig.enabled
-        ? countClaimableQuests(questState, tasbih, murottalStats)
+        ? countClaimableQuests(questState, tasbih, murottalStats, new Date(), levelingConfig)
         : 0,
-    [levelingConfig.enabled, questState, tasbih, murottalStats]
+    [levelingConfig, questState, tasbih, murottalStats]
   );
 
   const handleClaimQuest = useCallback(
@@ -2366,7 +2423,8 @@ export default function App() {
         showToast('Sistem Quest sedang dinonaktifkan sementara oleh Admin.');
         return;
       }
-      const def = QUEST_DEFINITIONS.find((q) => q.id === questId);
+      const activeDefs = getActiveQuests(levelingConfig, new Date());
+      const def = activeDefs.find((q) => q.id === questId);
       if (!def) return;
       const metrics = computeQuestMetrics(questState, tasbih, murottalStats);
       if (isQuestClaimed(def, questState, metrics)) return;
@@ -2417,8 +2475,9 @@ export default function App() {
       showToast('Sistem Quest sedang dinonaktifkan sementara oleh Admin.');
       return;
     }
+    const activeDefs = getActiveQuests(levelingConfig, new Date());
     const metrics = computeQuestMetrics(questState, tasbih, murottalStats);
-    const ready = QUEST_DEFINITIONS.filter(
+    const ready = activeDefs.filter(
       (def) => !isQuestClaimed(def, questState, metrics) && getQuestCurrentValue(def, metrics) >= def.target
     );
     if (ready.length === 0) return;
@@ -2661,6 +2720,7 @@ export default function App() {
           <AdminPanelView
             cloudAuth={cloudAuth}
             isAdmin={isAdmin}
+            surahList={surahList}
             onConfigUpdated={setAppConfig}
             onBack={() => setActiveTab('quran')}
             onOpenAccount={() =>
@@ -3089,6 +3149,16 @@ export default function App() {
             onClaimQuest={handleClaimQuest}
             onClaimAll={handleClaimAllQuests}
             onNavigateTab={(tab) => handleSelectTab(tab)}
+            onOpenSurah={(surahNo, ayatNo) =>
+              guardMenuAccess('quran', () => {
+                setActiveTab('quran');
+                loadSurah(surahNo, ayatNo || 1, false);
+              })
+            }
+            onOpenDzikirPreset={(presetId) => {
+              handleSelectTasbihPreset(presetId);
+              setActiveTab('tasbih');
+            }}
             onOpenProfile={openOwnProfile}
             onRequireLogin={() => setLoginModalOpen(true)}
             onBack={() => setActiveTab('home')}

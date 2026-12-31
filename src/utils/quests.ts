@@ -14,13 +14,146 @@ export const DEFAULT_LEVELING_CONFIG: AppLevelingConfig = {
   maxLevel: 100,
   baseXp: 100,
   stepXp: 35,
+  customQuests: [],
+  disabledBuiltinQuestIds: [],
 };
+
+export const DAY_OF_WEEK_OPTIONS = [
+  { day: 1, short: 'Sen', label: 'Senin' },
+  { day: 2, short: 'Sel', label: 'Selasa' },
+  { day: 3, short: 'Rab', label: 'Rabu' },
+  { day: 4, short: 'Kam', label: 'Kamis' },
+  { day: 5, short: 'Jum', label: 'Jumat' },
+  { day: 6, short: 'Sab', label: 'Sabtu' },
+  { day: 0, short: 'Min', label: 'Minggu' },
+] as const;
+
+const VALID_QUEST_CATEGORIES = new Set<string>([
+  'login',
+  'dzikir',
+  'murottal',
+  'surah',
+  'ruqyah',
+  'dzikir_item',
+]);
+
+export function sanitizeScheduleDays(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const valid = raw
+    .map((d) => Math.floor(Number(d)))
+    .filter((d) => Number.isFinite(d) && d >= 0 && d <= 6);
+  return Array.from(new Set(valid)).sort((a, b) => a - b);
+}
+
+export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const title = String(obj.title || '').trim().slice(0, 90);
+  if (!title) return null;
+
+  const period = obj.period === 'weekly' ? 'weekly' : 'daily';
+  const rawCategory = String(obj.category || 'murottal');
+  const category = (VALID_QUEST_CATEGORIES.has(rawCategory)
+    ? rawCategory
+    : 'murottal') as QuestDefinition['category'];
+  const unit: QuestDefinition['unit'] =
+    category === 'login'
+      ? 'days'
+      : category === 'dzikir' || category === 'dzikir_item'
+        ? 'count'
+        : 'seconds';
+
+  const rawTarget = Math.floor(Number(obj.target));
+  const defaultTarget = unit === 'seconds' ? 300 : unit === 'count' ? 33 : 1;
+  const maxTarget = unit === 'seconds' ? 86400 : unit === 'count' ? 100000 : 7;
+  const target = Number.isFinite(rawTarget)
+    ? Math.max(1, Math.min(maxTarget, rawTarget))
+    : defaultTarget;
+
+  const rawXp = Math.floor(Number(obj.rewardXp));
+  const rewardXp = Number.isFinite(rawXp) ? Math.max(5, Math.min(10000, rawXp)) : 50;
+
+  const rawId = String(obj.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const id = rawId || `custom_q_${Date.now()}_${idx}`;
+
+  const rawSurah = Math.floor(Number(obj.targetSurah));
+  const targetSurah =
+    category === 'surah' && Number.isFinite(rawSurah) && rawSurah >= 1 && rawSurah <= 114
+      ? rawSurah
+      : undefined;
+
+  const rawFrom = Math.floor(Number(obj.targetAyatFrom));
+  const targetAyatFrom =
+    targetSurah && Number.isFinite(rawFrom) && rawFrom >= 1 && rawFrom <= 286
+      ? rawFrom
+      : undefined;
+
+  const rawTo = Math.floor(Number(obj.targetAyatTo));
+  const targetAyatTo =
+    targetAyatFrom && Number.isFinite(rawTo) && rawTo >= targetAyatFrom && rawTo <= 286
+      ? rawTo
+      : targetAyatFrom;
+
+  const targetDzikirId =
+    category === 'dzikir_item'
+      ? String(obj.targetDzikirId || '').trim().slice(0, 80) || undefined
+      : undefined;
+
+  const targetLabel = String(obj.targetLabel || '').trim().slice(0, 90) || undefined;
+  const scheduleDays = sanitizeScheduleDays(obj.scheduleDays);
+  const autoSchedule = Boolean(obj.autoSchedule) && scheduleDays.length > 0 && scheduleDays.length < 7;
+
+  return {
+    id,
+    period,
+    category,
+    title,
+    desc: String(obj.desc || '').trim().slice(0, 260) || title,
+    target,
+    unit,
+    rewardXp,
+    targetSurah,
+    targetAyatFrom,
+    targetAyatTo,
+    targetDzikirId,
+    targetLabel,
+    scheduleDays,
+    autoSchedule,
+    enabled: obj.enabled !== false,
+    isCustom: true,
+    createdAt: Number(obj.createdAt) || Date.now(),
+  };
+}
+
+export function sanitizeCustomQuests(raw: unknown): QuestDefinition[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: QuestDefinition[] = [];
+  for (let i = 0; i < Math.min(raw.length, 60); i += 1) {
+    const clean = sanitizeQuestDefinition(raw[i], i);
+    if (!clean || seen.has(clean.id)) continue;
+    seen.add(clean.id);
+    out.push(clean);
+  }
+  return out;
+}
 
 export function sanitizeLevelingConfig(raw?: Partial<AppLevelingConfig> | null): AppLevelingConfig {
   const obj = raw && typeof raw === 'object' ? raw : {};
   const rawMax = Number(obj.maxLevel);
   const rawBase = Number(obj.baseXp);
   const rawStep = Number(obj.stepXp);
+  const customQuests = sanitizeCustomQuests(obj.customQuests);
+  const builtinIds = new Set(QUEST_DEFINITIONS.map((q) => q.id));
+  const disabledBuiltinQuestIds = Array.isArray(obj.disabledBuiltinQuestIds)
+    ? Array.from(
+        new Set(
+          obj.disabledBuiltinQuestIds
+            .map((id) => String(id).trim())
+            .filter((id) => builtinIds.has(id))
+        )
+      )
+    : [];
   return {
     enabled: obj.enabled !== false,
     maxLevel: Number.isFinite(rawMax)
@@ -32,7 +165,43 @@ export function sanitizeLevelingConfig(raw?: Partial<AppLevelingConfig> | null):
     stepXp: Number.isFinite(rawStep)
       ? Math.max(0, Math.min(1000, Math.floor(rawStep)))
       : DEFAULT_LEVELING_CONFIG.stepXp,
+    customQuests,
+    disabledBuiltinQuestIds,
   };
+}
+
+export function isQuestActiveOnDate(def: QuestDefinition, date = new Date()): boolean {
+  if (def.enabled === false) return false;
+  if (!def.autoSchedule) return true;
+  const days = Array.isArray(def.scheduleDays) ? def.scheduleDays : [];
+  if (days.length === 0 || days.length >= 7) return true;
+  return days.includes(date.getDay());
+}
+
+export function getActiveQuests(
+  config?: Partial<AppLevelingConfig> | null,
+  date = new Date()
+): QuestDefinition[] {
+  const cfg = sanitizeLevelingConfig(config);
+  const disabledSet = new Set(cfg.disabledBuiltinQuestIds || []);
+  const builtins = QUEST_DEFINITIONS.filter((q) => !disabledSet.has(q.id));
+  const customs = (cfg.customQuests || []).filter((q) => isQuestActiveOnDate(q, date));
+  return [...customs, ...builtins];
+}
+
+export function formatQuestScheduleLabel(def: QuestDefinition): string {
+  const days = Array.isArray(def.scheduleDays) ? def.scheduleDays : [];
+  if (!def.autoSchedule || days.length === 0 || days.length >= 7) {
+    return def.period === 'weekly' ? 'Setiap pekan' : 'Setiap hari';
+  }
+  const orderMap = new Map<number, number>(DAY_OF_WEEK_OPTIONS.map((d, i) => [d.day, i]));
+  const nameMap = new Map<number, string>(DAY_OF_WEEK_OPTIONS.map((d) => [d.day, d.short]));
+  const sorted = [...days].sort((a, b) => (orderMap.get(a) ?? 9) - (orderMap.get(b) ?? 9));
+  if (sorted.length === 1) {
+    const full = DAY_OF_WEEK_OPTIONS.find((d) => d.day === sorted[0])?.label || nameMap.get(sorted[0]);
+    return `Otomatis hari ${full}`;
+  }
+  return `Otomatis: ${sorted.map((d) => nameMap.get(d)).filter(Boolean).join(', ')}`;
 }
 
 /**
@@ -268,6 +437,10 @@ export function createEmptyQuestState(): UserQuestState {
     claimedDaily: {},
     claimedWeekly: {},
     loginDays: {},
+    dailySurahSec: {},
+    dailyAyatSec: {},
+    dailyRuqyahSec: {},
+    dailyDzikirById: {},
     updatedAt: 0,
   };
 }
@@ -281,6 +454,40 @@ function pruneDateKeys<T>(record: Record<string, T> | undefined, keepCount = 45)
     next[key] = record[key];
   }
   return next;
+}
+
+function sanitizeNestedNumberMap(raw: unknown): Record<string, Record<string, number>> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, Record<string, number>> = {};
+  for (const [dateKey, inner] of Object.entries(raw as Record<string, unknown>)) {
+    if (!inner || typeof inner !== 'object') continue;
+    const cleanInner: Record<string, number> = {};
+    for (const [k, v] of Object.entries(inner as Record<string, unknown>)) {
+      const n = Math.max(0, Number(v) || 0);
+      if (n > 0) cleanInner[k] = Math.round(n * 10) / 10;
+    }
+    if (Object.keys(cleanInner).length > 0) out[dateKey] = cleanInner;
+  }
+  return pruneDateKeys(out, 21);
+}
+
+function mergeNestedNumberMaps(
+  a?: Record<string, Record<string, number>>,
+  b?: Record<string, Record<string, number>>
+): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  const dates = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  for (const dateKey of dates) {
+    const innerA = a?.[dateKey] || {};
+    const innerB = b?.[dateKey] || {};
+    const keys = new Set([...Object.keys(innerA), ...Object.keys(innerB)]);
+    const merged: Record<string, number> = {};
+    for (const k of keys) {
+      merged[k] = Math.max(Number(innerA[k] || 0), Number(innerB[k] || 0));
+    }
+    out[dateKey] = merged;
+  }
+  return out;
 }
 
 export function sanitizeQuestState(raw: unknown): UserQuestState {
@@ -298,6 +505,10 @@ export function sanitizeQuestState(raw: unknown): UserQuestState {
     obj.loginDays && typeof obj.loginDays === 'object'
       ? (obj.loginDays as Record<string, unknown>)
       : {};
+  const dailyRuqyahRaw =
+    obj.dailyRuqyahSec && typeof obj.dailyRuqyahSec === 'object'
+      ? (obj.dailyRuqyahSec as Record<string, unknown>)
+      : {};
 
   const claimedDaily: Record<string, string[]> = {};
   for (const [k, v] of Object.entries(claimedDailyRaw)) {
@@ -314,11 +525,21 @@ export function sanitizeQuestState(raw: unknown): UserQuestState {
     if (v) loginDays[k] = true;
   }
 
+  const dailyRuqyahSec: Record<string, number> = {};
+  for (const [k, v] of Object.entries(dailyRuqyahRaw)) {
+    const n = Math.max(0, Number(v) || 0);
+    if (n > 0) dailyRuqyahSec[k] = Math.round(n * 10) / 10;
+  }
+
   return {
     totalXp: Math.max(0, Math.floor(Number(obj.totalXp) || 0)),
     claimedDaily: pruneDateKeys(claimedDaily, 30),
     claimedWeekly: pruneDateKeys(claimedWeekly, 16),
     loginDays: pruneDateKeys(loginDays, 45),
+    dailySurahSec: sanitizeNestedNumberMap(obj.dailySurahSec),
+    dailyAyatSec: sanitizeNestedNumberMap(obj.dailyAyatSec),
+    dailyRuqyahSec: pruneDateKeys(dailyRuqyahSec, 21),
+    dailyDzikirById: sanitizeNestedNumberMap(obj.dailyDzikirById),
     updatedAt: Math.max(0, Number(obj.updatedAt) || 0),
   };
 }
@@ -348,11 +569,27 @@ export function mergeQuestStates(local: UserQuestState, remote: UserQuestState):
     ...remote.loginDays,
   };
 
+  const ruqyahDates = new Set([
+    ...Object.keys(local.dailyRuqyahSec || {}),
+    ...Object.keys(remote.dailyRuqyahSec || {}),
+  ]);
+  const dailyRuqyahSec: Record<string, number> = {};
+  for (const key of ruqyahDates) {
+    dailyRuqyahSec[key] = Math.max(
+      Number(local.dailyRuqyahSec?.[key] || 0),
+      Number(remote.dailyRuqyahSec?.[key] || 0)
+    );
+  }
+
   return sanitizeQuestState({
     totalXp: Math.max(local.totalXp, remote.totalXp),
     claimedDaily,
     claimedWeekly,
     loginDays,
+    dailySurahSec: mergeNestedNumberMaps(local.dailySurahSec, remote.dailySurahSec),
+    dailyAyatSec: mergeNestedNumberMaps(local.dailyAyatSec, remote.dailyAyatSec),
+    dailyRuqyahSec,
+    dailyDzikirById: mergeNestedNumberMaps(local.dailyDzikirById, remote.dailyDzikirById),
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),
   });
 }
@@ -368,12 +605,18 @@ export function writeQuestState(state: UserQuestState): void {
 export interface QuestProgressMetrics {
   todayKey: string;
   weekKey: string;
+  weekKeys: string[];
   todayLoggedIn: number;
   weekLoginDays: number;
   todayDzikir: number;
   weekDzikir: number;
   todayMurottalSec: number;
   weekMurottalSec: number;
+  todayRuqyahSec: number;
+  weekRuqyahSec: number;
+  dailySurahSec: Record<string, Record<string, number>>;
+  dailyAyatSec: Record<string, Record<string, number>>;
+  dailyDzikirById: Record<string, Record<string, number>>;
 }
 
 export function computeQuestMetrics(
@@ -390,37 +633,89 @@ export function computeQuestMetrics(
   let weekLoginDays = 0;
   let weekDzikir = 0;
   let weekMurottalSec = 0;
+  let weekRuqyahSec = 0;
 
   for (const k of weekKeys) {
     if (questState.loginDays[k]) weekLoginDays += 1;
     weekDzikir += Math.max(0, Math.floor(Number(tasbih.dailyCounts?.[k] || 0)));
     weekMurottalSec += Math.max(0, Math.floor(Number(murottalStats.dailySec?.[k] || 0)));
+    weekRuqyahSec += Math.max(0, Math.floor(Number(questState.dailyRuqyahSec?.[k] || 0)));
   }
 
   const todayDzikir = Math.max(0, Math.floor(Number(tasbih.dailyCounts?.[todayKey] || 0)));
   const todayMurottalSec = Math.max(0, Math.floor(Number(murottalStats.dailySec?.[todayKey] || 0)));
+  const todayRuqyahSec = Math.max(0, Math.floor(Number(questState.dailyRuqyahSec?.[todayKey] || 0)));
 
   return {
     todayKey,
     weekKey,
+    weekKeys,
     todayLoggedIn,
     weekLoginDays,
     todayDzikir,
     weekDzikir,
     todayMurottalSec,
     weekMurottalSec,
+    todayRuqyahSec,
+    weekRuqyahSec,
+    dailySurahSec: questState.dailySurahSec || {},
+    dailyAyatSec: questState.dailyAyatSec || {},
+    dailyDzikirById: questState.dailyDzikirById || {},
   };
 }
 
-export function getQuestCurrentValue(def: QuestDefinition, metrics: QuestProgressMetrics): number {
-  if (def.period === 'daily') {
-    if (def.category === 'login') return metrics.todayLoggedIn;
-    if (def.category === 'dzikir') return metrics.todayDzikir;
-    return metrics.todayMurottalSec;
+function sumSurahAyatSecForDate(
+  def: QuestDefinition,
+  dateKey: string,
+  metrics: QuestProgressMetrics
+): number {
+  const surahNo = def.targetSurah;
+  if (!surahNo) return 0;
+  if (def.targetAyatFrom) {
+    const from = def.targetAyatFrom;
+    const to = def.targetAyatTo || from;
+    const map = metrics.dailyAyatSec[dateKey];
+    if (!map) return 0;
+    let total = 0;
+    for (const [k, v] of Object.entries(map)) {
+      const [sStr, aStr] = k.split(':');
+      if (Number(sStr) === surahNo) {
+        const a = Number(aStr);
+        if (a >= from && a <= to) total += Number(v) || 0;
+      }
+    }
+    return Math.floor(total);
   }
-  if (def.category === 'login') return metrics.weekLoginDays;
-  if (def.category === 'dzikir') return metrics.weekDzikir;
-  return metrics.weekMurottalSec;
+  return Math.floor(Number(metrics.dailySurahSec[dateKey]?.[String(surahNo)] || 0));
+}
+
+export function getQuestCurrentValue(def: QuestDefinition, metrics: QuestProgressMetrics): number {
+  const keys = def.period === 'daily' ? [metrics.todayKey] : metrics.weekKeys;
+  if (def.category === 'login') {
+    return def.period === 'daily' ? metrics.todayLoggedIn : metrics.weekLoginDays;
+  }
+  if (def.category === 'dzikir') {
+    return def.period === 'daily' ? metrics.todayDzikir : metrics.weekDzikir;
+  }
+  if (def.category === 'ruqyah') {
+    return def.period === 'daily' ? metrics.todayRuqyahSec : metrics.weekRuqyahSec;
+  }
+  if (def.category === 'surah') {
+    if (!def.targetSurah) {
+      return def.period === 'daily' ? metrics.todayMurottalSec : metrics.weekMurottalSec;
+    }
+    return keys.reduce((sum, dk) => sum + sumSurahAyatSecForDate(def, dk, metrics), 0);
+  }
+  if (def.category === 'dzikir_item') {
+    if (!def.targetDzikirId) {
+      return def.period === 'daily' ? metrics.todayDzikir : metrics.weekDzikir;
+    }
+    return keys.reduce(
+      (sum, dk) => sum + Math.floor(Number(metrics.dailyDzikirById[dk]?.[def.targetDzikirId!] || 0)),
+      0
+    );
+  }
+  return def.period === 'daily' ? metrics.todayMurottalSec : metrics.weekMurottalSec;
 }
 
 export function isQuestClaimed(
@@ -438,11 +733,13 @@ export function countClaimableQuests(
   questState: UserQuestState,
   tasbih: TasbihState,
   murottalStats: MurottalStats,
-  now = new Date()
+  now = new Date(),
+  levelingConfig?: Partial<AppLevelingConfig> | null
 ): number {
   const metrics = computeQuestMetrics(questState, tasbih, murottalStats, now);
+  const defs = levelingConfig ? getActiveQuests(levelingConfig, now) : QUEST_DEFINITIONS;
   let count = 0;
-  for (const def of QUEST_DEFINITIONS) {
+  for (const def of defs) {
     if (isQuestClaimed(def, questState, metrics)) continue;
     if (getQuestCurrentValue(def, metrics) >= def.target) count += 1;
   }

@@ -445,10 +445,18 @@ export interface AppLevelingConfig {
   maxLevel: number;
   baseXp: number;
   stepXp: number;
+  customQuests?: QuestDefinition[];
+  disabledBuiltinQuestIds?: string[];
 }
 
 export type QuestPeriod = 'daily' | 'weekly';
-export type QuestCategory = 'login' | 'dzikir' | 'murottal';
+export type QuestCategory =
+  | 'login'
+  | 'dzikir'
+  | 'murottal'
+  | 'surah'
+  | 'ruqyah'
+  | 'dzikir_item';
 
 export interface QuestDefinition {
   id: string;
@@ -459,6 +467,18 @@ export interface QuestDefinition {
   target: number;
   unit: 'count' | 'seconds' | 'days';
   rewardXp: number;
+  targetSurah?: number;
+  targetAyatFrom?: number;
+  targetAyatTo?: number;
+  targetDzikirId?: string;
+  targetLabel?: string;
+  /** 0 = Minggu, 1 = Senin, ..., 6 = Sabtu. Kosong / 7 hari = setiap hari. */
+  scheduleDays?: number[];
+  /** Jika true, quest tampil otomatis hanya pada hari-hari di scheduleDays. */
+  autoSchedule?: boolean;
+  enabled?: boolean;
+  isCustom?: boolean;
+  createdAt?: number;
 }
 
 export interface UserQuestState {
@@ -466,6 +486,10 @@ export interface UserQuestState {
   claimedDaily: Record<string, string[]>;
   claimedWeekly: Record<string, string[]>;
   loginDays: Record<string, boolean>;
+  dailySurahSec?: Record<string, Record<string, number>>;
+  dailyAyatSec?: Record<string, Record<string, number>>;
+  dailyRuqyahSec?: Record<string, number>;
+  dailyDzikirById?: Record<string, Record<string, number>>;
   updatedAt: number;
 }
 
