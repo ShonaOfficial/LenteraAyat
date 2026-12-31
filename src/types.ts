@@ -476,6 +476,8 @@ export interface QuestDefinition {
   scheduleDays?: number[];
   /** Jika true, quest tampil otomatis hanya pada hari-hari di scheduleDays. */
   autoSchedule?: boolean;
+  /** Jam mulai dalam format "HH:MM" (24 jam), mis. "18:00". Terkunci hingga jam ini. */
+  startTime?: string;
   enabled?: boolean;
   isCustom?: boolean;
   createdAt?: number;

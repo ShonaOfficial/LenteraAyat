@@ -1539,6 +1539,7 @@ interface StoredQuestDefinition {
   targetLabel?: string;
   scheduleDays?: number[];
   autoSchedule?: boolean;
+  startTime?: string;
   enabled?: boolean;
   isCustom?: boolean;
   createdAt?: number;
@@ -1636,6 +1637,8 @@ function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefini
       ).sort((a, b) => a - b)
     : [];
   const autoSchedule = Boolean(obj.autoSchedule) && scheduleDays.length > 0 && scheduleDays.length < 7;
+  const rawStartTime = String(obj.startTime || '').trim();
+  const startTime = /^([01]\d|2[0-3]):([0-5]\d)$/.test(rawStartTime) ? rawStartTime : undefined;
 
   return {
     id,
@@ -1653,6 +1656,7 @@ function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefini
     targetLabel,
     scheduleDays,
     autoSchedule,
+    startTime,
     enabled: obj.enabled !== false,
     isCustom: true,
     createdAt: Number(obj.createdAt) || Date.now(),

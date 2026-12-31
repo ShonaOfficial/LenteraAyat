@@ -112,9 +112,11 @@ import {
   computeQuestMetrics,
   countClaimableQuests,
   DEFAULT_LEVELING_CONFIG,
+  formatQuestStartTimeLabel,
   getActiveQuests,
   getQuestCurrentValue,
   isQuestClaimed,
+  isQuestTimeLocked,
   mergeQuestStates,
   readQuestState,
   sanitizeLevelingConfig,
@@ -2423,10 +2425,15 @@ export default function App() {
         showToast('Sistem Quest sedang dinonaktifkan sementara oleh Admin.');
         return;
       }
-      const activeDefs = getActiveQuests(levelingConfig, new Date());
+      const now = new Date();
+      const activeDefs = getActiveQuests(levelingConfig, now);
       const def = activeDefs.find((q) => q.id === questId);
       if (!def) return;
-      const metrics = computeQuestMetrics(questState, tasbih, murottalStats);
+      if (isQuestTimeLocked(def, now)) {
+        showToast(`Quest ini baru tersedia pukul ${formatQuestStartTimeLabel(def.startTime)}.`);
+        return;
+      }
+      const metrics = computeQuestMetrics(questState, tasbih, murottalStats, now);
       if (isQuestClaimed(def, questState, metrics)) return;
       if (getQuestCurrentValue(def, metrics) < def.target) return;
 
@@ -2475,10 +2482,14 @@ export default function App() {
       showToast('Sistem Quest sedang dinonaktifkan sementara oleh Admin.');
       return;
     }
-    const activeDefs = getActiveQuests(levelingConfig, new Date());
-    const metrics = computeQuestMetrics(questState, tasbih, murottalStats);
+    const now = new Date();
+    const activeDefs = getActiveQuests(levelingConfig, now);
+    const metrics = computeQuestMetrics(questState, tasbih, murottalStats, now);
     const ready = activeDefs.filter(
-      (def) => !isQuestClaimed(def, questState, metrics) && getQuestCurrentValue(def, metrics) >= def.target
+      (def) =>
+        !isQuestTimeLocked(def, now) &&
+        !isQuestClaimed(def, questState, metrics) &&
+        getQuestCurrentValue(def, metrics) >= def.target
     );
     if (ready.length === 0) return;
 
