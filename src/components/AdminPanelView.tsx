@@ -68,6 +68,7 @@ import {
   formatQuestScheduleLabel,
   formatQuestStartTimeLabel,
   formatQuestUnitValue,
+  getEffectiveBuiltinQuest,
   getQuestDedupeKey,
   QUEST_DEFINITIONS,
   sanitizeLevelingConfig,
@@ -75,6 +76,7 @@ import {
   totalXpForLevel,
   xpRequiredForLevel,
 } from '../utils/quests';
+import { getSurahAyatCount } from '../utils/surahAyatCounts';
 import type {
   AdminOverviewData,
   AppAnnouncement,
@@ -255,6 +257,8 @@ export function AdminPanelView({
   });
   const [questEditorOpen, setQuestEditorOpen] = useState(false);
   const [editingQuestId, setEditingQuestId] = useState<string | null>(null);
+  const [editingQuestIsBuiltin, setEditingQuestIsBuiltin] = useState(false);
+  const questEditorRef = useRef<HTMLDivElement | null>(null);
   const [qTitle, setQTitle] = useState('');
   const [qDesc, setQDesc] = useState('');
   const [qPeriod, setQPeriod] = useState<QuestPeriod>('daily');
@@ -262,6 +266,7 @@ export function AdminPanelView({
   const [qTargetSurah, setQTargetSurah] = useState<number>(18);
   const [qAyatFrom, setQAyatFrom] = useState<string>('');
   const [qAyatTo, setQAyatTo] = useState<string>('');
+  const [qRequireFullSurah, setQRequireFullSurah] = useState<boolean>(false);
   const [qTargetDzikirId, setQTargetDzikirId] = useState<string>(DZIKIR_PRESETS[0]?.id || '');
   const [qShareKind, setQShareKind] = useState<'any' | 'surah' | 'doa' | 'dzikir'>('any');
   const [qShareItemId, setQShareItemId] = useState<string>('');
@@ -1793,6 +1798,21 @@ export function AdminPanelView({
                 onToast('Backend server perlu diperbarui agar Quest Kustom tersimpan permanen');
                 return;
               }
+              const sentOverrideCount = Object.keys(clean.builtinQuestOverrides || {}).length;
+              const serverOverrides = updated.leveling?.builtinQuestOverrides;
+              const serverSupportsOverrides =
+                serverOverrides !== undefined &&
+                serverOverrides !== null &&
+                typeof serverOverrides === 'object';
+              const serverOverrideCount = serverSupportsOverrides
+                ? Object.keys(serverOverrides).length
+                : 0;
+              if (sentOverrideCount > 0 && (!serverSupportsOverrides || serverOverrideCount === 0)) {
+                setLeveling(clean);
+                onConfigUpdated({ ...updated, leveling: clean });
+                onToast('Backend server perlu diperbarui agar edit Quest Bawaan tersimpan permanen');
+                return;
+              }
 
               onConfigUpdated(updated);
               if (updated.leveling) setLeveling(sanitizeLevelingConfig(updated.leveling));
@@ -1807,6 +1827,7 @@ export function AdminPanelView({
 
           const resetQuestDraft = () => {
             setEditingQuestId(null);
+            setEditingQuestIsBuiltin(false);
             setQTitle('');
             setQDesc('');
             setQPeriod('daily');
@@ -1814,6 +1835,7 @@ export function AdminPanelView({
             setQTargetSurah(18);
             setQAyatFrom('');
             setQAyatTo('');
+            setQRequireFullSurah(false);
             setQTargetDzikirId(DZIKIR_PRESETS[0]?.id || '');
             setQShareKind('any');
             setQShareItemId('');
@@ -1832,8 +1854,9 @@ export function AdminPanelView({
             setQuestEditorOpen(true);
           };
 
-          const openEditQuestEditor = (q: QuestDefinition) => {
+          const openEditQuestEditor = (q: QuestDefinition, isBuiltin = false, isEnabledOverride?: boolean) => {
             setEditingQuestId(q.id);
+            setEditingQuestIsBuiltin(isBuiltin);
             setQTitle(q.title);
             setQDesc(q.desc);
             setQPeriod(q.period);
@@ -1841,13 +1864,18 @@ export function AdminPanelView({
             setQTargetSurah(q.targetSurah || 18);
             setQAyatFrom(q.targetAyatFrom ? String(q.targetAyatFrom) : '');
             setQAyatTo(q.targetAyatTo ? String(q.targetAyatTo) : '');
+            setQRequireFullSurah(Boolean(q.requireFullSurah));
             setQTargetDzikirId(q.targetDzikirId || DZIKIR_PRESETS[0]?.id || '');
             setQShareKind(q.targetShareKind || 'any');
             setQShareItemId(q.targetItemId || '');
             setQSurahSearch('');
             setQShareItemSearch('');
             setQTargetValue(
-              isTimeCategory(q.category) ? Math.max(1, Math.round(q.target / 60)) : q.target
+              q.requireFullSurah
+                ? q.target
+                : isTimeCategory(q.category)
+                  ? Math.max(1, Math.round(q.target / 60))
+                  : q.target
             );
             setQRewardXp(q.rewardXp);
             setQAutoSchedule(Boolean(q.autoSchedule));
@@ -1855,8 +1883,13 @@ export function AdminPanelView({
               Array.isArray(q.scheduleDays) && q.scheduleDays.length > 0 ? q.scheduleDays : [5]
             );
             setQStartTime(q.startTime || '');
-            setQEnabled(q.enabled !== false);
+            setQEnabled(isEnabledOverride !== undefined ? isEnabledOverride : q.enabled !== false);
             setQuestEditorOpen(true);
+            if (isBuiltin) {
+              window.setTimeout(() => {
+                questEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }, 60);
+            }
           };
 
           const toggleDraftDay = (day: number) => {
@@ -1913,9 +1946,17 @@ export function AdminPanelView({
                     : qCategory === 'share'
                       ? 'Bebas'
                       : undefined;
-            const numericTarget = isTimeCategory(qCategory)
-              ? Math.max(1, Math.floor(Number(qTargetValue) || 1)) * 60
-              : Math.max(1, Math.floor(Number(qTargetValue) || 1));
+            const isFullSurahMode = qCategory === 'surah' && qRequireFullSurah;
+            const fullSurahAyatCount = isFullSurahMode
+              ? parsedFrom
+                ? Math.max(1, (parsedTo || parsedFrom) - parsedFrom + 1)
+                : Math.max(1, getSurahAyatCount(qTargetSurah))
+              : 0;
+            const numericTarget = isFullSurahMode
+              ? fullSurahAyatCount
+              : isTimeCategory(qCategory)
+                ? Math.max(1, Math.floor(Number(qTargetValue) || 1)) * 60
+                : Math.max(1, Math.floor(Number(qTargetValue) || 1));
 
             const built = sanitizeQuestDefinition({
               id: editingQuestId || `custom_q_${Date.now()}`,
@@ -1924,25 +1965,28 @@ export function AdminPanelView({
               title: cleanTitle,
               desc:
                 qDesc.trim() ||
-                (qCategory === 'surah'
-                  ? `Dengarkan ${surahLabel} selama ${qTargetValue} menit`
-                  : isShareSurah
-                    ? `Bagikan ${surahLabel} sebanyak ${qTargetValue}x`
-                    : isShareItem
-                      ? `Bagikan "${shareItemObj?.title || (qShareKind === 'doa' ? 'doa pilihan' : 'dzikir pilihan')}" sebanyak ${qTargetValue}x`
-                      : qCategory === 'ruqyah'
-                        ? `Dengarkan audio Ruqyah selama ${qTargetValue} menit`
-                        : qCategory === 'dzikir_item'
-                          ? `Baca ${dzikirObj?.title || 'dzikir ini'} sebanyak ${qTargetValue}x`
-                          : qCategory === 'share'
-                            ? `Bagikan kebaikan sebanyak ${qTargetValue}x`
-                            : cleanTitle),
+                (isFullSurahMode
+                  ? `Dengarkan seluruh ${surahLabel} (${fullSurahAyatCount} ayat) tanpa loncat, bisu, atau kecepatan > 1.25x.`
+                  : qCategory === 'surah'
+                    ? `Dengarkan ${surahLabel} selama ${qTargetValue} menit`
+                    : isShareSurah
+                      ? `Bagikan ${surahLabel} sebanyak ${qTargetValue}x`
+                      : isShareItem
+                        ? `Bagikan "${shareItemObj?.title || (qShareKind === 'doa' ? 'doa pilihan' : 'dzikir pilihan')}" sebanyak ${qTargetValue}x`
+                        : qCategory === 'ruqyah'
+                          ? `Dengarkan audio Ruqyah selama ${qTargetValue} menit`
+                          : qCategory === 'dzikir_item'
+                            ? `Baca ${dzikirObj?.title || 'dzikir ini'} sebanyak ${qTargetValue}x`
+                            : qCategory === 'share'
+                              ? `Bagikan kebaikan sebanyak ${qTargetValue}x`
+                              : cleanTitle),
               target: numericTarget,
               rewardXp: Math.max(5, Math.floor(Number(qRewardXp) || 50)),
               targetShareKind: qCategory === 'share' ? qShareKind : undefined,
               targetSurah: usesSurahTarget ? qTargetSurah : undefined,
               targetAyatFrom: usesSurahTarget ? parsedFrom : undefined,
               targetAyatTo: usesSurahTarget ? parsedTo : undefined,
+              requireFullSurah: isFullSurahMode || undefined,
               targetItemId: isShareItem ? qShareItemId : undefined,
               targetDzikirId: qCategory === 'dzikir_item' ? qTargetDzikirId : undefined,
               targetLabel,
@@ -1950,12 +1994,37 @@ export function AdminPanelView({
               scheduleDays: qAutoSchedule ? qScheduleDays : [],
               startTime: qStartTime || undefined,
               enabled: qEnabled,
-              isCustom: true,
-              createdAt: editingQuestId
+              isCustom: !editingQuestIsBuiltin,
+              createdAt: editingQuestId && !editingQuestIsBuiltin
                 ? (leveling.customQuests || []).find((x) => x.id === editingQuestId)?.createdAt || Date.now()
                 : Date.now(),
             });
             if (!built) return;
+
+            if (editingQuestIsBuiltin && editingQuestId) {
+              const prevDisabled = new Set(leveling.disabledBuiltinQuestIds || []);
+              if (qEnabled) prevDisabled.delete(editingQuestId);
+              else prevDisabled.add(editingQuestId);
+              const nextOverrides = {
+                ...(leveling.builtinQuestOverrides || {}),
+                [editingQuestId]: {
+                  ...built,
+                  id: editingQuestId,
+                  enabled: true,
+                  isCustom: false,
+                },
+              };
+              const nextCfg: AppLevelingConfig = {
+                ...leveling,
+                builtinQuestOverrides: nextOverrides,
+                disabledBuiltinQuestIds: Array.from(prevDisabled),
+              };
+              setLeveling(nextCfg);
+              setQuestEditorOpen(false);
+              resetQuestDraft();
+              await persistLeveling(nextCfg, `Quest bawaan "${built.title}" diperbarui`);
+              return;
+            }
 
             const prevList = leveling.customQuests || [];
             const builtKey = getQuestDedupeKey(built);
@@ -2031,8 +2100,24 @@ export function AdminPanelView({
             await persistLeveling(nextCfg, 'Daftar quest bawaan diperbarui');
           };
 
+          const handleResetBuiltinQuest = async (id: string) => {
+            const nextOverrides = { ...(leveling.builtinQuestOverrides || {}) };
+            delete nextOverrides[id];
+            const nextCfg = {
+              ...leveling,
+              builtinQuestOverrides: nextOverrides,
+            };
+            setLeveling(nextCfg);
+            if (editingQuestIsBuiltin && editingQuestId === id) {
+              setQuestEditorOpen(false);
+              resetQuestDraft();
+            }
+            await persistLeveling(nextCfg, 'Quest bawaan dikembalikan ke setelan awal');
+          };
+
           const customQuestsList = leveling.customQuests || [];
           const disabledBuiltins = new Set(leveling.disabledBuiltinQuestIds || []);
+          const builtinOverrides = leveling.builtinQuestOverrides || {};
 
           return (
             <div className="space-y-4">
@@ -2117,6 +2202,23 @@ export function AdminPanelView({
                         },
                       },
                       {
+                        label: 'Full Al-Mulk (Anti-Curang)',
+                        tpl: {
+                          title: 'Khatam Al-Mulk Utuh',
+                          desc: 'Dengarkan seluruh QS. Al-Mulk (30 ayat) tanpa loncat, bisu, atau kecepatan > 1.25x.',
+                          period: 'daily' as QuestPeriod,
+                          category: 'surah' as QuestCategory,
+                          targetSurah: 67,
+                          requireFullSurah: true,
+                          targetLabel: 'QS. Al-Mulk',
+                          target: 30,
+                          rewardXp: 160,
+                          autoSchedule: false,
+                          scheduleDays: [],
+                          startTime: '18:00',
+                        },
+                      },
+                      {
                         label: 'Ruqyah (Senin & Kamis)',
                         tpl: {
                           title: 'Audio Ruqyah Syar’iyyah',
@@ -2170,22 +2272,42 @@ export function AdminPanelView({
 
                 {/* Editor Form */}
                 {questEditorOpen && (
-                  <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-4 space-y-4">
-                    <div className="flex items-center justify-between gap-2">
+                  <div
+                    ref={questEditorRef}
+                    className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-4 space-y-4 scroll-mt-20"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-extrabold text-[var(--ink)]">
-                        {editingQuestId ? 'Edit Quest Kustom' : 'Tambah Quest Kustom Baru'}
+                        {editingQuestIsBuiltin
+                          ? 'Edit Quest Bawaan'
+                          : editingQuestId
+                            ? 'Edit Quest Kustom'
+                            : 'Tambah Quest Kustom Baru'}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => setQEnabled((v) => !v)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                          qEnabled
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
-                            : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/35'
-                        }`}
-                      >
-                        {qEnabled ? 'Aktif' : 'Nonaktif'}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {editingQuestIsBuiltin && editingQuestId && builtinOverrides[editingQuestId] && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => handleResetBuiltinQuest(editingQuestId)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            Reset Default
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setQEnabled((v) => !v)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                            qEnabled
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+                              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/35'
+                          }`}
+                        >
+                          {qEnabled ? 'Aktif' : 'Nonaktif'}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2253,18 +2375,39 @@ export function AdminPanelView({
 
                       <label className="block space-y-1">
                         <span className="text-[11px] font-bold text-[var(--ink)]">
-                          Target ({isTimeCategory(qCategory) ? 'Menit' : qCategory === 'login' ? 'Hari' : 'Kali'})
+                          Target (
+                          {qCategory === 'surah' && qRequireFullSurah
+                            ? 'Ayat Utuh'
+                            : isTimeCategory(qCategory)
+                              ? 'Menit'
+                              : qCategory === 'login'
+                                ? 'Hari'
+                                : 'Kali'}
+                          )
                         </span>
-                        <input
-                          type="number"
-                          min={1}
-                          max={isTimeCategory(qCategory) ? 720 : qCategory === 'login' ? 7 : 10000}
-                          value={qTargetValue}
-                          onChange={(e) =>
-                            setQTargetValue(Math.max(1, Math.floor(Number(e.target.value) || 1)))
-                          }
-                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
-                        />
+                        {qCategory === 'surah' && qRequireFullSurah ? (
+                          <div className="w-full rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-extrabold text-emerald-800 dark:text-emerald-200 tabular-nums">
+                            {(() => {
+                              const f = Number(qAyatFrom) > 0 ? Math.floor(Number(qAyatFrom)) : 0;
+                              const t = f && Number(qAyatTo) >= f ? Math.floor(Number(qAyatTo)) : f;
+                              const cnt = f
+                                ? Math.max(1, t - f + 1)
+                                : Math.max(1, getSurahAyatCount(qTargetSurah));
+                              return `${cnt} ayat (otomatis)`;
+                            })()}
+                          </div>
+                        ) : (
+                          <input
+                            type="number"
+                            min={1}
+                            max={isTimeCategory(qCategory) ? 720 : qCategory === 'login' ? 7 : 10000}
+                            value={qTargetValue}
+                            onChange={(e) =>
+                              setQTargetValue(Math.max(1, Math.floor(Number(e.target.value) || 1)))
+                            }
+                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
+                          />
+                        )}
                       </label>
 
                       <label className="block space-y-1">
@@ -2432,6 +2575,31 @@ export function AdminPanelView({
                             />
                           </label>
                         </div>
+
+                        {qCategory === 'surah' && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/8 px-3 py-2.5">
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <p className="text-[11.5px] font-extrabold text-[var(--ink)] flex items-center gap-1.5">
+                                <Shield className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                                Wajib Dengarkan Seluruh Ayat (Anti-Curang)
+                              </p>
+                              <p className="text-[10.5px] text-[var(--ink-muted)] leading-snug">
+                                Setiap ayat wajib didengarkan utuh tanpa loncat, audio bisu (mute), atau kecepatan &gt; 1.25x.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setQRequireFullSurah((v) => !v)}
+                              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition shrink-0 ${
+                                qRequireFullSurah
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-[var(--surface)] text-[var(--ink-muted)] border-[var(--border-subtle)]'
+                              }`}
+                            >
+                              {qRequireFullSurah ? 'Aktif' : 'Nonaktif'}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -2739,7 +2907,16 @@ export function AdminPanelView({
                               {q.targetLabel ? ` · ${q.targetLabel}` : ''}
                             </p>
                             <p className="text-[10.5px] font-semibold text-[var(--primary-ink)] mt-0.5 tabular-nums flex items-center gap-1.5 flex-wrap">
-                              <span>Target: {formatQuestUnitValue(q.target, q.unit)} · +{q.rewardXp} XP</span>
+                              <span>
+                                Target: {formatQuestUnitValue(q.target, q.unit)}
+                                {q.requireFullSurah ? ' ayat' : ''} · +{q.rewardXp} XP
+                              </span>
+                              {q.requireFullSurah && (
+                                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
+                                  <Shield className="w-3 h-3" />
+                                  Anti-Curang
+                                </span>
+                              )}
                               {q.startTime && (
                                 <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
                                   <Lock className="w-3 h-3" />
@@ -2958,39 +3135,80 @@ export function AdminPanelView({
                   </div>
                 </div>
 
-                {/* Built-in Quests with Enable/Disable toggles */}
+                {/* Built-in Quests with Edit, Reset & Enable/Disable toggles */}
                 <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5">
-                  <p className="text-xs font-extrabold text-[var(--ink)]">
-                    Quest Bawaan ({QUEST_DEFINITIONS.length - disabledBuiltins.size}/{QUEST_DEFINITIONS.length} aktif)
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-extrabold text-[var(--ink)]">
+                      Quest Bawaan ({QUEST_DEFINITIONS.length - disabledBuiltins.size}/{QUEST_DEFINITIONS.length} aktif)
+                    </p>
+                    <span className="text-[10.5px] text-[var(--ink-muted)]">
+                      Bisa diedit judul, target, XP, jadwal hari, jam mulai, &amp; anti-curang
+                    </span>
+                  </div>
                   <div className="grid sm:grid-cols-2 gap-2">
-                    {QUEST_DEFINITIONS.map((q) => {
-                      const active = !disabledBuiltins.has(q.id);
+                    {QUEST_DEFINITIONS.map((baseQ) => {
+                      const q = getEffectiveBuiltinQuest(baseQ, leveling);
+                      const isOverridden = Boolean(builtinOverrides[baseQ.id]);
+                      const active = !disabledBuiltins.has(baseQ.id);
                       return (
                         <div
-                          key={q.id}
-                          className={`rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 flex items-center justify-between gap-2 ${
-                            active ? '' : 'opacity-60'
+                          key={baseQ.id}
+                          className={`rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2.5 flex items-start justify-between gap-2 ${
+                            active ? '' : 'opacity-65'
                           }`}
                         >
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-[var(--ink)] truncate">{q.title}</p>
-                            <p className="text-[10.5px] text-[var(--ink-muted)] truncate tabular-nums">
-                              {q.period === 'daily' ? 'Harian' : 'Mingguan'} · +{q.rewardXp} XP
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <p className="text-xs font-bold text-[var(--ink)] truncate">
+                              {q.title}
+                              {isOverridden && (
+                                <span className="ml-1.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                  · Diubah
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[10.5px] text-[var(--ink-muted)] leading-snug tabular-nums">
+                              {q.period === 'daily' ? 'Harian' : 'Mingguan'} · Target:{' '}
+                              {formatQuestUnitValue(q.target, q.unit)}
+                              {q.requireFullSurah ? ' ayat' : ''} · +{q.rewardXp} XP
+                              {q.autoSchedule ? ` · ${formatQuestScheduleLabel(q)}` : ''}
+                              {q.startTime ? ` · Mulai ${formatQuestStartTimeLabel(q.startTime)}` : ''}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() => handleToggleBuiltinQuest(q.id)}
-                            className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer shrink-0 ${
-                              active
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
-                                : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/35'
-                            }`}
-                          >
-                            {active ? 'Aktif' : 'Nonaktif'}
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => openEditQuestEditor(q, true, active)}
+                              title={`Edit ${q.title}`}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-bold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink)] hover:text-[var(--primary-ink)] cursor-pointer disabled:opacity-50"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              Edit
+                            </button>
+                            {isOverridden && (
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => handleResetBuiltinQuest(baseQ.id)}
+                                title="Kembalikan ke bawaan awal"
+                                className="inline-flex items-center justify-center p-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer disabled:opacity-50"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => handleToggleBuiltinQuest(baseQ.id)}
+                              className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer shrink-0 ${
+                                active
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+                                  : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/35'
+                              }`}
+                            >
+                              {active ? 'Aktif' : 'Nonaktif'}
+                            </button>
+                          </div>
                         </div>
                       );
                     })}

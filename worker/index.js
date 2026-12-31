@@ -1358,6 +1358,7 @@ const DEFAULT_LEVELING = {
   stepXp: 35,
   customQuests: [],
   disabledBuiltinQuestIds: [],
+  builtinQuestOverrides: {},
 };
 
 const VALID_WORKER_QUEST_CATEGORIES = new Set([
@@ -1386,30 +1387,6 @@ function sanitizeWorkerQuestDefinition(raw, idx = 0) {
   const period = raw.period === 'weekly' ? 'weekly' : 'daily';
   const rawCategory = String(raw.category || 'murottal');
   const category = VALID_WORKER_QUEST_CATEGORIES.has(rawCategory) ? rawCategory : 'murottal';
-  const unit =
-    category === 'login'
-      ? 'days'
-      : category === 'dzikir' ||
-          category === 'dzikir_item' ||
-          category === 'like' ||
-          category === 'share' ||
-          category === 'comment'
-        ? 'count'
-        : 'seconds';
-
-  const rawTarget = Math.floor(Number(raw.target));
-  const defaultTarget = unit === 'seconds' ? 300 : unit === 'count' ? 33 : 1;
-  const maxTarget = unit === 'seconds' ? 86400 : unit === 'count' ? 100000 : 7;
-  const target = Number.isFinite(rawTarget)
-    ? Math.max(1, Math.min(maxTarget, rawTarget))
-    : defaultTarget;
-
-  const rawXp = Math.floor(Number(raw.rewardXp));
-  const rewardXp = Number.isFinite(rawXp) ? Math.max(5, Math.min(10000, rawXp)) : 50;
-
-  const rawId = String(raw.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-  const id = rawId || `custom_q_${Date.now()}_${idx}`;
-
   const rawShareKind = String(raw.targetShareKind || '');
   const targetShareKind =
     category === 'share'
@@ -1437,6 +1414,34 @@ function sanitizeWorkerQuestDefinition(raw, idx = 0) {
     targetAyatFrom && Number.isFinite(rawTo) && rawTo >= targetAyatFrom && rawTo <= 286
       ? rawTo
       : targetAyatFrom;
+
+  const requireFullSurah =
+    category === 'surah' && Boolean(targetSurah) && Boolean(raw.requireFullSurah);
+
+  const unit =
+    category === 'login'
+      ? 'days'
+      : requireFullSurah ||
+          category === 'dzikir' ||
+          category === 'dzikir_item' ||
+          category === 'like' ||
+          category === 'share' ||
+          category === 'comment'
+        ? 'count'
+        : 'seconds';
+
+  const rawTarget = Math.floor(Number(raw.target));
+  const defaultTarget = unit === 'seconds' ? 300 : unit === 'count' ? 33 : 1;
+  const maxTarget = unit === 'seconds' ? 86400 : unit === 'count' ? 100000 : 7;
+  const target = Number.isFinite(rawTarget)
+    ? Math.max(1, Math.min(maxTarget, rawTarget))
+    : defaultTarget;
+
+  const rawXp = Math.floor(Number(raw.rewardXp));
+  const rewardXp = Number.isFinite(rawXp) ? Math.max(5, Math.min(10000, rawXp)) : 50;
+
+  const rawId = String(raw.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const id = rawId || `custom_q_${Date.now()}_${idx}`;
 
   const targetDzikirId =
     category === 'dzikir_item'
@@ -1473,6 +1478,7 @@ function sanitizeWorkerQuestDefinition(raw, idx = 0) {
     targetSurah,
     targetAyatFrom,
     targetAyatTo,
+    requireFullSurah: requireFullSurah || undefined,
     targetDzikirId,
     targetShareKind,
     targetItemId,
@@ -1506,6 +1512,7 @@ function sanitizeLevelingConfig(raw) {
         clean.targetSurah || '',
         clean.targetAyatFrom || '',
         clean.targetAyatTo || clean.targetAyatFrom || '',
+        clean.requireFullSurah ? 'full' : '',
         (clean.targetDzikirId || '').trim().toLowerCase(),
         clean.targetShareKind || '',
         (clean.targetItemId || '').trim().toLowerCase(),
@@ -1528,6 +1535,21 @@ function sanitizeLevelingConfig(raw) {
         )
       ).slice(0, 30)
     : [];
+  const builtinQuestOverrides = {};
+  if (obj.builtinQuestOverrides && typeof obj.builtinQuestOverrides === 'object') {
+    const entries = Object.entries(obj.builtinQuestOverrides).slice(0, 30);
+    for (const [rawId, rawDef] of entries) {
+      const id = String(rawId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+      if (!id || !rawDef || typeof rawDef !== 'object') continue;
+      const clean = sanitizeWorkerQuestDefinition({ ...rawDef, id });
+      if (!clean) continue;
+      builtinQuestOverrides[id] = {
+        ...clean,
+        id,
+        isCustom: false,
+      };
+    }
+  }
   return {
     enabled: obj.enabled !== false,
     maxLevel: Number.isFinite(rawMax)
@@ -1541,6 +1563,7 @@ function sanitizeLevelingConfig(raw) {
       : DEFAULT_LEVELING.stepXp,
     customQuests,
     disabledBuiltinQuestIds,
+    builtinQuestOverrides,
   };
 }
 
@@ -1549,6 +1572,86 @@ function extractXpFromPrefs(prefs) {
   const q = prefs.questState;
   if (!q || typeof q !== 'object') return 0;
   return Math.max(0, Math.floor(Number(q.totalXp || 0)));
+}
+
+function sanitizeQuestStateInPrefs(rawPrefs) {
+  if (!rawPrefs || typeof rawPrefs !== 'object') return {};
+  const prefs = { ...rawPrefs };
+  const qsRaw = prefs.questState;
+  if (!qsRaw || typeof qsRaw !== 'object') return prefs;
+  const qs = { ...qsRaw };
+
+  const clampNestedSec = (raw) => {
+    if (!raw || typeof raw !== 'object') return {};
+    const out = {};
+    for (const [dk, inner] of Object.entries(raw).slice(-25)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !inner || typeof inner !== 'object') continue;
+      const cleanInner = {};
+      for (const [k, v] of Object.entries(inner)) {
+        const n = Math.min(86400, Math.max(0, Number(v) || 0));
+        if (n > 0) cleanInner[k] = Math.round(n * 10) / 10;
+      }
+      if (Object.keys(cleanInner).length > 0) out[dk] = cleanInner;
+    }
+    return out;
+  };
+
+  if (qs.dailySurahSec !== undefined) qs.dailySurahSec = clampNestedSec(qs.dailySurahSec);
+  if (qs.dailyAyatSec !== undefined) qs.dailyAyatSec = clampNestedSec(qs.dailyAyatSec);
+
+  if (qs.dailyRuqyahSec && typeof qs.dailyRuqyahSec === 'object') {
+    const cleanRuqyah = {};
+    for (const [dk, v] of Object.entries(qs.dailyRuqyahSec).slice(-25)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) continue;
+      const n = Math.min(86400, Math.max(0, Number(v) || 0));
+      if (n > 0) cleanRuqyah[dk] = Math.round(n * 10) / 10;
+    }
+    qs.dailyRuqyahSec = cleanRuqyah;
+  }
+
+  if (qs.dailySurahVerifiedAyat && typeof qs.dailySurahVerifiedAyat === 'object') {
+    const cleanVer = {};
+    for (const [dk, inner] of Object.entries(qs.dailySurahVerifiedAyat).slice(-25)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !inner || typeof inner !== 'object') continue;
+      const cleanSurahs = {};
+      for (const [sKey, arr] of Object.entries(inner)) {
+        const sNo = Math.floor(Number(sKey));
+        if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || !Array.isArray(arr)) continue;
+        const uniq = Array.from(
+          new Set(
+            arr
+              .map((x) => Math.floor(Number(x)))
+              .filter((n) => Number.isFinite(n) && n >= 1 && n <= 286)
+          )
+        ).sort((a, b) => a - b);
+        if (uniq.length > 0) cleanSurahs[String(sNo)] = uniq;
+      }
+      if (Object.keys(cleanSurahs).length > 0) cleanVer[dk] = cleanSurahs;
+    }
+    qs.dailySurahVerifiedAyat = cleanVer;
+  }
+
+  if (qs.dailyCheatFlags && typeof qs.dailyCheatFlags === 'object') {
+    const cleanFlags = {};
+    for (const [dk, val] of Object.entries(qs.dailyCheatFlags).slice(-14)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !val || typeof val !== 'object') continue;
+      const seeks = Math.max(0, Math.min(9999, Math.floor(Number(val.seeks) || 0)));
+      const speedHacks = Math.max(0, Math.min(9999, Math.floor(Number(val.speedHacks) || 0)));
+      const mutedBlocks = Math.max(0, Math.min(9999, Math.floor(Number(val.mutedBlocks) || 0)));
+      if (seeks + speedHacks + mutedBlocks <= 0) continue;
+      cleanFlags[dk] = {
+        seeks,
+        speedHacks,
+        mutedBlocks,
+        lastReason: typeof val.lastReason === 'string' ? val.lastReason.slice(0, 60) : undefined,
+        lastAt: Math.max(0, Number(val.lastAt) || 0) || undefined,
+      };
+    }
+    qs.dailyCheatFlags = cleanFlags;
+  }
+
+  prefs.questState = qs;
+  return prefs;
 }
 
 function computeLevelFromXp(rawXp, cfg) {
@@ -2435,7 +2538,7 @@ async function handleApi(request, env, path) {
         body.lastRead ? JSON.stringify(body.lastRead) : null,
         body.tasbih ? JSON.stringify(body.tasbih) : null,
         body.murotal ? JSON.stringify(body.murotal) : null,
-        body.prefs ? JSON.stringify(body.prefs) : '{}',
+        JSON.stringify(sanitizeQuestStateInPrefs(body.prefs)),
         murotalSec,
         now
       )

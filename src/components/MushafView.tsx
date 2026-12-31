@@ -17,6 +17,7 @@ import {
   Repeat,
   Search,
   Share2,
+  Shield,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
@@ -110,6 +111,8 @@ interface MushafViewProps {
     secondsDelta: number,
     meta?: { kind?: 'surah' | 'ruqyah'; surahNo?: number; ayatNo?: number }
   ) => void;
+  onAyatVerified?: (surahNo: number, ayatNo: number) => void;
+  onCheatDetected?: (reason: 'seek' | 'speed' | 'muted', surahNo?: number) => void;
   onShareToProfile?: (payload: ShareToProfilePayload) => void;
   onToast: (msg: string) => void;
   pauseSignal: number;
@@ -169,6 +172,8 @@ export function MushafView({
   onOpenBookmarksModal,
   onOpenTafsir,
   onMurottalTick,
+  onAyatVerified,
+  onCheatDetected,
   onShareToProfile,
   onToast,
   pauseSignal,
@@ -240,6 +245,245 @@ export function MushafView({
   isMobileRef.current = isMobile;
   const surahRef = useRef(surah);
   surahRef.current = surah;
+
+  // Anti-cheat refs for honest full-surah & murottal tracking
+  const [acNotice, setAcNotice] = useState<'muted' | 'speed' | 'seek' | null>(null);
+  const acNoticeRef = useRef<'muted' | 'speed' | 'seek' | null>(null);
+  const acLastAudioSecRef = useRef<number>(-1);
+  const acLastWallMsRef = useRef<number>(0);
+  const acTickAudioStartRef = useRef<number>(-1);
+  const acCurrentAyatRef = useRef<number | null>(null);
+  const acAyatHeardMsRef = useRef<number>(0);
+  const acSessionVerifiedRef = useRef<Set<number>>(new Set());
+  const acLastWarnMsRef = useRef<Record<string, number>>({});
+  const acLastCheatEmitMsRef = useRef<Record<string, number>>({});
+  const acSeekBlockUntilRef = useRef<number>(0);
+  const acSeekNoticeUntilRef = useRef<number>(0);
+  const acExpectedJumpRef = useRef<boolean>(false);
+  const onMurottalTickRef = useRef(onMurottalTick);
+  onMurottalTickRef.current = onMurottalTick;
+  const onAyatVerifiedRef = useRef(onAyatVerified);
+  onAyatVerifiedRef.current = onAyatVerified;
+  const onCheatDetectedRef = useRef(onCheatDetected);
+  onCheatDetectedRef.current = onCheatDetected;
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+  const clampedVolumeRef = useRef(clampedVolume);
+  clampedVolumeRef.current = clampedVolume;
+
+  const setAcNoticeSafe = useCallback((next: 'muted' | 'speed' | 'seek' | null) => {
+    if (acNoticeRef.current === next) return;
+    acNoticeRef.current = next;
+    setAcNotice(next);
+  }, []);
+
+  const reportCheat = useCallback(
+    (reason: 'seek' | 'speed' | 'muted', toastMsg: string, warnCooldownMs = 10000) => {
+      const now = Date.now();
+      setAcNoticeSafe(reason);
+      if (reason === 'seek') {
+        acSeekNoticeUntilRef.current = now + 4500;
+      }
+      if (now - (acLastCheatEmitMsRef.current[reason] || 0) >= 6000) {
+        acLastCheatEmitMsRef.current[reason] = now;
+        onCheatDetectedRef.current?.(reason, surahRef.current?.nomor);
+      }
+      if (now - (acLastWarnMsRef.current[reason] || 0) >= warnCooldownMs) {
+        acLastWarnMsRef.current[reason] = now;
+        onToastRef.current(toastMsg);
+      }
+    },
+    [setAcNoticeSafe]
+  );
+
+  // Reset per-surah anti-cheat tracking when changing surah
+  useEffect(() => {
+    acSessionVerifiedRef.current = new Set();
+    acCurrentAyatRef.current = null;
+    acAyatHeardMsRef.current = 0;
+    acLastAudioSecRef.current = -1;
+    acLastWallMsRef.current = 0;
+    acTickAudioStartRef.current = -1;
+    acSeekBlockUntilRef.current = 0;
+    acSeekNoticeUntilRef.current = 0;
+    setAcNoticeSafe(null);
+  }, [surah?.nomor, setAcNoticeSafe]);
+
+  const sampleAudioAntiCheat = useCallback(
+    (audio: HTMLAudioElement, isEnding = false) => {
+      const nowWall = Date.now();
+      const curAudioSec = Number.isFinite(audio.currentTime) ? Math.max(0, audio.currentTime) : 0;
+      const rate = Math.max(0.25, Number(audio.playbackRate) || 1);
+
+      // First sample initializes baselines without crediting time
+      if (acLastWallMsRef.current === 0 || acLastAudioSecRef.current < 0) {
+        acLastWallMsRef.current = nowWall;
+        acLastAudioSecRef.current = curAudioSec;
+        lastStatTickRef.current = nowWall;
+        acTickAudioStartRef.current = curAudioSec;
+        return;
+      }
+
+      const deltaWallMs = Math.max(0, nowWall - acLastWallMsRef.current);
+      const deltaAudioSec = curAudioSec - acLastAudioSecRef.current;
+      acLastWallMsRef.current = nowWall;
+      acLastAudioSecRef.current = curAudioSec;
+
+      if (!isEnding && (audio.paused || audio.readyState < 2)) {
+        return;
+      }
+
+      // 1) Block muted or zero-volume playback
+      if (audio.muted || audio.volume <= 0.05 || clampedVolumeRef.current <= 0.05) {
+        lastStatTickRef.current = nowWall;
+        acTickAudioStartRef.current = curAudioSec;
+        reportCheat(
+          'muted',
+          'Audio dibisukan — progres quest dijeda agar tetap jujur',
+          12000
+        );
+        return;
+      }
+
+      // 2) Block playback speed faster than 1.25x
+      if (rate > 1.26) {
+        lastStatTickRef.current = nowWall;
+        acTickAudioStartRef.current = curAudioSec;
+        reportCheat(
+          'speed',
+          'Kecepatan di atas 1.25x terdeteksi — tidak dihitung untuk quest',
+          12000
+        );
+        return;
+      }
+
+      // 3) Detect backward seek / loop wrap (allowed, resets current ayat accumulator)
+      if (deltaAudioSec < -0.25) {
+        acAyatHeardMsRef.current = 0;
+        acCurrentAyatRef.current = null;
+        lastStatTickRef.current = nowWall;
+        acTickAudioStartRef.current = curAudioSec;
+        if (!acExpectedJumpRef.current) {
+          acSeekBlockUntilRef.current = nowWall + 500;
+        }
+        acExpectedJumpRef.current = false;
+        return;
+      }
+
+      // 4) Detect forward skip / seek jump / clock manipulation
+      const maxAllowedAudioDelta = Math.max(2.2, (deltaWallMs / 1000) * rate * 1.45 + 1.5);
+      if (deltaAudioSec > maxAllowedAudioDelta) {
+        acAyatHeardMsRef.current = 0;
+        acCurrentAyatRef.current = null;
+        acSeekBlockUntilRef.current = nowWall + 1200;
+        lastStatTickRef.current = nowWall;
+        acTickAudioStartRef.current = curAudioSec;
+        acExpectedJumpRef.current = false;
+        reportCheat(
+          'seek',
+          'Loncatan audio terdeteksi — ayat yang dilewati tidak dihitung untuk quest',
+          8000
+        );
+        return;
+      }
+
+      if (nowWall < acSeekBlockUntilRef.current) {
+        lastStatTickRef.current = nowWall;
+        acTickAudioStartRef.current = curAudioSec;
+        return;
+      }
+
+      // 5) Ignore stalled / frozen buffering time
+      if (!isEnding && deltaWallMs >= 1600 && deltaAudioSec <= 0.02) {
+        lastStatTickRef.current = nowWall;
+        acTickAudioStartRef.current = curAudioSec;
+        return;
+      }
+
+      // Clear active warning when honest playback resumes
+      if (acNoticeRef.current === 'muted' || acNoticeRef.current === 'speed') {
+        setAcNoticeSafe(null);
+      } else if (acNoticeRef.current === 'seek' && nowWall >= acSeekNoticeUntilRef.current) {
+        setAcNoticeSafe(null);
+      }
+
+      // 6) Verify continuous honest listening per ayat
+      const timingData = chapterAudioRef.current;
+      const curSurahNo = surahRef.current?.nomor;
+      if (curSurahNo && timingData?.verseBounds?.length) {
+        const nowMs = curAudioSec * 1000;
+        let found = timingData.verseBounds.find(
+          (vb) => nowMs >= vb.timestampFrom && nowMs <= vb.timestampTo
+        );
+        if (!found && isEnding) {
+          const targetAyat =
+            singlePlayRef.current.active && singlePlayRef.current.ayatNo
+              ? singlePlayRef.current.ayatNo
+              : acCurrentAyatRef.current || activeAyatNoRef.current;
+          if (targetAyat) {
+            found = timingData.verseBounds.find((vb) => vb.ayatNo === targetAyat);
+          } else {
+            found = timingData.verseBounds[timingData.verseBounds.length - 1];
+          }
+        }
+        if (found) {
+          if (acCurrentAyatRef.current !== found.ayatNo) {
+            acCurrentAyatRef.current = found.ayatNo;
+            acAyatHeardMsRef.current = 0;
+          }
+          const audioCreditMs = Math.max(0, (deltaAudioSec / Math.max(0.75, rate)) * 1000);
+          const honestMs = Math.min(deltaWallMs, audioCreditMs + 140);
+          if (honestMs > 0 && honestMs <= 4500) {
+            acAyatHeardMsRef.current += honestMs;
+          }
+          const ayatDurMs = Math.max(900, found.timestampTo - found.timestampFrom);
+          const ratio = isEnding ? 0.6 : 0.7;
+          const neededMs = Math.min(Math.max(700, ayatDurMs * ratio), Math.max(700, ayatDurMs - 150));
+          if (
+            acAyatHeardMsRef.current >= neededMs &&
+            !acSessionVerifiedRef.current.has(found.ayatNo)
+          ) {
+            acSessionVerifiedRef.current.add(found.ayatNo);
+            onAyatVerifiedRef.current?.(curSurahNo, found.ayatNo);
+          }
+        }
+      }
+
+      // 7) Credit murottal duration only up to honest elapsed wall & audio delta
+      if (lastStatTickRef.current === 0) {
+        lastStatTickRef.current = nowWall;
+        acTickAudioStartRef.current = curAudioSec;
+      } else if (nowWall - lastStatTickRef.current >= 5000 || isEnding) {
+        const wallDeltaSec = (nowWall - lastStatTickRef.current) / 1000;
+        const audioDeltaWindow = Math.max(0, curAudioSec - Math.max(0, acTickAudioStartRef.current));
+        const cappedDelta = Math.floor(
+          Math.min(wallDeltaSec, audioDeltaWindow / Math.max(0.75, rate) + 0.8, 12)
+        );
+        lastStatTickRef.current = nowWall;
+        acTickAudioStartRef.current = curAudioSec;
+        if (cappedDelta > 0) {
+          onMurottalTickRef.current(cappedDelta, {
+            kind: 'surah',
+            surahNo: curSurahNo,
+            ayatNo: acCurrentAyatRef.current || activeAyatNoRef.current || undefined,
+          });
+        }
+      }
+    },
+    [reportCheat, setAcNoticeSafe]
+  );
+
+  // Background interval fallback so mobile screen-lock listening still verifies ayat honestly
+  useEffect(() => {
+    if (!isPlaying) return;
+    const id = window.setInterval(() => {
+      const audio = audioRef.current;
+      if (audio && !audio.paused) {
+        sampleAudioAntiCheat(audio, false);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isPlaying, sampleAudioAntiCheat]);
 
   // Responsive listener
   useEffect(() => {
@@ -459,6 +703,7 @@ export function MushafView({
       singlePlayRef.current.stopAtMs > 0 &&
       nowMs >= singlePlayRef.current.stopAtMs
     ) {
+      sampleAudioAntiCheat(audio, true);
       audio.pause();
       setSinglePlayAyat({ active: false, ayatNo: null, stopAtMs: 0 });
       clearTartilDomHighlights();
@@ -471,8 +716,10 @@ export function MushafView({
       const endTiming = timingData.timings[lp.to];
       const startTiming = timingData.timings[lp.from];
       if (endTiming && startTiming && nowMs >= endTiming.timestampTo - 80) {
+        sampleAudioAntiCheat(audio, true);
         if (lp.maxRepeats === 0 || lp.currentCount + 1 < lp.maxRepeats) {
           setLoopConfig((prev) => ({ ...prev, currentCount: prev.currentCount + 1 }));
+          acExpectedJumpRef.current = true;
           audio.currentTime = Math.max(0, startTiming.timestampFrom / 1000);
           rafRef.current = requestAnimationFrame(updateTartilFrame);
           return;
@@ -485,21 +732,8 @@ export function MushafView({
       }
     }
 
-    // Murottal listening time tracking (every ~5s)
-    const nowWall = Date.now();
-    if (lastStatTickRef.current === 0) {
-      lastStatTickRef.current = nowWall;
-    } else if (nowWall - lastStatTickRef.current >= 5000) {
-      const deltaSec = Math.round((nowWall - lastStatTickRef.current) / 1000);
-      lastStatTickRef.current = nowWall;
-      if (deltaSec > 0 && deltaSec <= 15) {
-        onMurottalTick(deltaSec, {
-          kind: 'surah',
-          surahNo: surahRef.current?.nomor,
-          ayatNo: activeAyatNoRef.current || undefined,
-        });
-      }
-    }
+    // Anti-cheat verified listening & murottal tracking
+    sampleAudioAntiCheat(audio, false);
 
     // Find current ayat timing
     if (timingData?.verseBounds?.length) {
@@ -643,25 +877,21 @@ export function MushafView({
     }
 
     rafRef.current = requestAnimationFrame(updateTartilFrame);
-  }, [clearTartilDomHighlights, onMurottalTick, onToast]);
+  }, [clearTartilDomHighlights, onToast, sampleAudioAntiCheat]);
 
   const stopRaf = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (lastStatTickRef.current > 0) {
-      const delta = Math.round((Date.now() - lastStatTickRef.current) / 1000);
-      lastStatTickRef.current = 0;
-      if (delta > 0 && delta <= 15) {
-        onMurottalTick(delta, {
-          kind: 'surah',
-          surahNo: surahRef.current?.nomor,
-          ayatNo: activeAyatNoRef.current || undefined,
-        });
-      }
+    const audio = audioRef.current;
+    if (audio && acLastWallMsRef.current > 0) {
+      sampleAudioAntiCheat(audio, false);
     }
-  }, [onMurottalTick]);
+    acLastWallMsRef.current = 0;
+    acLastAudioSecRef.current = -1;
+    lastStatTickRef.current = 0;
+  }, [sampleAudioAntiCheat]);
 
   useEffect(() => {
     return () => {
@@ -765,7 +995,21 @@ export function MushafView({
     if (audio && timing) {
       setActiveAyatNo(next);
       setSinglePlayAyat({ active: false, ayatNo: null, stopAtMs: 0 });
+      acAyatHeardMsRef.current = 0;
+      acCurrentAyatRef.current = null;
+      if (dir === 1 && !audio.paused) {
+        acSeekBlockUntilRef.current = Date.now() + 1200;
+        reportCheat(
+          'seek',
+          'Loncat ayat terdeteksi — ayat yang dilewati tidak dihitung untuk quest',
+          8000
+        );
+      } else {
+        acExpectedJumpRef.current = true;
+      }
       audio.currentTime = Math.max(0, timing.timestampFrom / 1000);
+      acLastAudioSecRef.current = audio.currentTime;
+      acTickAudioStartRef.current = audio.currentTime;
       goToAyat(next);
       if (audio.paused) {
         audio.play().catch(() => {});
@@ -1321,23 +1565,84 @@ export function MushafView({
         muted={clampedVolume === 0}
         onPlay={() => {
           announceAudioPlay('mushaf');
-          if (audioRef.current) audioRef.current.volume = clampedVolume;
-          setIsPlaying(true);
+          if (audioRef.current) {
+            audioRef.current.volume = clampedVolume;
+            acLastAudioSecRef.current = audioRef.current.currentTime;
+            acTickAudioStartRef.current = audioRef.current.currentTime;
+          }
+          acLastWallMsRef.current = Date.now();
           lastStatTickRef.current = Date.now();
+          setIsPlaying(true);
           stopRaf();
+          acLastWallMsRef.current = Date.now();
+          if (audioRef.current) {
+            acLastAudioSecRef.current = audioRef.current.currentTime;
+            acTickAudioStartRef.current = audioRef.current.currentTime;
+          }
           rafRef.current = requestAnimationFrame(updateTartilFrame);
         }}
         onPause={() => {
           setIsPlaying(false);
           stopRaf();
         }}
+        onSeeking={(e) => {
+          const el = e.currentTarget;
+          const prevSec = acLastAudioSecRef.current;
+          const nextSec = el.currentTime;
+          if (prevSec >= 0 && nextSec - prevSec > 2.2 && !acExpectedJumpRef.current) {
+            acAyatHeardMsRef.current = 0;
+            acCurrentAyatRef.current = null;
+            acSeekBlockUntilRef.current = Date.now() + 1200;
+            reportCheat(
+              'seek',
+              'Loncatan audio terdeteksi — ayat yang dilewati tidak dihitung untuk quest',
+              8000
+            );
+          } else {
+            acAyatHeardMsRef.current = 0;
+            acCurrentAyatRef.current = null;
+          }
+          acLastAudioSecRef.current = nextSec;
+          acTickAudioStartRef.current = nextSec;
+          acLastWallMsRef.current = Date.now();
+          lastStatTickRef.current = Date.now();
+          acExpectedJumpRef.current = false;
+        }}
+        onRateChange={(e) => {
+          const rate = e.currentTarget.playbackRate || 1;
+          if (rate > 1.26 && !e.currentTarget.paused) {
+            reportCheat(
+              'speed',
+              'Kecepatan di atas 1.25x terdeteksi — tidak dihitung untuk quest',
+              12000
+            );
+          } else if (rate <= 1.26 && acNoticeRef.current === 'speed') {
+            setAcNoticeSafe(null);
+          }
+        }}
+        onVolumeChange={(e) => {
+          const el = e.currentTarget;
+          if ((el.muted || el.volume <= 0.05) && !el.paused) {
+            reportCheat(
+              'muted',
+              'Audio dibisukan — progres quest dijeda agar tetap jujur',
+              12000
+            );
+          } else if (!el.muted && el.volume > 0.05 && acNoticeRef.current === 'muted') {
+            setAcNoticeSafe(null);
+          }
+        }}
         onTimeUpdate={(e) => {
-          setCurrentTime((e.target as HTMLAudioElement).currentTime);
+          const el = e.target as HTMLAudioElement;
+          setCurrentTime(el.currentTime);
         }}
         onLoadedMetadata={(e) => {
           setDuration((e.target as HTMLAudioElement).duration || 0);
         }}
         onEnded={() => {
+          if (audioRef.current) {
+            sampleAudioAntiCheat(audioRef.current, true);
+          }
           setIsPlaying(false);
           stopRaf();
           clearTartilDomHighlights();
@@ -2021,6 +2326,18 @@ export function MushafView({
       {!isFullscreen && (
         <div className="shrink-0 bg-[var(--surface-strong)] border-t border-[var(--border-subtle)] px-3 sm:px-4 pt-1.5 pb-2 z-30 space-y-1.5">
         <div className="max-w-[1280px] mx-auto flex flex-col gap-1.5">
+          {acNotice && (
+            <div className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-500/12 border border-amber-500/30 px-2.5 py-1 text-[10.5px] font-bold text-amber-800 dark:text-amber-200">
+              <Shield className="w-3 h-3 shrink-0" />
+              <span className="truncate">
+                {acNotice === 'muted'
+                  ? 'Audio dibisukan — progres quest dijeda'
+                  : acNotice === 'speed'
+                    ? 'Kecepatan > 1.25x tidak dihitung untuk quest'
+                    : 'Loncatan audio terdeteksi — ayat dilewati tidak dihitung'}
+              </span>
+            </div>
+          )}
           {/* Thin Seek Bar Row */}
           <div className="flex items-center gap-2">
             <span className="text-[10.5px] font-bold text-[var(--ink-muted)] tabular-nums shrink-0">
@@ -2034,8 +2351,23 @@ export function MushafView({
               value={currentTime}
               onChange={(e) => {
                 const val = Number(e.target.value);
+                const prev = audioRef.current?.currentTime ?? currentTime;
                 setCurrentTime(val);
-                if (audioRef.current) audioRef.current.currentTime = val;
+                if (audioRef.current) {
+                  if (val - prev > 2.2) {
+                    acAyatHeardMsRef.current = 0;
+                    acCurrentAyatRef.current = null;
+                    acSeekBlockUntilRef.current = Date.now() + 1200;
+                    reportCheat(
+                      'seek',
+                      'Loncatan audio terdeteksi — ayat yang dilewati tidak dihitung untuk quest',
+                      8000
+                    );
+                  } else {
+                    acExpectedJumpRef.current = true;
+                  }
+                  audioRef.current.currentTime = val;
+                }
               }}
               className="lentera-range flex-1 min-w-[48px] h-1 cursor-pointer"
               aria-label="Posisi audio murottal"

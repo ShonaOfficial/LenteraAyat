@@ -41,6 +41,7 @@ import {
   getNextDailyResetMs,
   getNextWeeklyResetMs,
   getQuestCurrentValue,
+  getQuestMissingAyatNumbers,
   getQuestUnlockMs,
   isQuestClaimed,
   isQuestTimeLocked,
@@ -178,10 +179,17 @@ export function QuestView({
         const unlockMs = locked ? getQuestUnlockMs(def, nowDate) : 0;
         const completed = current >= def.target;
         const pct = Math.max(0, Math.min(100, Math.round((current / Math.max(1, def.target)) * 100)));
-        return { def, current, claimed, locked, unlockMs, completed, pct };
+        const missingAyat = getQuestMissingAyatNumbers(def, metrics);
+        return { def, current, claimed, locked, unlockMs, completed, pct, missingAyat };
       }),
     [activeDefs, metrics, questState, nowDate]
   );
+
+  const todayCheatFlags = questState.dailyCheatFlags?.[metrics.todayKey];
+  const todayCheatCount =
+    (todayCheatFlags?.seeks || 0) +
+    (todayCheatFlags?.speedHacks || 0) +
+    (todayCheatFlags?.mutedBlocks || 0);
 
   const claimable = useMemo(
     () => enrichedQuests.filter((q) => q.completed && !q.claimed && !q.locked),
@@ -271,14 +279,18 @@ export function QuestView({
   };
 
   const renderQuestCard = (row: (typeof enrichedQuests)[number]) => {
-    const { def, current, claimed, locked, unlockMs, completed, pct } = row;
+    const { def, current, claimed, locked, unlockMs, completed, pct, missingAyat } = row;
     const cat = CATEGORY_META[def.category] || CATEGORY_META.murottal;
     const Icon = cat.Icon;
     const clampedCurrent = Math.min(current, def.target);
     const canClaim = completed && !claimed && !locked;
-    const scheduleText = def.isCustom ? formatQuestScheduleLabel(def) : '';
+    const scheduleText = def.isCustom || def.autoSchedule ? formatQuestScheduleLabel(def) : '';
     const startTimeLabel = formatQuestStartTimeLabel(def.startTime);
     const unlockCountdown = locked && unlockMs > 0 ? formatQuestCountdown(unlockMs) : '';
+    const hasMissingAyat =
+      Boolean(def.requireFullSurah) && !completed && !claimed && current > 0 && missingAyat.length > 0;
+    const firstMissingAyat = hasMissingAyat ? missingAyat[0] : undefined;
+    const unitLabel = def.requireFullSurah ? ' ayat' : '';
 
     return (
       <article
@@ -348,6 +360,15 @@ export function QuestView({
                   </span>
                 </>
               )}
+              {def.requireFullSurah && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-300 font-bold">
+                    <ShieldCheck className="w-3 h-3" />
+                    Anti-Curang
+                  </span>
+                </>
+              )}
             </div>
 
             <p className="text-[11.5px] text-[var(--ink-muted)] leading-relaxed">
@@ -357,6 +378,12 @@ export function QuestView({
                   }`
                 : def.desc}
             </p>
+            {hasMissingAyat && (
+              <p className="text-[10.5px] font-semibold text-amber-800 dark:text-amber-300 leading-snug">
+                Ayat belum terverifikasi: {missingAyat.slice(0, 6).join(', ')}
+                {missingAyat.length > 6 ? `, +${missingAyat.length - 6} lainnya` : ''}
+              </p>
+            )}
           </div>
         </div>
 
@@ -379,8 +406,8 @@ export function QuestView({
             <div className="flex items-center justify-between gap-2 text-[10.5px]">
               <span className="font-bold text-[var(--ink-muted)] tabular-nums">
                 {locked
-                  ? `Target: ${formatQuestUnitValue(def.target, def.unit)}`
-                  : `${formatQuestUnitValue(clampedCurrent, def.unit)} / ${formatQuestUnitValue(def.target, def.unit)}`}
+                  ? `Target: ${formatQuestUnitValue(def.target, def.unit)}${unitLabel}`
+                  : `${formatQuestUnitValue(clampedCurrent, def.unit)}${unitLabel} / ${formatQuestUnitValue(def.target, def.unit)}${unitLabel}`}
               </span>
               <span className="font-extrabold text-[var(--primary-ink)] tabular-nums">
                 {locked ? (
@@ -421,10 +448,16 @@ export function QuestView({
             ) : (
               <button
                 type="button"
-                onClick={() => handleGoAction(def)}
+                onClick={() => {
+                  if (firstMissingAyat && def.targetSurah && onOpenSurah) {
+                    onOpenSurah(def.targetSurah, firstMissingAyat);
+                  } else {
+                    handleGoAction(def);
+                  }
+                }}
                 className="la-soft-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[11px] font-bold text-[var(--ink)] hover:text-[var(--primary-ink)] cursor-pointer transition"
               >
-                {getActionLabel(def)}
+                {firstMissingAyat ? `Lanjut Ayat ${firstMissingAyat}` : getActionLabel(def)}
               </button>
             )}
           </div>
@@ -584,6 +617,17 @@ export function QuestView({
                 </p>
               </div>
             </div>
+
+            {todayCheatCount > 0 && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+                <p className="leading-snug">
+                  Sistem anti-curang menjeda progres hari ini ({todayCheatFlags?.seeks || 0} loncat,{' '}
+                  {todayCheatFlags?.speedHacks || 0} kecepatan &gt; 1.25x, {todayCheatFlags?.mutedBlocks || 0} audio bisu).
+                  Dengarkan ayat secara utuh agar terverifikasi otomatis.
+                </p>
+              </div>
+            )}
 
             {/* Expandable Unique Level Frame Gallery */}
             <div className="pt-1 border-t border-[var(--border-subtle)]/70">
