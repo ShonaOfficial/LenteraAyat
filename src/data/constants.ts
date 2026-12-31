@@ -31,6 +31,7 @@ export const STORAGE_KEYS = {
   MUROTTAL_STATS: 'mushaf_murottal_stats_v1',
   BEKAM_LOG: 'mushaf_bekam_log_v1',
   BEKAM_PREFS: 'mushaf_bekam_prefs_v1',
+  QUEST_STATE: 'mushaf_quest_state_v1',
 } as const;
 
 export const TOTAL_QURAN_AYAT = 6236;

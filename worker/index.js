@@ -1351,6 +1351,51 @@ function sanitizeCommunityConfig(raw) {
   };
 }
 
+const DEFAULT_LEVELING = {
+  enabled: true,
+  maxLevel: 100,
+  baseXp: 100,
+  stepXp: 35,
+};
+
+function sanitizeLevelingConfig(raw) {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const rawMax = Number(obj.maxLevel);
+  const rawBase = Number(obj.baseXp);
+  const rawStep = Number(obj.stepXp);
+  return {
+    enabled: obj.enabled !== false,
+    maxLevel: Number.isFinite(rawMax)
+      ? Math.max(10, Math.min(1000, Math.floor(rawMax)))
+      : DEFAULT_LEVELING.maxLevel,
+    baseXp: Number.isFinite(rawBase)
+      ? Math.max(20, Math.min(5000, Math.floor(rawBase)))
+      : DEFAULT_LEVELING.baseXp,
+    stepXp: Number.isFinite(rawStep)
+      ? Math.max(0, Math.min(1000, Math.floor(rawStep)))
+      : DEFAULT_LEVELING.stepXp,
+  };
+}
+
+function extractXpFromPrefs(prefs) {
+  if (!prefs || typeof prefs !== 'object') return 0;
+  const q = prefs.questState;
+  if (!q || typeof q !== 'object') return 0;
+  return Math.max(0, Math.floor(Number(q.totalXp || 0)));
+}
+
+function computeLevelFromXp(rawXp, cfg) {
+  let level = 1;
+  let remaining = Math.max(0, Math.floor(Number(rawXp) || 0));
+  while (level < cfg.maxLevel) {
+    const need = cfg.baseXp + (level - 1) * cfg.stepXp;
+    if (remaining < need) break;
+    remaining -= need;
+    level += 1;
+  }
+  return level;
+}
+
 function isSafeAvatarUrl(raw) {
   const val = String(raw || '').trim();
   if (!val) return '';
@@ -1891,6 +1936,7 @@ async function readAppConfig(db) {
     menuOrder: sanitizeMenuOrder(map.get('menuOrder')),
     seo: sanitizeSeoConfig(map.get('seo')),
     community: sanitizeCommunityConfig(map.get('community')),
+    leveling: sanitizeLevelingConfig(map.get('leveling')),
     publisher: sanitizePublisherConfig(map.get('publisher')),
     qr: toPublicQrConfig(map.get('qr')),
   };
@@ -3316,7 +3362,7 @@ async function handleApi(request, env, path) {
       const [progRow, friendsRow, commentsRow, itemLikesRow, commentLikesRow, customDzikirRow, postsRow] =
         await Promise.all([
           env.DB.prepare(
-            'SELECT bookmarks_json, last_read_json, tasbih_json, murotal_json, murotal_seconds FROM la_user_progress WHERE user_id = ? LIMIT 1'
+            'SELECT bookmarks_json, last_read_json, tasbih_json, murotal_json, prefs_json, murotal_seconds FROM la_user_progress WHERE user_id = ? LIMIT 1'
           ).bind(targetId).first(),
           env.DB.prepare(
             `SELECT COUNT(*) AS cnt FROM la_friendships WHERE status = 'accepted' AND (requester_id = ? OR addressee_id = ?)`
@@ -3363,6 +3409,15 @@ async function handleApi(request, env, path) {
             }
           : null;
 
+      const prefsObj = safeJsonParse(progRow?.prefs_json, {});
+      const lvlRow = await env.DB.prepare('SELECT value_json FROM la_app_settings WHERE key = ? LIMIT 1')
+        .bind('leveling')
+        .first()
+        .catch(() => null);
+      const levelingCfg = sanitizeLevelingConfig(safeJsonParse(lvlRow?.value_json, null));
+      const xp = extractXpFromPrefs(prefsObj);
+      const level = computeLevelFromXp(xp, levelingCfg);
+
       stats = {
         totalDzikir: Math.max(0, Number(tasbihObj?.lifetimeTotal || 0)),
         murotalSeconds: Math.max(
@@ -3376,6 +3431,8 @@ async function handleApi(request, env, path) {
         likesGivenCount: Number(itemLikesRow?.cnt || 0) + Number(commentLikesRow?.cnt || 0),
         customDzikirCount: Number(customDzikirRow?.cnt || 0),
         postsCount: Number(postsRow?.cnt || 0),
+        xp,
+        level,
       };
     }
 
@@ -4640,9 +4697,16 @@ async function handleApi(request, env, path) {
       const dzikirRow = await env.DB.prepare(
         'SELECT COUNT(*) AS cnt FROM la_custom_dzikir'
       ).first();
+      const [config, qrStored, submissions, commentReports, profileReports] = await Promise.all([
+        readAppConfig(env.DB),
+        readQrStoredConfig(env.DB),
+        listSubmissionsFromDb(env.DB),
+        listCommentReportsDb(env.DB),
+        listProfileReportsDb(env.DB),
+      ]);
       const usersRes = await env.DB.prepare(
         `SELECT u.id, u.email, u.name, u.picture, u.created_at, u.updated_at,
-                p.bookmarks_json, p.tasbih_json, p.murotal_seconds, p.updated_at AS progress_updated_at,
+                p.bookmarks_json, p.tasbih_json, p.prefs_json, p.murotal_seconds, p.updated_at AS progress_updated_at,
                 m.comment_ban_until, m.dm_ban_until, m.ban_reason
          FROM la_users u
          LEFT JOIN la_user_progress p ON p.user_id = u.id
@@ -4651,9 +4715,12 @@ async function handleApi(request, env, path) {
          LIMIT 200`
       ).all();
 
+      const levelingCfg = sanitizeLevelingConfig(config.leveling);
       const users = (usersRes.results || []).map((r) => {
         const bookmarks = safeJsonParse(r.bookmarks_json, []);
         const tasbih = safeJsonParse(r.tasbih_json, null);
+        const prefsObj = safeJsonParse(r.prefs_json, {});
+        const xp = extractXpFromPrefs(prefsObj);
         return {
           id: String(r.id),
           email: String(r.email || ''),
@@ -4664,19 +4731,13 @@ async function handleApi(request, env, path) {
           bookmarkCount: Array.isArray(bookmarks) ? bookmarks.length : 0,
           totalDzikir: Number(tasbih?.lifetimeTotal || 0),
           murotalSeconds: Number(r.murotal_seconds || 0),
+          xp,
+          level: computeLevelFromXp(xp, levelingCfg),
           commentBanUntil: Number(r.comment_ban_until || 0),
           dmBanUntil: Number(r.dm_ban_until || 0),
           banReason: String(r.ban_reason || ''),
         };
       });
-
-      const [config, qrStored, submissions, commentReports, profileReports] = await Promise.all([
-        readAppConfig(env.DB),
-        readQrStoredConfig(env.DB),
-        listSubmissionsFromDb(env.DB),
-        listCommentReportsDb(env.DB),
-        listProfileReportsDb(env.DB),
-      ]);
       return jsonResponse(request, {
         ok: true,
         globalStats,
@@ -4822,6 +4883,21 @@ async function handleApi(request, env, path) {
         autoNotes.push({
           title: 'Pengaturan Komunitas & Moderasi Diperbarui',
           desc: `Komentar: ${cleanComm.commentsEnabled ? 'Aktif' : 'Dikunci'} · Chat Langsung: ${cleanComm.dmEnabled ? 'Aktif' : 'Dikunci'} · Hapus otomatis chat: ${cleanComm.chatAutoDelete}.`,
+        });
+      }
+
+      if (body.leveling && typeof body.leveling === 'object') {
+        const cleanLvl = sanitizeLevelingConfig(body.leveling);
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO la_app_settings (key, value_json, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+          ).bind('leveling', JSON.stringify(cleanLvl), now)
+        );
+        autoNotes.push({
+          title: 'Pengaturan Quest & Level Diperbarui',
+          desc: `Status: ${cleanLvl.enabled ? 'Aktif' : 'Nonaktif'} · Level Maksimal: ${cleanLvl.maxLevel} · XP Dasar: ${cleanLvl.baseXp}.`,
         });
       }
 

@@ -5,6 +5,7 @@ import {
   DEFAULT_QR_CONFIG,
   DEFAULT_SEO_CONFIG,
 } from '../data/constants';
+import { sanitizeLevelingConfig } from './quests';
 import type {
   AdminOverviewData,
   AppAnnouncement,
@@ -12,6 +13,7 @@ import type {
   AppCommunityConfig,
   AppConfig,
   AppDoaItem,
+  AppLevelingConfig,
   AppMemorialConfig,
   AppMenuItemConfig,
   AppNotification,
@@ -355,6 +357,7 @@ export async function fetchAppConfig(): Promise<AppConfig | null> {
       menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
       seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
       community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
+      leveling: sanitizeLevelingConfig(data.leveling),
       publisher: mergePublisherConfig(data.publisher),
       qr,
     };
@@ -394,6 +397,7 @@ export async function fetchAdminOverview(token: string): Promise<AdminOverviewDa
     menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
     seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
     community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
+    leveling: sanitizeLevelingConfig(data.leveling),
     publisher: mergePublisherConfig(data.publisher),
     qr: { ...DEFAULT_QR_CONFIG, ...(data.qr || {}) },
     submissions: Array.isArray(data.submissions) ? data.submissions : [],
@@ -413,6 +417,7 @@ export async function saveAdminSettings(
     menuOrder?: AppMenuItemConfig[];
     seo?: AppSeoConfig;
     community?: AppCommunityConfig;
+    leveling?: AppLevelingConfig;
     publisher?: AppPublisherConfig;
     qr?: AppQrConfigInput;
   }
@@ -449,6 +454,7 @@ export async function saveAdminSettings(
     menuOrder: Array.isArray(data.menuOrder) ? data.menuOrder : [],
     seo: { ...DEFAULT_SEO_CONFIG, ...(data.seo || {}) },
     community: { ...DEFAULT_COMMUNITY_CONFIG, ...(data.community || {}) },
+    leveling: sanitizeLevelingConfig(data.leveling),
     publisher: mergePublisherConfig(data.publisher),
     qr,
   };

@@ -24,6 +24,7 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
+  Trophy,
   User,
   X,
 } from 'lucide-react';
@@ -55,6 +56,7 @@ interface SidebarProps {
   onOpenLogin: () => void;
   unreadDm?: number;
   unreadNotif?: number;
+  claimableQuests?: number;
   onOpenInbox?: () => void;
   onOpenNotifications?: () => void;
   onOpenSearch?: () => void;
@@ -168,6 +170,7 @@ export function Sidebar({
   onOpenLogin,
   unreadDm = 0,
   unreadNotif = 0,
+  claimableQuests = 0,
   onOpenInbox,
   onOpenNotifications,
   onOpenSearch,
@@ -403,6 +406,17 @@ export function Sidebar({
                 subtitle="Grafik & progres khatam"
                 icon={<BarChart3 className="w-4 h-4" strokeWidth={2.2} />}
                 onClick={() => handlePick(() => onSelectTab('statistik'))}
+              />
+              <NavRow
+                active={activeTab === 'quest'}
+                menuId="quest"
+                title="Quest & Level"
+                subtitle="XP harian, mingguan & level"
+                badge={claimableQuests > 0 ? String(claimableQuests) : undefined}
+                badgeTone="new"
+                pulseBadge={claimableQuests > 0}
+                icon={<Trophy className="w-4 h-4" strokeWidth={2.2} />}
+                onClick={() => handlePick(() => onSelectTab('quest'))}
               />
               <NavRow
                 active={activeTab === 'inbox'}

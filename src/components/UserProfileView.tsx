@@ -29,6 +29,7 @@ import {
   Shield,
   Sparkles,
   Trash2,
+  Trophy,
   Upload,
   User,
   UserCheck,
@@ -42,6 +43,7 @@ import { ProfileQrModal } from './modals/ProfileQrModal';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
 import { ShareChoiceModal } from './modals/ShareChoiceModal';
 import type {
+  AppLevelingConfig,
   CloudAuth,
   CloudUser,
   DzikirItem,
@@ -82,6 +84,7 @@ import {
   updateUserPhotoPrivacy,
 } from '../utils/cloudSync';
 import { formatDurationCompact } from '../utils/helpers';
+import { computeLevelProgress, DEFAULT_LEVELING_CONFIG } from '../utils/quests';
 
 const REPORT_REASONS = [
   'Nama atau foto profil tidak pantas',
@@ -104,9 +107,12 @@ interface UserProfileViewProps {
   replyInitialCount?: number;
   commentLoadMoreStep?: number;
   focusPostId?: string | null;
+  levelingConfig?: AppLevelingConfig;
+  selfTotalXp?: number;
   onBack: () => void;
   onStartMessage: (profile: PublicUserProfile) => void;
   onOpenSettings: (subTab?: 'stats' | 'friends' | 'blocked') => void;
+  onOpenQuest?: () => void;
   onOpenAyatInMushaf: (surahNo: number, ayatNo: number) => void;
   onOpenSocialItem: (kind: 'doa' | 'dzikir', itemId: string) => void;
   onOpenUserProfile?: (profile: PublicUserProfile) => void;
@@ -146,9 +152,12 @@ export function UserProfileView({
   replyInitialCount,
   commentLoadMoreStep,
   focusPostId = null,
+  levelingConfig,
+  selfTotalXp = 0,
   onBack,
   onStartMessage,
   onOpenSettings,
+  onOpenQuest,
   onOpenAyatInMushaf,
   onOpenSocialItem,
   onOpenUserProfile,
@@ -987,6 +996,15 @@ export function UserProfileView({
                         Profil Anda
                       </span>
                     )}
+                    {!statsHiddenByPrivacy && !blockedMe && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-700 dark:text-amber-300 border border-amber-400/45 tabular-nums">
+                        <Trophy className="w-3 h-3" />
+                        Lv. {computeLevelProgress(
+                          isSelf ? Math.max(selfTotalXp, Number(detail?.stats?.xp || 0)) : Number(detail?.stats?.xp || 0),
+                          levelingConfig || DEFAULT_LEVELING_CONFIG
+                        ).level}
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-[var(--ink-muted)] mt-1 inline-flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5" />
@@ -1124,6 +1142,75 @@ export function UserProfileView({
                 )}
               </div>
             </div>
+
+            {/* Level & XP Progress Strip */}
+            {!statsHiddenByPrivacy && !blockedMe && (() => {
+              const lvlCfg = levelingConfig || DEFAULT_LEVELING_CONFIG;
+              const resolvedXp = isSelf
+                ? Math.max(selfTotalXp, Number(detail?.stats?.xp || 0))
+                : Number(detail?.stats?.xp || 0);
+              const lvlInfo = computeLevelProgress(resolvedXp, lvlCfg);
+              return (
+                <div className="mt-4 rounded-2xl border border-amber-400/35 bg-[var(--surface)]/80 px-3.5 py-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-xs font-black border border-amber-300/70 shadow-sm tabular-nums"
+                        style={{
+                          background: 'linear-gradient(145deg, #d97706 0%, #f59e0b 55%, #b45309 100%)',
+                          color: '#fffbeb',
+                        }}
+                      >
+                        {lvlInfo.level}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[var(--ink)] leading-tight flex items-center gap-1.5 flex-wrap">
+                          <span>Level {lvlInfo.level}</span>
+                          <span className="text-[10.5px] font-bold text-amber-600 dark:text-amber-300">
+                            · {lvlInfo.title}
+                          </span>
+                        </p>
+                        <p className="text-[10.5px] text-[var(--ink-muted)] tabular-nums mt-0.5">
+                          Total {lvlInfo.totalXp.toLocaleString('id-ID')} XP · Maks. Lv. {lvlInfo.maxLevel}
+                        </p>
+                      </div>
+                    </div>
+
+                    {isSelf && onOpenQuest && (
+                      <button
+                        type="button"
+                        onClick={onOpenQuest}
+                        className="inline-flex items-center gap-1 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-700 dark:text-amber-200 px-2.5 py-1.5 text-[11px] font-bold cursor-pointer transition shrink-0"
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        Quest &amp; XP
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="h-2.5 rounded-full bg-black/15 dark:bg-white/10 overflow-hidden p-[1px]">
+                      <div
+                        className="h-full rounded-full transition-all duration-500 bg-gradient-to-r from-emerald-500 via-teal-400 to-amber-400"
+                        style={{ width: `${Math.max(2, lvlInfo.progressPct)}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                      <span className="font-bold text-[var(--ink-muted)] tabular-nums">
+                        {lvlInfo.isMaxLevel
+                          ? 'Level Maksimal Tercapai!'
+                          : `${lvlInfo.currentLevelXp.toLocaleString('id-ID')} / ${lvlInfo.nextLevelXp.toLocaleString('id-ID')} XP`}
+                      </span>
+                      <span className="font-bold text-[var(--primary-ink)] tabular-nums">
+                        {lvlInfo.isMaxLevel
+                          ? `Lv. ${lvlInfo.maxLevel}`
+                          : `${lvlInfo.progressPct}% menuju Lv. ${lvlInfo.level + 1}`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Inline Avatar / Cover Photo Editor Panel (Self only) */}
             {isSelf && photoEditorTarget && (

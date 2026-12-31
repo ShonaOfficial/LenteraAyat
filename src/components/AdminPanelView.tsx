@@ -37,6 +37,7 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
+  Trophy,
   Unlock,
   UserCog,
   Users,
@@ -61,6 +62,13 @@ import {
   MEMORIAL_INFO,
 } from '../data/constants';
 import { hasEmbeddedCenterLogo } from '../utils/qrVisual';
+import {
+  DEFAULT_LEVELING_CONFIG,
+  QUEST_DEFINITIONS,
+  sanitizeLevelingConfig,
+  totalXpForLevel,
+  xpRequiredForLevel,
+} from '../utils/quests';
 import type {
   AdminOverviewData,
   AppAnnouncement,
@@ -68,6 +76,7 @@ import type {
   AppCommunityConfig,
   AppConfig,
   AppDoaItem,
+  AppLevelingConfig,
   AppMemorialConfig,
   AppMenuItemConfig,
   AppPublisherConfig,
@@ -128,6 +137,7 @@ interface AdminPanelViewProps {
 type AdminSection =
   | 'overview'
   | 'community'
+  | 'leveling'
   | 'menu'
   | 'announcement'
   | 'doa'
@@ -225,6 +235,11 @@ export function AdminPanelView({
   // Community lock & username quota state
   const [community, setCommunity] = useState<AppCommunityConfig>({
     ...DEFAULT_COMMUNITY_CONFIG,
+  });
+
+  // Leveling & Quest config state
+  const [leveling, setLeveling] = useState<AppLevelingConfig>({
+    ...DEFAULT_LEVELING_CONFIG,
   });
 
   // User rename / reset-avatar modal state
@@ -410,6 +425,7 @@ export function AdminPanelView({
       setEditingDoaId(null);
       setEditingSubId(null);
       if (res.community) setCommunity({ ...DEFAULT_COMMUNITY_CONFIG, ...res.community });
+      if (res.leveling) setLeveling(sanitizeLevelingConfig(res.leveling));
       if (res.support) setSupport({ ...DEFAULT_SUPPORT_CONFIG, ...res.support });
       if (res.memorial) setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...res.memorial });
       if (res.seo) setSeo({ ...DEFAULT_SEO_CONFIG, ...res.seo });
@@ -1409,6 +1425,7 @@ export function AdminPanelView({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {[
             { id: 'overview' as AdminSection, label: 'Ringkasan & Pengguna', Icon: Users },
+            { id: 'leveling' as AdminSection, label: 'Level & Quest', Icon: Trophy },
             { id: 'community' as AdminSection, label: 'Moderasi & Batas', Icon: ShieldAlert },
             { id: 'menu' as AdminSection, label: 'Menu & Label', Icon: LayoutList },
             { id: 'doa' as AdminSection, label: 'Doa & Dzikir', Icon: BookOpenText },
@@ -1577,8 +1594,11 @@ export function AdminPanelView({
                               <div className="min-w-0">
                                 <p className="font-bold text-[var(--ink)] truncate">{u.name}</p>
                                 <p className="text-[11px] text-[var(--ink-muted)] truncate">{u.email}</p>
-                                {(commentBanActive || dmBanActive) && (
                                   <div className="flex flex-wrap gap-1 mt-1">
+                                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-800 dark:text-amber-200 border border-amber-400/40 tabular-nums">
+                                      <Trophy className="w-2.5 h-2.5" />
+                                      Lv. {u.level || 1} · {(u.xp || 0).toLocaleString('id-ID')} XP
+                                    </span>
                                     {commentBanActive && (
                                       <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
                                         <Ban className="w-2.5 h-2.5" />
@@ -1592,7 +1612,6 @@ export function AdminPanelView({
                                       </span>
                                     )}
                                   </div>
-                                )}
                               </div>
                             </div>
                           </td>
@@ -1663,6 +1682,214 @@ export function AdminPanelView({
               </div>
             )}
           </section>
+        )}
+
+        {/* LEVELING & QUEST CONFIG */}
+        {section === 'leveling' && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!cloudAuth.token) return;
+              setSaving(true);
+              try {
+                const clean = sanitizeLevelingConfig(leveling);
+                const updated = await saveAdminSettings(cloudAuth.token, { leveling: clean });
+                onConfigUpdated(updated);
+                if (updated.leveling) setLeveling(sanitizeLevelingConfig(updated.leveling));
+                onToast(`Pengaturan Level disimpan (Maks. Level ${clean.maxLevel})`);
+              } catch (err) {
+                onToast(extractApiErrorMessage(err, 'Gagal menyimpan pengaturan level'));
+              } finally {
+                setSaving(false);
+              }
+            }}
+            className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-5"
+            style={{ boxShadow: 'var(--shadow-card)' }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[var(--primary-ink)] flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-amber-500" />
+                  Pengaturan Level &amp; Quest Pengguna
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  Atur batas level maksimal (bawaan Level 1–100, dapat dinaikkan kapan saja hingga Level 1.000) serta kebutuhan XP tiap level.
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Menyimpan...' : 'Simpan Pengaturan'}
+              </button>
+            </div>
+
+            {/* Enable Toggle */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-[var(--ink)]">Aktifkan Sistem Quest &amp; Level</p>
+                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  Tampilkan quest harian/mingguan dan progres level XP untuk semua pengguna.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLeveling((p) => ({ ...p, enabled: !p.enabled }))}
+                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition border ${
+                  leveling.enabled
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                    : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/35'
+                }`}
+              >
+                {leveling.enabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            {/* Max Level & Quick Add */}
+            <div className="rounded-2xl border border-amber-400/35 bg-[var(--surface)] p-4 space-y-3">
+              <div className="grid sm:grid-cols-3 gap-3">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-bold text-[var(--ink)]">Level Maksimal</span>
+                  <input
+                    type="number"
+                    min={10}
+                    max={1000}
+                    value={leveling.maxLevel}
+                    onChange={(e) =>
+                      setLeveling((p) => ({
+                        ...p,
+                        maxLevel: Math.max(10, Math.min(1000, Math.floor(Number(e.target.value) || 100))),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-sm font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-bold text-[var(--ink)]">XP Dasar (Lv 1 → 2)</span>
+                  <input
+                    type="number"
+                    min={20}
+                    max={5000}
+                    value={leveling.baseXp}
+                    onChange={(e) =>
+                      setLeveling((p) => ({
+                        ...p,
+                        baseXp: Math.max(20, Math.min(5000, Math.floor(Number(e.target.value) || 100))),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-sm font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-bold text-[var(--ink)]">Kenaikan XP / Level</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000}
+                    value={leveling.stepXp}
+                    onChange={(e) =>
+                      setLeveling((p) => ({
+                        ...p,
+                        stepXp: Math.max(0, Math.min(1000, Math.floor(Number(e.target.value) || 0))),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-sm font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[11px] font-bold text-[var(--ink-muted)] mr-1">
+                  Tambah cepat batas level:
+                </span>
+                {[10, 25, 50].map((inc) => (
+                  <button
+                    key={inc}
+                    type="button"
+                    onClick={() =>
+                      setLeveling((p) => ({
+                        ...p,
+                        maxLevel: Math.min(1000, p.maxLevel + inc),
+                      }))
+                    }
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-amber-400/20 hover:bg-amber-400/30 text-amber-800 dark:text-amber-200 border border-amber-400/40 cursor-pointer transition"
+                  >
+                    +{inc} Level
+                  </button>
+                ))}
+                {[100, 150, 200, 500].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setLeveling((p) => ({ ...p, maxLevel: preset }))}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                      leveling.maxLevel === preset
+                        ? 'bg-[var(--primary)] text-white border-[var(--primary)]'
+                        : 'bg-[var(--surface-strong)] text-[var(--ink-muted)] border-[var(--border-subtle)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Live XP Curve Preview */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5">
+              <p className="text-xs font-extrabold text-[var(--ink)]">
+                Simulasi Kebutuhan XP
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                {Array.from(
+                  new Set([1, 10, 25, 50, 100, leveling.maxLevel].filter((lv) => lv <= leveling.maxLevel))
+                )
+                  .sort((a, b) => a - b)
+                  .map((lv) => (
+                    <div
+                      key={lv}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-2 text-center"
+                    >
+                      <p className="text-[10px] font-bold text-[var(--ink-muted)]">Lv. {lv}</p>
+                      <p className="text-xs font-extrabold text-[var(--primary-ink)] tabular-nums mt-0.5">
+                        {totalXpForLevel(lv, leveling).toLocaleString('id-ID')} XP
+                      </p>
+                      <p className="text-[9.5px] text-[var(--ink-muted)] tabular-nums">
+                        +{xpRequiredForLevel(lv, leveling).toLocaleString('id-ID')}/lv
+                      </p>
+                    </div>
+                  ))}
+              </div>
+            </div>
+
+            {/* Active Quests Reference */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5">
+              <p className="text-xs font-extrabold text-[var(--ink)]">
+                Daftar Quest Aktif ({QUEST_DEFINITIONS.length})
+              </p>
+              <div className="grid sm:grid-cols-2 gap-2">
+                {QUEST_DEFINITIONS.map((q) => (
+                  <div
+                    key={q.id}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[var(--ink)] truncate">{q.title}</p>
+                      <p className="text-[10.5px] text-[var(--ink-muted)] truncate">
+                        {q.period === 'daily' ? 'Harian' : 'Mingguan'} · {q.category.toUpperCase()}
+                      </p>
+                    </div>
+                    <span className="text-[10.5px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-800 dark:text-amber-200 border border-amber-400/40 shrink-0 tabular-nums">
+                      +{q.rewardXp} XP
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </form>
         )}
 
         {/* COMMUNITY LOCK & USERNAME LIMITS */}

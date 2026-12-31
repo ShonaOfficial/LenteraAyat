@@ -18,6 +18,7 @@ export type TabId =
   | 'kisah_nabi'
   | 'kisah_sahabat'
   | 'statistik'
+  | 'quest'
   | 'settings'
   | 'inbox'
   | 'profile'
@@ -439,6 +440,46 @@ export interface AppCommunityConfig {
   commentsLoadMoreStep?: number;
 }
 
+export interface AppLevelingConfig {
+  enabled: boolean;
+  maxLevel: number;
+  baseXp: number;
+  stepXp: number;
+}
+
+export type QuestPeriod = 'daily' | 'weekly';
+export type QuestCategory = 'login' | 'dzikir' | 'murottal';
+
+export interface QuestDefinition {
+  id: string;
+  period: QuestPeriod;
+  category: QuestCategory;
+  title: string;
+  desc: string;
+  target: number;
+  unit: 'count' | 'seconds' | 'days';
+  rewardXp: number;
+}
+
+export interface UserQuestState {
+  totalXp: number;
+  claimedDaily: Record<string, string[]>;
+  claimedWeekly: Record<string, string[]>;
+  loginDays: Record<string, boolean>;
+  updatedAt: number;
+}
+
+export interface LevelProgressInfo {
+  level: number;
+  maxLevel: number;
+  totalXp: number;
+  currentLevelXp: number;
+  nextLevelXp: number;
+  progressPct: number;
+  isMaxLevel: boolean;
+  title: string;
+}
+
 export type PublisherPageId =
   | 'tentang'
   | 'kebijakan-privasi'
@@ -513,6 +554,7 @@ export interface AppConfig {
   menuOrder: AppMenuItemConfig[];
   seo: AppSeoConfig;
   community?: AppCommunityConfig;
+  leveling?: AppLevelingConfig;
   publisher?: AppPublisherConfig;
   qr?: AppQrConfig;
 }
@@ -527,6 +569,8 @@ export interface AdminUserRow {
   bookmarkCount: number;
   totalDzikir: number;
   murotalSeconds: number;
+  xp?: number;
+  level?: number;
   commentBanUntil?: number;
   dmBanUntil?: number;
   banReason?: string;
@@ -611,6 +655,8 @@ export interface UserProfileStats {
   likesGivenCount: number;
   customDzikirCount: number;
   postsCount?: number;
+  xp?: number;
+  level?: number;
 }
 
 export type ProfilePostKind = 'doa' | 'dzikir' | 'ayat';
@@ -777,6 +823,7 @@ export interface AdminOverviewData {
   menuOrder: AppMenuItemConfig[];
   seo: AppSeoConfig;
   community?: AppCommunityConfig;
+  leveling?: AppLevelingConfig;
   publisher?: AppPublisherConfig;
   qr?: AppQrConfig;
   submissions?: DzikirSubmission[];

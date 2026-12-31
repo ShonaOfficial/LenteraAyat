@@ -38,6 +38,7 @@ import { TafsirModal } from './components/modals/TafsirModal';
 import { MushafView } from './components/MushafView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { QiblaView } from './components/QiblaView';
+import { QuestView } from './components/QuestView';
 import { QuranQuizView } from './components/QuranQuizView';
 import { RuqyahMiniPlayer } from './components/RuqyahMiniPlayer';
 import { RuqyahView } from './components/RuqyahView';
@@ -102,9 +103,24 @@ import type {
   ThemeMode,
   TransMode,
   UserPrefs,
+  UserQuestState,
   VerseTiming,
   WordData,
 } from './types';
+import {
+  computeLevelProgress,
+  computeQuestMetrics,
+  countClaimableQuests,
+  DEFAULT_LEVELING_CONFIG,
+  getQuestCurrentValue,
+  isQuestClaimed,
+  mergeQuestStates,
+  QUEST_DEFINITIONS,
+  readQuestState,
+  sanitizeLevelingConfig,
+  sanitizeQuestState,
+  writeQuestState,
+} from './utils/quests';
 import {
   authenticateWithWorker,
   cancelDeleteRequestSubmission,
@@ -345,6 +361,18 @@ export default function App() {
     ...DEFAULT_MUROTTAL,
     ...readJsonStorage<Partial<MurottalStats>>(STORAGE_KEYS.MUROTTAL_STATS, {}),
   }));
+  const [questState, setQuestState] = useState<UserQuestState>(() => {
+    const base = readQuestState();
+    const todayKey = getTodayDateKey();
+    if (!base.loginDays[todayKey]) {
+      return sanitizeQuestState({
+        ...base,
+        loginDays: { ...base.loginDays, [todayKey]: true },
+        updatedAt: Date.now(),
+      });
+    }
+    return base;
+  });
 
   // Cloud auth & global stats
   const [cloudAuth, setCloudAuth] = useState<CloudAuth>(() =>
@@ -385,6 +413,7 @@ export default function App() {
     menuOrder: DEFAULT_MENU_ORDER.map((item) => ({ ...item })),
     seo: { ...DEFAULT_SEO_CONFIG },
     community: { ...DEFAULT_COMMUNITY_CONFIG },
+    leveling: { ...DEFAULT_LEVELING_CONFIG },
     publisher: { ...DEFAULT_PUBLISHER_CONFIG },
     qr: { ...DEFAULT_QR_CONFIG },
   });
@@ -886,6 +915,29 @@ export default function App() {
   useEffect(() => writeJsonStorage(STORAGE_KEYS.CUSTOM_DZIKIR, customDzikir), [customDzikir]);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.TASBIH, tasbih), [tasbih]);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.MUROTTAL_STATS, murottalStats), [murottalStats]);
+  useEffect(() => writeQuestState(questState), [questState]);
+
+  // Mark today's login automatically (and on midnight 00:00 rollover)
+  useEffect(() => {
+    const markTodayLogin = () => {
+      const todayKey = getTodayDateKey();
+      setQuestState((prev) => {
+        if (prev.loginDays[todayKey]) return prev;
+        return sanitizeQuestState({
+          ...prev,
+          loginDays: { ...prev.loginDays, [todayKey]: true },
+          updatedAt: Date.now(),
+        });
+      });
+    };
+    markTodayLogin();
+    const id = window.setInterval(markTodayLogin, 60000);
+    window.addEventListener('focus', markTodayLogin);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', markTodayLogin);
+    };
+  }, []);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.CLOUD_AUTH, cloudAuth), [cloudAuth]);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.GLOBAL_CACHE, globalStats), [globalStats]);
   useEffect(() => {
@@ -1236,6 +1288,7 @@ export default function App() {
     murottalStats,
     khatam,
     prefs,
+    questState,
   });
   syncStateRef.current = {
     token: cloudAuth.token,
@@ -1245,6 +1298,7 @@ export default function App() {
     murottalStats,
     khatam,
     prefs,
+    questState,
   };
   const isPullingRef = useRef(false);
   const autoPushTimerRef = useRef<number | null>(null);
@@ -1287,6 +1341,7 @@ export default function App() {
             volume: snap.prefs.volume ?? 1,
             murotalSeconds: snap.murottalStats.totalSec,
             khatam: snap.khatam,
+            questState: snap.questState,
           },
         },
         useKeepalive
@@ -1462,6 +1517,16 @@ export default function App() {
                 lastSyncedSec: cloudMurotalSec,
               };
             });
+          }
+
+          if (remotePrefs.questState && typeof remotePrefs.questState === 'object') {
+            const rq = sanitizeQuestState(remotePrefs.questState);
+            if (syncStateRef.current.questState.totalXp > rq.totalXp) {
+              shouldPushLocal = true;
+            }
+            setQuestState((prev) => mergeQuestStates(prev, rq));
+          } else if (syncStateRef.current.questState.totalXp > 0) {
+            shouldPushLocal = true;
           }
 
           if (remotePrefs.khatam && typeof remotePrefs.khatam === 'object') {
@@ -1652,7 +1717,7 @@ export default function App() {
         window.clearTimeout(autoPushTimerRef.current);
       }
     };
-  }, [cloudAuth.token, bookmarks, lastRead, tasbih, murottalStats, khatam, prefs, pushAllToCloud]);
+  }, [cloudAuth.token, bookmarks, lastRead, tasbih, murottalStats, khatam, prefs, questState, pushAllToCloud]);
 
   // Flush unsynced data to Cloudflare when user leaves or hides tab
   useEffect(() => {
@@ -2233,7 +2298,7 @@ export default function App() {
 
   useEffect(() => {
     if (isAdmin) return;
-    if (activeTab === 'home' || activeTab === 'statistik' || activeTab === 'admin' || activeTab === 'settings' || activeTab === 'inbox' || activeTab === 'profile') return;
+    if (activeTab === 'home' || activeTab === 'statistik' || activeTab === 'quest' || activeTab === 'admin' || activeTab === 'settings' || activeTab === 'inbox' || activeTab === 'profile') return;
     const tabToMenuId: Partial<Record<TabId, string>> = {
       quran: 'quran',
       iqra: 'iqra',
@@ -2281,6 +2346,122 @@ export default function App() {
       setInfoModal({ open: true, mode: 'support' });
     });
   }, [guardMenuAccess]);
+
+  const levelingConfig = useMemo(
+    () => sanitizeLevelingConfig(appConfig.leveling),
+    [appConfig.leveling]
+  );
+
+  const claimableQuestsCount = useMemo(
+    () =>
+      levelingConfig.enabled
+        ? countClaimableQuests(questState, tasbih, murottalStats)
+        : 0,
+    [levelingConfig.enabled, questState, tasbih, murottalStats]
+  );
+
+  const handleClaimQuest = useCallback(
+    (questId: string) => {
+      if (!levelingConfig.enabled) {
+        showToast('Sistem Quest sedang dinonaktifkan sementara oleh Admin.');
+        return;
+      }
+      const def = QUEST_DEFINITIONS.find((q) => q.id === questId);
+      if (!def) return;
+      const metrics = computeQuestMetrics(questState, tasbih, murottalStats);
+      if (isQuestClaimed(def, questState, metrics)) return;
+      if (getQuestCurrentValue(def, metrics) < def.target) return;
+
+      const prevLv = computeLevelProgress(questState.totalXp, levelingConfig).level;
+      const nextXp = questState.totalXp + def.rewardXp;
+      const nextLv = computeLevelProgress(nextXp, levelingConfig).level;
+
+      setQuestState((prev) =>
+        sanitizeQuestState({
+          ...prev,
+          totalXp: prev.totalXp + def.rewardXp,
+          claimedDaily:
+            def.period === 'daily'
+              ? {
+                  ...prev.claimedDaily,
+                  [metrics.todayKey]: [...(prev.claimedDaily[metrics.todayKey] || []), def.id],
+                }
+              : prev.claimedDaily,
+          claimedWeekly:
+            def.period === 'weekly'
+              ? {
+                  ...prev.claimedWeekly,
+                  [metrics.weekKey]: [...(prev.claimedWeekly[metrics.weekKey] || []), def.id],
+                }
+              : prev.claimedWeekly,
+          updatedAt: Date.now(),
+        })
+      );
+
+      if (nextLv > prevLv) {
+        try {
+          navigator.vibrate?.([120, 60, 180]);
+        } catch {
+          // Ignore unsupported vibrate
+        }
+        showToast(`Selamat! Naik ke Level ${nextLv} (+${def.rewardXp} XP)`);
+      } else {
+        showToast(`Quest selesai! +${def.rewardXp} XP ditambahkan`);
+      }
+    },
+    [levelingConfig, questState, tasbih, murottalStats, showToast]
+  );
+
+  const handleClaimAllQuests = useCallback(() => {
+    if (!levelingConfig.enabled) {
+      showToast('Sistem Quest sedang dinonaktifkan sementara oleh Admin.');
+      return;
+    }
+    const metrics = computeQuestMetrics(questState, tasbih, murottalStats);
+    const ready = QUEST_DEFINITIONS.filter(
+      (def) => !isQuestClaimed(def, questState, metrics) && getQuestCurrentValue(def, metrics) >= def.target
+    );
+    if (ready.length === 0) return;
+
+    const gainedXp = ready.reduce((sum, q) => sum + q.rewardXp, 0);
+    const prevLv = computeLevelProgress(questState.totalXp, levelingConfig).level;
+    const nextLv = computeLevelProgress(questState.totalXp + gainedXp, levelingConfig).level;
+    const dailyIds = ready.filter((q) => q.period === 'daily').map((q) => q.id);
+    const weeklyIds = ready.filter((q) => q.period === 'weekly').map((q) => q.id);
+
+    setQuestState((prev) =>
+      sanitizeQuestState({
+        ...prev,
+        totalXp: prev.totalXp + gainedXp,
+        claimedDaily:
+          dailyIds.length > 0
+            ? {
+                ...prev.claimedDaily,
+                [metrics.todayKey]: [...(prev.claimedDaily[metrics.todayKey] || []), ...dailyIds],
+              }
+            : prev.claimedDaily,
+        claimedWeekly:
+          weeklyIds.length > 0
+            ? {
+                ...prev.claimedWeekly,
+                [metrics.weekKey]: [...(prev.claimedWeekly[metrics.weekKey] || []), ...weeklyIds],
+              }
+            : prev.claimedWeekly,
+        updatedAt: Date.now(),
+      })
+    );
+
+    if (nextLv > prevLv) {
+      try {
+        navigator.vibrate?.([120, 60, 180]);
+      } catch {
+        // Ignore unsupported vibrate
+      }
+      showToast(`Selamat! Naik ke Level ${nextLv} (${ready.length} quest · +${gainedXp} XP)`);
+    } else {
+      showToast(`Alhamdulillah! ${ready.length} quest diklaim (+${gainedXp} XP)`);
+    }
+  }, [levelingConfig, questState, tasbih, murottalStats, showToast]);
 
   const handleOpenChangelog = useCallback(() => {
     setInfoModal({ open: true, mode: 'changelog' });
@@ -2390,6 +2571,7 @@ export default function App() {
           onOpenLogin={() => setLoginModalOpen(true)}
           unreadDm={unreadDm}
           unreadNotif={unreadNotif}
+          claimableQuests={claimableQuestsCount}
           onOpenInbox={() => {
             if (!cloudAuth.token) {
               setLoginModalOpen(true);
@@ -2815,6 +2997,9 @@ export default function App() {
             replyInitialCount={appConfig.community?.repliesInitialCount}
             commentLoadMoreStep={appConfig.community?.commentsLoadMoreStep}
             focusPostId={activeProfilePostId}
+            levelingConfig={levelingConfig}
+            selfTotalXp={questState.totalXp}
+            onOpenQuest={() => setActiveTab('quest')}
             onBack={() => {
               const target = profileReturnTab === 'profile' ? 'home' : profileReturnTab;
               setActiveProfilePostId(null);
@@ -2891,6 +3076,22 @@ export default function App() {
               }))
             }
             onOpenQuran={() => handleSelectTab('quran')}
+          />
+        )}
+
+        {activeTab === 'quest' && (
+          <QuestView
+            questState={questState}
+            levelingConfig={levelingConfig}
+            tasbih={tasbih}
+            murottalStats={murottalStats}
+            isLoggedIn={Boolean(cloudAuth.user)}
+            onClaimQuest={handleClaimQuest}
+            onClaimAll={handleClaimAllQuests}
+            onNavigateTab={(tab) => handleSelectTab(tab)}
+            onOpenProfile={openOwnProfile}
+            onRequireLogin={() => setLoginModalOpen(true)}
+            onBack={() => setActiveTab('home')}
           />
         )}
 

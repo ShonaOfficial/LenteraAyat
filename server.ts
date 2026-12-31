@@ -1523,6 +1523,58 @@ function sanitizeCommunityConfig(raw: unknown): AppCommunityConfig {
   };
 }
 
+interface AppLevelingConfig {
+  enabled: boolean;
+  maxLevel: number;
+  baseXp: number;
+  stepXp: number;
+}
+
+const DEFAULT_LEVELING: AppLevelingConfig = {
+  enabled: true,
+  maxLevel: 100,
+  baseXp: 100,
+  stepXp: 35,
+};
+
+function sanitizeLevelingConfig(raw: unknown): AppLevelingConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const rawMax = Number(obj.maxLevel);
+  const rawBase = Number(obj.baseXp);
+  const rawStep = Number(obj.stepXp);
+  return {
+    enabled: obj.enabled !== false,
+    maxLevel: Number.isFinite(rawMax)
+      ? Math.max(10, Math.min(1000, Math.floor(rawMax)))
+      : DEFAULT_LEVELING.maxLevel,
+    baseXp: Number.isFinite(rawBase)
+      ? Math.max(20, Math.min(5000, Math.floor(rawBase)))
+      : DEFAULT_LEVELING.baseXp,
+    stepXp: Number.isFinite(rawStep)
+      ? Math.max(0, Math.min(1000, Math.floor(rawStep)))
+      : DEFAULT_LEVELING.stepXp,
+  };
+}
+
+function extractXpFromPrefs(prefs: unknown): number {
+  if (!prefs || typeof prefs !== 'object') return 0;
+  const q = (prefs as Record<string, unknown>).questState;
+  if (!q || typeof q !== 'object') return 0;
+  return Math.max(0, Math.floor(Number((q as Record<string, unknown>).totalXp || 0)));
+}
+
+function computeLevelFromXp(rawXp: number, cfg: AppLevelingConfig): number {
+  let level = 1;
+  let remaining = Math.max(0, Math.floor(Number(rawXp) || 0));
+  while (level < cfg.maxLevel) {
+    const need = cfg.baseXp + (level - 1) * cfg.stepXp;
+    if (remaining < need) break;
+    remaining -= need;
+    level += 1;
+  }
+  return level;
+}
+
 function getAppConfig(): {
   announcement: AppAnnouncement;
   changelog: AppChangelog;
@@ -1532,6 +1584,7 @@ function getAppConfig(): {
   menuOrder: AppMenuItemConfig[];
   seo: AppSeoConfig;
   community: AppCommunityConfig;
+  leveling: AppLevelingConfig;
   publisher: AppPublisherConfig;
   qr: ReturnType<typeof toPublicQrConfig>;
 } {
@@ -1556,6 +1609,7 @@ function getAppConfig(): {
     menuOrder: sanitizeMenuOrder(appSettings.get('menuOrder')),
     seo: sanitizeSeoConfig(appSettings.get('seo')),
     community: sanitizeCommunityConfig(appSettings.get('community')),
+    leveling: sanitizeLevelingConfig(appSettings.get('leveling')),
     publisher: sanitizePublisherConfig(appSettings.get('publisher')),
     qr: toPublicQrConfig(appSettings.get('qr')),
   };
@@ -3479,6 +3533,10 @@ async function startServer() {
       if (p.authorId === userId) postsCount += 1;
     }
 
+    const levelingCfg = sanitizeLevelingConfig(appSettings.get('leveling'));
+    const xp = extractXpFromPrefs(progress?.prefs);
+    const level = computeLevelFromXp(xp, levelingCfg);
+
     return {
       totalDzikir: Math.max(0, Number(tasbihObj.lifetimeTotal || 0)),
       murotalSeconds: Math.max(
@@ -3492,6 +3550,8 @@ async function startServer() {
       likesGivenCount,
       customDzikirCount,
       postsCount,
+      xp,
+      level,
     };
   }
 
@@ -4692,10 +4752,12 @@ async function startServer() {
       return;
     }
 
+    const levelingCfg = sanitizeLevelingConfig(appSettings.get('leveling'));
     const users = Array.from(usersById.values())
       .map((u) => {
         const p = progressByUserId.get(u.id);
         const mod = userModerationById.get(u.id);
+        const xp = extractXpFromPrefs(p?.prefs);
         return {
           id: u.id,
           email: u.email,
@@ -4706,6 +4768,8 @@ async function startServer() {
           bookmarkCount: Array.isArray(p?.bookmarks) ? p.bookmarks.length : 0,
           totalDzikir: Number(p?.tasbih?.lifetimeTotal || 0),
           murotalSeconds: Number(p?.murotalSeconds || 0),
+          xp,
+          level: computeLevelFromXp(xp, levelingCfg),
           commentBanUntil: mod?.commentBanUntil || 0,
           dmBanUntil: mod?.dmBanUntil || 0,
           banReason: mod?.banReason || '',
@@ -4829,6 +4893,16 @@ async function startServer() {
       autoNotes.push({
         title: 'Pengaturan Komunitas & Moderasi Diperbarui',
         desc: `Komentar: ${cleanComm.commentsEnabled ? 'Aktif' : 'Dikunci'} · Chat Langsung: ${cleanComm.dmEnabled ? 'Aktif' : 'Dikunci'} · Hapus otomatis chat: ${cleanComm.chatAutoDelete}.`,
+      });
+    }
+
+    if (body.leveling && typeof body.leveling === 'object') {
+      const cleanLvl = sanitizeLevelingConfig(body.leveling);
+      appSettings.set('leveling', cleanLvl);
+      updated = true;
+      autoNotes.push({
+        title: 'Pengaturan Quest & Level Diperbarui',
+        desc: `Status: ${cleanLvl.enabled ? 'Aktif' : 'Nonaktif'} · Level Maksimal: ${cleanLvl.maxLevel} · XP Dasar: ${cleanLvl.baseXp}.`,
       });
     }
 

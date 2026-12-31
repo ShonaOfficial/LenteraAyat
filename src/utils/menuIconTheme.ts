@@ -72,6 +72,7 @@ export const POSTER_PALETTES: Record<PosterColorTone, PosterTilePalette> = {
 const MENU_TONE_BY_ID: Record<string, PosterColorTone> = {
   home: 'quran',
   statistik: 'steel',
+  quest: 'amber',
   inbox: 'teal',
   profile: 'plum',
   admin: 'terracotta',
