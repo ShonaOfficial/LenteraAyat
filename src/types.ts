@@ -456,7 +456,10 @@ export type QuestCategory =
   | 'murottal'
   | 'surah'
   | 'ruqyah'
-  | 'dzikir_item';
+  | 'dzikir_item'
+  | 'like'
+  | 'share'
+  | 'comment';
 
 export interface QuestDefinition {
   id: string;
@@ -492,6 +495,9 @@ export interface UserQuestState {
   dailyAyatSec?: Record<string, Record<string, number>>;
   dailyRuqyahSec?: Record<string, number>;
   dailyDzikirById?: Record<string, Record<string, number>>;
+  dailyLikes?: Record<string, number>;
+  dailyShares?: Record<string, number>;
+  dailyComments?: Record<string, number>;
   updatedAt: number;
 }
 

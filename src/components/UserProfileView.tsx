@@ -84,7 +84,9 @@ import {
   updateUserPhotoPrivacy,
 } from '../utils/cloudSync';
 import { formatDurationCompact } from '../utils/helpers';
+import { getLevelFrameStyle } from '../utils/levelFrames';
 import { computeLevelProgress, DEFAULT_LEVELING_CONFIG } from '../utils/quests';
+import { LevelAvatarFrame } from './LevelAvatarFrame';
 
 const REPORT_REASONS = [
   'Nama atau foto profil tidak pantas',
@@ -933,24 +935,34 @@ export function UserProfileView({
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 sm:gap-4 relative z-10">
               <div className="flex items-start sm:items-end gap-3.5 sm:gap-4 min-w-0">
                 <div className="relative shrink-0 -mt-12 sm:-mt-14">
-                  {showAvatar ? (
-                    <img
-                      src={displayProfile.picture}
-                      alt={displayProfile.name}
-                      referrerPolicy="no-referrer"
-                      className="w-[88px] h-[88px] sm:w-28 sm:h-28 rounded-[22px] sm:rounded-3xl object-cover border-4 border-[var(--surface-strong)] shadow-xl block bg-[var(--surface-strong)]"
-                    />
-                  ) : (
-                    <div
-                      className="w-[88px] h-[88px] sm:w-28 sm:h-28 rounded-[22px] sm:rounded-3xl text-3xl sm:text-4xl font-extrabold flex items-center justify-center border-4 border-[var(--surface-strong)] shadow-xl"
-                      style={{ background: 'var(--cta-grad)', color: 'var(--cta-ink)' }}
-                    >
-                      {initial}
-                    </div>
-                  )}
+                  <LevelAvatarFrame
+                    level={
+                      computeLevelProgress(
+                        isSelf ? Math.max(selfTotalXp, Number(detail?.stats?.xp || 0)) : Number(detail?.stats?.xp || 0),
+                        levelingConfig || DEFAULT_LEVELING_CONFIG
+                      ).level
+                    }
+                    size="xl"
+                  >
+                    {showAvatar ? (
+                      <img
+                        src={displayProfile.picture}
+                        alt={displayProfile.name}
+                        referrerPolicy="no-referrer"
+                        className="w-[82px] h-[82px] sm:w-[102px] sm:h-[102px] object-cover block bg-[var(--surface-strong)]"
+                      />
+                    ) : (
+                      <div
+                        className="w-[82px] h-[82px] sm:w-[102px] sm:h-[102px] text-3xl sm:text-4xl font-extrabold flex items-center justify-center"
+                        style={{ background: 'var(--cta-grad)', color: 'var(--cta-ink)' }}
+                      >
+                        {initial}
+                      </div>
+                    )}
+                  </LevelAvatarFrame>
                   {isSelf && avatarVis === 'private' && (
                     <span
-                      className="absolute -top-1 -left-1 w-6 h-6 rounded-full bg-amber-500 text-slate-950 border-2 border-[var(--surface-strong)] shadow flex items-center justify-center"
+                      className="absolute -top-1 -left-1 z-20 w-6 h-6 rounded-full bg-amber-500 text-slate-950 border-2 border-[var(--surface-strong)] shadow flex items-center justify-center"
                       title="Foto profil hanya terlihat olehmu"
                     >
                       <Lock className="w-3 h-3" />
@@ -970,7 +982,7 @@ export function UserProfileView({
                       }}
                       aria-label="Edit foto profil"
                       title="Edit foto profil"
-                      className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-[var(--primary)] hover:opacity-95 text-white border-2 border-[var(--surface-strong)] shadow-lg flex items-center justify-center cursor-pointer transition disabled:opacity-60"
+                      className="absolute -bottom-1 -right-1 z-20 w-8 h-8 rounded-full bg-[var(--primary)] hover:opacity-95 text-white border-2 border-[var(--surface-strong)] shadow-lg flex items-center justify-center cursor-pointer transition disabled:opacity-60"
                     >
                       {mediaBusy === 'avatar' ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -992,15 +1004,22 @@ export function UserProfileView({
                         Admin
                       </span>
                     )}
-                    {!statsHiddenByPrivacy && !blockedMe && (
-                      <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-amber-700 dark:text-amber-300 tabular-nums">
-                        <Trophy className="w-3 h-3" />
-                        Lv. {computeLevelProgress(
-                          isSelf ? Math.max(selfTotalXp, Number(detail?.stats?.xp || 0)) : Number(detail?.stats?.xp || 0),
-                          levelingConfig || DEFAULT_LEVELING_CONFIG
-                        ).level}
-                      </span>
-                    )}
+                    {!statsHiddenByPrivacy && !blockedMe && (() => {
+                      const lv = computeLevelProgress(
+                        isSelf ? Math.max(selfTotalXp, Number(detail?.stats?.xp || 0)) : Number(detail?.stats?.xp || 0),
+                        levelingConfig || DEFAULT_LEVELING_CONFIG
+                      ).level;
+                      const frame = getLevelFrameStyle(lv);
+                      return (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-amber-700 dark:text-amber-300 tabular-nums"
+                          title={`Bingkai: ${frame.tierName} (${frame.rarityLabel})`}
+                        >
+                          <Trophy className="w-3 h-3" />
+                          Lv. {lv} · {frame.tierName}
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[var(--ink-muted)]">
                     <span className="inline-flex items-center gap-1">
