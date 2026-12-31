@@ -1670,11 +1670,27 @@ function sanitizeLevelingConfig(raw: unknown): AppLevelingConfig {
   const rawStep = Number(obj.stepXp);
   const customQuests: StoredQuestDefinition[] = [];
   if (Array.isArray(obj.customQuests)) {
-    const seen = new Set<string>();
+    const seenIds = new Set<string>();
+    const seenKeys = new Set<string>();
     for (let i = 0; i < Math.min(obj.customQuests.length, 60); i += 1) {
       const clean = sanitizeServerQuestDefinition(obj.customQuests[i], i);
-      if (!clean || seen.has(clean.id)) continue;
-      seen.add(clean.id);
+      if (!clean) continue;
+      const daysKey = clean.autoSchedule ? (clean.scheduleDays || []).join(',') : 'all';
+      const dedupeKey = [
+        clean.title.trim().toLowerCase().replace(/\s+/g, ' '),
+        clean.period,
+        clean.category,
+        clean.targetSurah || '',
+        clean.targetAyatFrom || '',
+        clean.targetAyatTo || clean.targetAyatFrom || '',
+        (clean.targetDzikirId || '').trim().toLowerCase(),
+        clean.target,
+        daysKey,
+        clean.startTime || '',
+      ].join('|');
+      if (seenIds.has(clean.id) || seenKeys.has(dedupeKey)) continue;
+      seenIds.add(clean.id);
+      seenKeys.add(dedupeKey);
       customQuests.push(clean);
     }
   }
