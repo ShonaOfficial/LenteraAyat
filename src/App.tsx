@@ -2952,14 +2952,6 @@ export default function App() {
       </main>
       )}
 
-      <AdzanAlertManager
-        selectedCityId={selectedCityId}
-        settings={adzanSettings}
-        testSignal={adzanTestSignal}
-        stopSignal={adzanStopSignal}
-        onToast={showToast}
-      />
-
       {/* Modals */}
       <SurahModal
         open={surahModalOpen}
@@ -3172,94 +3164,111 @@ export default function App() {
         onToast={showToast}
       />
 
-      <OfflineIndicator />
+      {/* Unified Top Notification Stack (prevents overlapping between offline, adzan, shared-by, and toast banners) */}
+      <div
+        className={`fixed ${
+          showCover
+            ? 'top-[max(0.75rem,env(safe-area-inset-top))]'
+            : 'top-[max(4.75rem,calc(env(safe-area-inset-top)+4.15rem))]'
+        } lg:top-4 left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:right-5 z-[115] w-[calc(100%-1.5rem)] max-w-[460px] flex flex-col items-center lg:items-end gap-2 pointer-events-none`}
+      >
+        <OfflineIndicator />
 
-      {/* Shared-by Attribution Banner (when opened via shared link with ?ref=/?by=) */}
-      {sharedByBanner && !showCover && activeTab !== 'profile' && (
-        <div
-          role="region"
-          aria-label="Dibagikan oleh pengguna"
-          className="animate-notif-slide-in fixed top-[max(4.7rem,calc(env(safe-area-inset-top)+4.1rem))] lg:top-4 left-1/2 -translate-x-1/2 z-[105] w-[calc(100%-1.5rem)] max-w-md"
-        >
-          <div className="glass-panel rounded-2xl border border-[var(--border-strong)] px-3.5 py-2.5 shadow-2xl flex items-center gap-2.5 backdrop-blur-xl">
-            <span className="w-8 h-8 rounded-full overflow-hidden bg-teal-600/20 border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
-              {isSafeAvatarUrl(sharedByBanner.picture) ? (
-                <img
-                  src={sharedByBanner.picture}
-                  alt={sharedByBanner.name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <User className="w-4 h-4 text-[var(--primary-ink)]" />
+        <AdzanAlertManager
+          selectedCityId={selectedCityId}
+          settings={adzanSettings}
+          testSignal={adzanTestSignal}
+          stopSignal={adzanStopSignal}
+          onToast={showToast}
+        />
+
+        {/* Shared-by Attribution Banner (when opened via shared link with ?ref=/?by=) */}
+        {sharedByBanner && !showCover && activeTab !== 'profile' && (
+          <div
+            role="region"
+            aria-label="Dibagikan oleh pengguna"
+            className="animate-notif-slide-in pointer-events-auto w-full max-w-md"
+          >
+            <div className="glass-panel rounded-2xl border border-[var(--border-strong)] px-3.5 py-2.5 shadow-2xl flex items-center gap-2.5 backdrop-blur-xl">
+              <span className="w-8 h-8 rounded-full overflow-hidden bg-teal-600/20 border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+                {isSafeAvatarUrl(sharedByBanner.picture) ? (
+                  <img
+                    src={sharedByBanner.picture}
+                    alt={sharedByBanner.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <User className="w-4 h-4 text-[var(--primary-ink)]" />
+                )}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] leading-none">
+                  Dibagikan oleh
+                </p>
+                <p className="text-xs font-extrabold text-[var(--ink)] truncate mt-0.5">
+                  {sharedByBanner.name}
+                </p>
+              </div>
+              {sharedByBanner.id && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = sharedByBanner;
+                    setSharedByBanner(null);
+                    openUserProfile(target);
+                  }}
+                  className="rounded-xl bg-[var(--primary)] hover:opacity-95 text-white px-2.5 py-1.5 text-[11px] font-bold shrink-0 cursor-pointer transition"
+                >
+                  Profil
+                </button>
               )}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] leading-none">
-                Dibagikan oleh
-              </p>
-              <p className="text-xs font-extrabold text-[var(--ink)] truncate mt-0.5">
-                {sharedByBanner.name}
-              </p>
-            </div>
-            {sharedByBanner.id && (
               <button
                 type="button"
-                onClick={() => {
-                  const target = sharedByBanner;
-                  setSharedByBanner(null);
-                  openUserProfile(target);
-                }}
-                className="rounded-xl bg-[var(--primary)] hover:opacity-95 text-white px-2.5 py-1.5 text-[11px] font-bold shrink-0 cursor-pointer transition"
+                onClick={() => setSharedByBanner(null)}
+                aria-label="Tutup info pembagi"
+                className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer shrink-0"
               >
-                Profil
+                <X className="w-3.5 h-3.5" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setSharedByBanner(null)}
-              aria-label="Tutup info pembagi"
-              className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Top Notification Toast (all notifications & Dzikir target achieved) */}
-      {toastMsg && (
-        <div
-          role="status"
-          aria-live="polite"
-          onClick={() => setToastMsg(null)}
-          className="animate-notif-slide-in fixed top-[max(4.75rem,calc(env(safe-area-inset-top)+4.15rem))] lg:top-4 left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:right-5 z-[115] w-[calc(100%-2rem)] max-w-sm lg:w-auto lg:min-w-[260px] cursor-pointer"
-        >
-          <div className="flex items-center gap-2.5 rounded-2xl bg-[#073026]/95 text-white border border-amber-300/55 px-4 py-2.5 text-xs font-semibold shadow-2xl backdrop-blur-md">
-            {/tercapai|masyaallah|alhamdulillah|khatam|selesai|selamat/i.test(toastMsg) ? (
-              <span className="w-6 h-6 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0">
-                <Sparkles className="w-3.5 h-3.5" />
-              </span>
-            ) : (
-              <span className="w-6 h-6 rounded-xl bg-teal-400/20 text-teal-300 flex items-center justify-center shrink-0">
-                <Bell className="w-3.5 h-3.5" />
-              </span>
-            )}
-            <span className="flex-1 min-w-0 leading-snug break-words">{toastMsg}</span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setToastMsg(null);
-              }}
-              aria-label="Tutup notifikasi"
-              className="ml-1 p-0.5 rounded-md text-white/70 hover:text-white shrink-0 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+        {/* Top Notification Toast (all notifications & Dzikir target achieved) */}
+        {toastMsg && (
+          <div
+            role="status"
+            aria-live="polite"
+            onClick={() => setToastMsg(null)}
+            className="animate-notif-slide-in pointer-events-auto w-full max-w-sm lg:w-auto lg:min-w-[260px] cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5 rounded-2xl bg-[#073026] text-white border border-amber-300/55 px-4 py-2.5 text-xs font-semibold shadow-2xl">
+              {/tercapai|masyaallah|alhamdulillah|khatam|selesai|selamat/i.test(toastMsg) ? (
+                <span className="w-6 h-6 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-3.5 h-3.5" />
+                </span>
+              ) : (
+                <span className="w-6 h-6 rounded-xl bg-teal-400/20 text-teal-300 flex items-center justify-center shrink-0">
+                  <Bell className="w-3.5 h-3.5" />
+                </span>
+              )}
+              <span className="flex-1 min-w-0 leading-snug break-words">{toastMsg}</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setToastMsg(null);
+                }}
+                aria-label="Tutup notifikasi"
+                className="ml-1 p-0.5 rounded-md text-white/70 hover:text-white shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

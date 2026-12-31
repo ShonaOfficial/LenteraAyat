@@ -23,7 +23,7 @@ export function OfflineIndicator() {
     <div
       role="status"
       aria-live="polite"
-      className="la-offline-banner animate-notif-slide-in fixed top-[max(4.7rem,calc(env(safe-area-inset-top)+4.1rem))] lg:top-4 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-semibold max-w-[92vw]"
+      className="la-offline-banner animate-notif-slide-in pointer-events-auto w-full max-w-sm lg:w-auto px-4 py-2 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-semibold"
     >
       <WifiOff className="w-4 h-4 la-amber-text shrink-0" />
       <span className="truncate">Mode offline — menampilkan data yang tersimpan</span>
