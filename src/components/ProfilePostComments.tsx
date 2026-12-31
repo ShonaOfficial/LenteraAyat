@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Ban,
   ChevronDown,
@@ -83,6 +83,11 @@ export function ProfilePostComments({
   const [busyLikeId, setBusyLikeId] = useState<string | null>(null);
   const [busyDeleteId, setBusyDeleteId] = useState<string | null>(null);
 
+  const onCommentCountChangeRef = useRef(onCommentCountChange);
+  onCommentCountChangeRef.current = onCommentCountChange;
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+
   useEffect(() => {
     setVisibleTopCount(safeInitComments);
   }, [postId, safeInitComments]);
@@ -94,23 +99,27 @@ export function ProfilePostComments({
   const isBanned = !isAdmin && banUntil > Date.now();
   const isLocked = !serverEnabled && !isAdmin;
 
-  const loadComments = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetchSocialItem(postId, cloudAuth.token);
-      setComments(res.comments);
-      setServerEnabled(res.commentsEnabled);
-      onCommentCountChange?.(res.stats.commentCount);
-    } catch {
-      onToast('Gagal memuat komentar kiriman.');
-    } finally {
-      setLoading(false);
-    }
-  }, [postId, cloudAuth.token, onCommentCountChange, onToast]);
-
   useEffect(() => {
-    loadComments();
-  }, [loadComments]);
+    let active = true;
+    setLoading(true);
+    fetchSocialItem(postId, cloudAuth.token)
+      .then((res) => {
+        if (!active) return;
+        setComments(res.comments);
+        setServerEnabled(res.commentsEnabled);
+        onCommentCountChangeRef.current?.(res.stats.commentCount);
+      })
+      .catch(() => {
+        if (!active) return;
+        onToastRef.current('Gagal memuat komentar kiriman.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [postId, cloudAuth.token]);
 
   const { topLevel, repliesByRoot } = useMemo(() => {
     const top: SocialComment[] = [];

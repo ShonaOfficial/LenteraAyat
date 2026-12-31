@@ -261,12 +261,25 @@ export function UserProfileView({
     }
   }, [resolvedTargetId, cloudAuth.token, loadProfileData]);
 
+  const expandedFocusPostRef = useRef<string | null>(null);
+  const scrolledFocusPostRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!focusPostId) return;
-    setSubTab('posts');
-    setPostFilter('all');
-    setExpandedCommentsMap((prev) => ({ ...prev, [focusPostId]: true }));
-    if (posts.some((p) => p.id === focusPostId)) {
+    if (!focusPostId) {
+      expandedFocusPostRef.current = null;
+      scrolledFocusPostRef.current = null;
+      return;
+    }
+    if (expandedFocusPostRef.current !== focusPostId) {
+      expandedFocusPostRef.current = focusPostId;
+      setSubTab('posts');
+      setPostFilter('all');
+      setExpandedCommentsMap((prev) =>
+        prev[focusPostId] ? prev : { ...prev, [focusPostId]: true }
+      );
+    }
+    if (scrolledFocusPostRef.current !== focusPostId && posts.some((p) => p.id === focusPostId)) {
+      scrolledFocusPostRef.current = focusPostId;
       const timer = window.setTimeout(() => {
         document.getElementById(`profile-post-${focusPostId}`)?.scrollIntoView({
           behavior: 'smooth',
@@ -276,6 +289,16 @@ export function UserProfileView({
       return () => window.clearTimeout(timer);
     }
   }, [focusPostId, posts]);
+
+  const handleCommentCountChange = useCallback((postId: string, count: number) => {
+    setPosts((prev) => {
+      const idx = prev.findIndex((p) => p.id === postId);
+      if (idx === -1 || prev[idx].commentCount === count) return prev;
+      const next = prev.slice();
+      next[idx] = { ...next[idx], commentCount: count };
+      return next;
+    });
+  }, []);
 
   const filteredPosts = useMemo(() => {
     if (postFilter === 'all') return posts;
@@ -1674,9 +1697,7 @@ export function UserProfileView({
                         onRequireLogin={onRequireLogin}
                         onOpenUserProfile={onOpenUserProfile}
                         onCommentCountChange={(count) =>
-                          setPosts((prev) =>
-                            prev.map((p) => (p.id === post.id ? { ...p, commentCount: count } : p))
-                          )
+                          handleCommentCountChange(post.id, count)
                         }
                         onToast={onToast}
                       />
