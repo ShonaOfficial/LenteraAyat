@@ -63,9 +63,13 @@ import {
 } from '../data/constants';
 import { hasEmbeddedCenterLogo } from '../utils/qrVisual';
 import {
+  DAY_OF_WEEK_OPTIONS,
   DEFAULT_LEVELING_CONFIG,
+  formatQuestScheduleLabel,
+  formatQuestUnitValue,
   QUEST_DEFINITIONS,
   sanitizeLevelingConfig,
+  sanitizeQuestDefinition,
   totalXpForLevel,
   xpRequiredForLevel,
 } from '../utils/quests';
@@ -89,7 +93,11 @@ import type {
   DzikirSubmission,
   MenuBadge,
   ProfileReport,
+  QuestCategory,
+  QuestDefinition,
+  QuestPeriod,
   SubmissionStatus,
+  SurahSummary,
   UsernameChangePeriod,
 } from '../types';
 import {
@@ -124,6 +132,7 @@ import {
 interface AdminPanelViewProps {
   cloudAuth: CloudAuth;
   isAdmin: boolean;
+  surahList?: SurahSummary[];
   onConfigUpdated: (config: AppConfig) => void;
   onBack: () => void;
   onOpenAccount: () => void;
@@ -211,6 +220,7 @@ function formatDateShort(ms: number): string {
 export function AdminPanelView({
   cloudAuth,
   isAdmin,
+  surahList = [],
   onConfigUpdated,
   onBack,
   onOpenAccount,
@@ -241,6 +251,21 @@ export function AdminPanelView({
   const [leveling, setLeveling] = useState<AppLevelingConfig>({
     ...DEFAULT_LEVELING_CONFIG,
   });
+  const [questEditorOpen, setQuestEditorOpen] = useState(false);
+  const [editingQuestId, setEditingQuestId] = useState<string | null>(null);
+  const [qTitle, setQTitle] = useState('');
+  const [qDesc, setQDesc] = useState('');
+  const [qPeriod, setQPeriod] = useState<QuestPeriod>('daily');
+  const [qCategory, setQCategory] = useState<QuestCategory>('surah');
+  const [qTargetSurah, setQTargetSurah] = useState<number>(18);
+  const [qAyatFrom, setQAyatFrom] = useState<string>('');
+  const [qAyatTo, setQAyatTo] = useState<string>('');
+  const [qTargetDzikirId, setQTargetDzikirId] = useState<string>(DZIKIR_PRESETS[0]?.id || '');
+  const [qTargetValue, setQTargetValue] = useState<number>(5);
+  const [qRewardXp, setQRewardXp] = useState<number>(80);
+  const [qAutoSchedule, setQAutoSchedule] = useState<boolean>(true);
+  const [qScheduleDays, setQScheduleDays] = useState<number[]>([5]);
+  const [qEnabled, setQEnabled] = useState<boolean>(true);
 
   // User rename / reset-avatar modal state
   const [renameTarget, setRenameTarget] = useState<{
@@ -1685,212 +1710,914 @@ export function AdminPanelView({
         )}
 
         {/* LEVELING & QUEST CONFIG */}
-        {section === 'leveling' && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!cloudAuth.token) return;
-              setSaving(true);
-              try {
-                const clean = sanitizeLevelingConfig(leveling);
-                const updated = await saveAdminSettings(cloudAuth.token, { leveling: clean });
-                onConfigUpdated(updated);
-                if (updated.leveling) setLeveling(sanitizeLevelingConfig(updated.leveling));
-                onToast(`Pengaturan Level disimpan (Maks. Level ${clean.maxLevel})`);
-              } catch (err) {
-                onToast(extractApiErrorMessage(err, 'Gagal menyimpan pengaturan level'));
-              } finally {
-                setSaving(false);
-              }
-            }}
-            className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 sm:p-6 space-y-5"
-            style={{ boxShadow: 'var(--shadow-card)' }}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base font-extrabold text-[var(--primary-ink)] flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-amber-500" />
-                  Pengaturan Level &amp; Quest Pengguna
-                </h2>
-                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                  Atur batas level maksimal (bawaan Level 1–100, dapat dinaikkan kapan saja hingga Level 1.000) serta kebutuhan XP tiap level.
-                </p>
-              </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+        {section === 'leveling' && (() => {
+          const POPULAR_SURAH_OPTIONS = [
+            { nomor: 1, namaLatin: 'Al-Fatihah' },
+            { nomor: 2, namaLatin: 'Al-Baqarah (Ayat Kursi: 255)' },
+            { nomor: 18, namaLatin: 'Al-Kahf' },
+            { nomor: 36, namaLatin: 'Yasin' },
+            { nomor: 55, namaLatin: 'Ar-Rahman' },
+            { nomor: 56, namaLatin: "Al-Waqi'ah" },
+            { nomor: 67, namaLatin: 'Al-Mulk' },
+            { nomor: 78, namaLatin: "An-Naba'" },
+            { nomor: 112, namaLatin: 'Al-Ikhlas' },
+            { nomor: 113, namaLatin: 'Al-Falaq' },
+            { nomor: 114, namaLatin: 'An-Nas' },
+          ];
+          const surahOptions =
+            surahList.length > 0
+              ? surahList.map((s) => ({ nomor: s.nomor, namaLatin: s.namaLatin }))
+              : POPULAR_SURAH_OPTIONS;
+
+          const getSurahName = (num?: number) => {
+            if (!num) return '';
+            return (
+              surahOptions.find((s) => s.nomor === num)?.namaLatin || `Surah ${num}`
+            );
+          };
+
+          const isTimeCategory = (cat: QuestCategory) =>
+            cat === 'murottal' || cat === 'surah' || cat === 'ruqyah';
+
+          const persistLeveling = async (nextRaw: AppLevelingConfig, toastMsg: string) => {
+            if (!cloudAuth.token) return;
+            setSaving(true);
+            try {
+              const clean = sanitizeLevelingConfig(nextRaw);
+              const updated = await saveAdminSettings(cloudAuth.token, { leveling: clean });
+              onConfigUpdated(updated);
+              if (updated.leveling) setLeveling(sanitizeLevelingConfig(updated.leveling));
+              else setLeveling(clean);
+              onToast(toastMsg);
+            } catch (err) {
+              onToast(extractApiErrorMessage(err, 'Gagal menyimpan pengaturan quest'));
+            } finally {
+              setSaving(false);
+            }
+          };
+
+          const resetQuestDraft = () => {
+            setEditingQuestId(null);
+            setQTitle('');
+            setQDesc('');
+            setQPeriod('daily');
+            setQCategory('surah');
+            setQTargetSurah(18);
+            setQAyatFrom('');
+            setQAyatTo('');
+            setQTargetDzikirId(DZIKIR_PRESETS[0]?.id || '');
+            setQTargetValue(5);
+            setQRewardXp(80);
+            setQAutoSchedule(true);
+            setQScheduleDays([5]);
+            setQEnabled(true);
+          };
+
+          const openNewQuestEditor = () => {
+            resetQuestDraft();
+            setQuestEditorOpen(true);
+          };
+
+          const openEditQuestEditor = (q: QuestDefinition) => {
+            setEditingQuestId(q.id);
+            setQTitle(q.title);
+            setQDesc(q.desc);
+            setQPeriod(q.period);
+            setQCategory(q.category);
+            setQTargetSurah(q.targetSurah || 18);
+            setQAyatFrom(q.targetAyatFrom ? String(q.targetAyatFrom) : '');
+            setQAyatTo(q.targetAyatTo ? String(q.targetAyatTo) : '');
+            setQTargetDzikirId(q.targetDzikirId || DZIKIR_PRESETS[0]?.id || '');
+            setQTargetValue(
+              isTimeCategory(q.category) ? Math.max(1, Math.round(q.target / 60)) : q.target
+            );
+            setQRewardXp(q.rewardXp);
+            setQAutoSchedule(Boolean(q.autoSchedule));
+            setQScheduleDays(
+              Array.isArray(q.scheduleDays) && q.scheduleDays.length > 0 ? q.scheduleDays : [5]
+            );
+            setQEnabled(q.enabled !== false);
+            setQuestEditorOpen(true);
+          };
+
+          const toggleDraftDay = (day: number) => {
+            setQScheduleDays((prev) =>
+              prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b)
+            );
+          };
+
+          const handleSaveCustomQuest = async () => {
+            const cleanTitle = qTitle.trim();
+            if (!cleanTitle) {
+              onToast('Judul quest wajib diisi');
+              return;
+            }
+            if (qAutoSchedule && qScheduleDays.length === 0) {
+              onToast('Pilih minimal 1 hari untuk jadwal otomatis');
+              return;
+            }
+            const parsedFrom = Number(qAyatFrom) > 0 ? Math.floor(Number(qAyatFrom)) : undefined;
+            const parsedTo =
+              parsedFrom && Number(qAyatTo) >= parsedFrom ? Math.floor(Number(qAyatTo)) : parsedFrom;
+            const surahLabel =
+              qCategory === 'surah'
+                ? `QS. ${getSurahName(qTargetSurah)}${
+                    parsedFrom ? (parsedTo && parsedTo > parsedFrom ? ` : ${parsedFrom}-${parsedTo}` : ` : ${parsedFrom}`) : ''
+                  }`
+                : '';
+            const dzikirObj =
+              qCategory === 'dzikir_item'
+                ? DZIKIR_PRESETS.find((d) => d.id === qTargetDzikirId)
+                : undefined;
+            const targetLabel =
+              qCategory === 'surah'
+                ? surahLabel
+                : qCategory === 'dzikir_item'
+                  ? dzikirObj?.title || 'Dzikir Pilihan'
+                  : qCategory === 'ruqyah'
+                    ? 'Audio Ruqyah'
+                    : undefined;
+            const numericTarget = isTimeCategory(qCategory)
+              ? Math.max(1, Math.floor(Number(qTargetValue) || 1)) * 60
+              : Math.max(1, Math.floor(Number(qTargetValue) || 1));
+
+            const built = sanitizeQuestDefinition({
+              id: editingQuestId || `custom_q_${Date.now()}`,
+              period: qPeriod,
+              category: qCategory,
+              title: cleanTitle,
+              desc:
+                qDesc.trim() ||
+                (qCategory === 'surah'
+                  ? `Dengarkan ${surahLabel} selama ${qTargetValue} menit`
+                  : qCategory === 'ruqyah'
+                    ? `Dengarkan audio Ruqyah selama ${qTargetValue} menit`
+                    : qCategory === 'dzikir_item'
+                      ? `Baca ${dzikirObj?.title || 'dzikir ini'} sebanyak ${qTargetValue}x`
+                      : cleanTitle),
+              target: numericTarget,
+              rewardXp: Math.max(5, Math.floor(Number(qRewardXp) || 50)),
+              targetSurah: qCategory === 'surah' ? qTargetSurah : undefined,
+              targetAyatFrom: qCategory === 'surah' ? parsedFrom : undefined,
+              targetAyatTo: qCategory === 'surah' ? parsedTo : undefined,
+              targetDzikirId: qCategory === 'dzikir_item' ? qTargetDzikirId : undefined,
+              targetLabel,
+              autoSchedule: qAutoSchedule && qScheduleDays.length > 0 && qScheduleDays.length < 7,
+              scheduleDays: qAutoSchedule ? qScheduleDays : [],
+              enabled: qEnabled,
+              isCustom: true,
+              createdAt: editingQuestId
+                ? (leveling.customQuests || []).find((x) => x.id === editingQuestId)?.createdAt || Date.now()
+                : Date.now(),
+            });
+            if (!built) return;
+
+            const prevList = leveling.customQuests || [];
+            const nextList = editingQuestId
+              ? prevList.map((item) => (item.id === editingQuestId ? built : item))
+              : [built, ...prevList];
+
+            const nextCfg: AppLevelingConfig = { ...leveling, customQuests: nextList };
+            setLeveling(nextCfg);
+            setQuestEditorOpen(false);
+            resetQuestDraft();
+            await persistLeveling(
+              nextCfg,
+              editingQuestId ? `Quest "${built.title}" diperbarui` : `Quest "${built.title}" ditambahkan`
+            );
+          };
+
+          const handleQuickTemplate = async (tpl: Partial<QuestDefinition>) => {
+            const built = sanitizeQuestDefinition({
+              ...tpl,
+              id: `custom_q_${Date.now()}`,
+              enabled: true,
+              isCustom: true,
+              createdAt: Date.now(),
+            });
+            if (!built) return;
+            const nextCfg: AppLevelingConfig = {
+              ...leveling,
+              customQuests: [built, ...(leveling.customQuests || [])],
+            };
+            setLeveling(nextCfg);
+            await persistLeveling(nextCfg, `Template quest "${built.title}" ditambahkan`);
+          };
+
+          const handleToggleCustomQuest = async (id: string) => {
+            const nextList = (leveling.customQuests || []).map((q) =>
+              q.id === id ? { ...q, enabled: q.enabled === false ? true : false } : q
+            );
+            const nextCfg = { ...leveling, customQuests: nextList };
+            setLeveling(nextCfg);
+            await persistLeveling(nextCfg, 'Status quest diperbarui');
+          };
+
+          const handleDeleteCustomQuest = async (id: string) => {
+            const nextList = (leveling.customQuests || []).filter((q) => q.id !== id);
+            const nextCfg = { ...leveling, customQuests: nextList };
+            setLeveling(nextCfg);
+            await persistLeveling(nextCfg, 'Quest kustom dihapus');
+          };
+
+          const handleToggleBuiltinQuest = async (id: string) => {
+            const prevDisabled = new Set(leveling.disabledBuiltinQuestIds || []);
+            if (prevDisabled.has(id)) prevDisabled.delete(id);
+            else prevDisabled.add(id);
+            const nextCfg = {
+              ...leveling,
+              disabledBuiltinQuestIds: Array.from(prevDisabled),
+            };
+            setLeveling(nextCfg);
+            await persistLeveling(nextCfg, 'Daftar quest bawaan diperbarui');
+          };
+
+          const customQuestsList = leveling.customQuests || [];
+          const disabledBuiltins = new Set(leveling.disabledBuiltinQuestIds || []);
+
+          return (
+            <div className="space-y-4">
+              {/* Custom Quest Creator & Scheduler */}
+              <div
+                className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-4 sm:p-6 space-y-4"
+                style={{ boxShadow: 'var(--shadow-card)' }}
               >
-                <Save className="w-3.5 h-3.5" />
-                {saving ? 'Menyimpan...' : 'Simpan Pengaturan'}
-              </button>
-            </div>
-
-            {/* Enable Toggle */}
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-bold text-[var(--ink)]">Aktifkan Sistem Quest &amp; Level</p>
-                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                  Tampilkan quest harian/mingguan dan progres level XP untuk semua pengguna.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setLeveling((p) => ({ ...p, enabled: !p.enabled }))}
-                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition border ${
-                  leveling.enabled
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
-                    : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/35'
-                }`}
-              >
-                {leveling.enabled ? 'Aktif' : 'Nonaktif'}
-              </button>
-            </div>
-
-            {/* Max Level & Quick Add */}
-            <div className="rounded-2xl border border-amber-400/35 bg-[var(--surface)] p-4 space-y-3">
-              <div className="grid sm:grid-cols-3 gap-3">
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-bold text-[var(--ink)]">Level Maksimal</span>
-                  <input
-                    type="number"
-                    min={10}
-                    max={1000}
-                    value={leveling.maxLevel}
-                    onChange={(e) =>
-                      setLeveling((p) => ({
-                        ...p,
-                        maxLevel: Math.max(10, Math.min(1000, Math.floor(Number(e.target.value) || 100))),
-                      }))
-                    }
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-sm font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
-                  />
-                </label>
-
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-bold text-[var(--ink)]">XP Dasar (Lv 1 → 2)</span>
-                  <input
-                    type="number"
-                    min={20}
-                    max={5000}
-                    value={leveling.baseXp}
-                    onChange={(e) =>
-                      setLeveling((p) => ({
-                        ...p,
-                        baseXp: Math.max(20, Math.min(5000, Math.floor(Number(e.target.value) || 100))),
-                      }))
-                    }
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-sm font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
-                  />
-                </label>
-
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-bold text-[var(--ink)]">Kenaikan XP / Level</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={1000}
-                    value={leveling.stepXp}
-                    onChange={(e) =>
-                      setLeveling((p) => ({
-                        ...p,
-                        stepXp: Math.max(0, Math.min(1000, Math.floor(Number(e.target.value) || 0))),
-                      }))
-                    }
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-sm font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
-                  />
-                </label>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="text-[11px] font-bold text-[var(--ink-muted)] mr-1">
-                  Tambah cepat batas level:
-                </span>
-                {[10, 25, 50].map((inc) => (
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-extrabold text-[var(--primary-ink)] flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-amber-500" />
+                      Quest Kustom &amp; Jadwal Otomatis
+                    </h2>
+                    <p className="text-xs text-[var(--ink-muted)] mt-0.5 max-w-2xl">
+                      Buat quest khusus seperti mendengarkan Surah/Ayat tertentu, Audio Ruqyah, atau Dzikir pilihan — dan atur agar otomatis aktif pada hari-hari tertentu (mis. setiap Jumat atau Senin &amp; Kamis).
+                    </p>
+                  </div>
                   <button
-                    key={inc}
                     type="button"
-                    onClick={() =>
-                      setLeveling((p) => ({
-                        ...p,
-                        maxLevel: Math.min(1000, p.maxLevel + inc),
-                      }))
-                    }
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-amber-400/20 hover:bg-amber-400/30 text-amber-800 dark:text-amber-200 border border-amber-400/40 cursor-pointer transition"
+                    onClick={questEditorOpen ? () => setQuestEditorOpen(false) : openNewQuestEditor}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-4 py-2 text-xs font-bold cursor-pointer transition shrink-0"
                   >
-                    +{inc} Level
+                    {questEditorOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                    {questEditorOpen ? 'Tutup Form' : 'Buat Quest Baru'}
                   </button>
-                ))}
-                {[100, 150, 200, 500].map((preset) => (
+                </div>
+
+                {/* Quick Templates */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-[var(--ink-muted)]">
+                    Template cepat sekali klik:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      {
+                        label: 'Al-Kahf (Otomatis Jumat)',
+                        tpl: {
+                          title: 'Murottal Surah Al-Kahf',
+                          desc: 'Dengarkan QS. Al-Kahf selama 10 menit di hari Jumat penuh berkah.',
+                          period: 'daily' as QuestPeriod,
+                          category: 'surah' as QuestCategory,
+                          targetSurah: 18,
+                          targetLabel: 'QS. Al-Kahf',
+                          target: 600,
+                          rewardXp: 150,
+                          autoSchedule: true,
+                          scheduleDays: [5],
+                        },
+                      },
+                      {
+                        label: 'Ayat Kursi Harian',
+                        tpl: {
+                          title: 'Simak Ayat Kursi',
+                          desc: 'Dengarkan QS. Al-Baqarah ayat 255 setiap hari.',
+                          period: 'daily' as QuestPeriod,
+                          category: 'surah' as QuestCategory,
+                          targetSurah: 2,
+                          targetAyatFrom: 255,
+                          targetAyatTo: 255,
+                          targetLabel: 'QS. Al-Baqarah : 255',
+                          target: 60,
+                          rewardXp: 60,
+                          autoSchedule: false,
+                          scheduleDays: [],
+                        },
+                      },
+                      {
+                        label: 'Al-Mulk Harian',
+                        tpl: {
+                          title: 'Murottal Al-Mulk',
+                          desc: 'Dengarkan QS. Al-Mulk selama 5 menit sebagai pelindung malam.',
+                          period: 'daily' as QuestPeriod,
+                          category: 'surah' as QuestCategory,
+                          targetSurah: 67,
+                          targetLabel: 'QS. Al-Mulk',
+                          target: 300,
+                          rewardXp: 90,
+                          autoSchedule: false,
+                          scheduleDays: [],
+                        },
+                      },
+                      {
+                        label: 'Ruqyah (Senin & Kamis)',
+                        tpl: {
+                          title: 'Audio Ruqyah Syar’iyyah',
+                          desc: 'Dengarkan audio Ruqyah selama 5 menit di hari Senin & Kamis.',
+                          period: 'daily' as QuestPeriod,
+                          category: 'ruqyah' as QuestCategory,
+                          targetLabel: 'Audio Ruqyah',
+                          target: 300,
+                          rewardXp: 100,
+                          autoSchedule: true,
+                          scheduleDays: [1, 4],
+                        },
+                      },
+                      {
+                        label: 'Dzikir Spesial (Akhir Pekan)',
+                        tpl: {
+                          title: 'Istighfar Akhir Pekan',
+                          desc: 'Perbanyak bacaan dzikir sebanyak 100x setiap Sabtu & Minggu.',
+                          period: 'daily' as QuestPeriod,
+                          category: 'dzikir' as QuestCategory,
+                          target: 100,
+                          rewardXp: 110,
+                          autoSchedule: true,
+                          scheduleDays: [0, 6],
+                        },
+                      },
+                    ].map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        disabled={saving}
+                        onClick={() => handleQuickTemplate(item.tpl)}
+                        className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-[var(--surface)] hover:bg-[var(--primary-soft)] text-[var(--ink)] hover:text-[var(--primary-ink)] border border-[var(--border-subtle)] cursor-pointer transition disabled:opacity-50"
+                      >
+                        + {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Editor Form */}
+                {questEditorOpen && (
+                  <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-4 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-extrabold text-[var(--ink)]">
+                        {editingQuestId ? 'Edit Quest Kustom' : 'Tambah Quest Kustom Baru'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setQEnabled((v) => !v)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          qEnabled
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+                            : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/35'
+                        }`}
+                      >
+                        {qEnabled ? 'Aktif' : 'Nonaktif'}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-bold text-[var(--ink)]">Judul Quest</span>
+                        <input
+                          type="text"
+                          value={qTitle}
+                          onChange={(e) => setQTitle(e.target.value)}
+                          placeholder="Contoh: Dengarkan Surah Al-Kahf"
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-semibold text-[var(--ink)] focus:outline-none focus:border-[var(--primary)]"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-bold text-[var(--ink)]">Periode Reset</span>
+                        <select
+                          value={qPeriod}
+                          onChange={(e) => setQPeriod(e.target.value as QuestPeriod)}
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-semibold text-[var(--ink)] focus:outline-none focus:border-[var(--primary)]"
+                        >
+                          <option value="daily">Harian (Reset 00:00)</option>
+                          <option value="weekly">Mingguan (Reset Senin)</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-bold text-[var(--ink)]">Deskripsi Singkat</span>
+                      <input
+                        type="text"
+                        value={qDesc}
+                        onChange={(e) => setQDesc(e.target.value)}
+                        placeholder="Petunjuk untuk pengguna..."
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs text-[var(--ink)] focus:outline-none focus:border-[var(--primary)]"
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-bold text-[var(--ink)]">Jenis Aktivitas</span>
+                        <select
+                          value={qCategory}
+                          onChange={(e) => {
+                            const next = e.target.value as QuestCategory;
+                            setQCategory(next);
+                            if (next === 'login') setQTargetValue(1);
+                            else if (next === 'dzikir' || next === 'dzikir_item') setQTargetValue(33);
+                            else setQTargetValue(5);
+                          }}
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-semibold text-[var(--ink)] focus:outline-none focus:border-[var(--primary)]"
+                        >
+                          <option value="surah">Dengarkan Surah / Ayat</option>
+                          <option value="ruqyah">Dengarkan Audio Ruqyah</option>
+                          <option value="dzikir_item">Dzikir Pilihan Tertentu</option>
+                          <option value="murottal">Murottal Umum</option>
+                          <option value="dzikir">Dzikir Umum (Tasbih)</option>
+                          <option value="login">Absen Login</option>
+                        </select>
+                      </label>
+
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-bold text-[var(--ink)]">
+                          Target ({isTimeCategory(qCategory) ? 'Menit' : qCategory === 'login' ? 'Hari' : 'Kali'})
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={isTimeCategory(qCategory) ? 720 : qCategory === 'login' ? 7 : 10000}
+                          value={qTargetValue}
+                          onChange={(e) =>
+                            setQTargetValue(Math.max(1, Math.floor(Number(e.target.value) || 1)))
+                          }
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
+                        />
+                      </label>
+
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-bold text-[var(--ink)]">Hadiah XP</span>
+                        <input
+                          type="number"
+                          min={5}
+                          max={10000}
+                          value={qRewardXp}
+                          onChange={(e) =>
+                            setQRewardXp(Math.max(5, Math.floor(Number(e.target.value) || 50)))
+                          }
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-xs font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
+                        />
+                      </label>
+                    </div>
+
+                    {qCategory === 'surah' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3">
+                        <label className="block space-y-1 sm:col-span-1">
+                          <span className="text-[11px] font-bold text-[var(--ink)]">Pilih Surah</span>
+                          <select
+                            value={qTargetSurah}
+                            onChange={(e) => setQTargetSurah(Number(e.target.value))}
+                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold text-[var(--ink)]"
+                          >
+                            {surahOptions.map((s) => (
+                              <option key={s.nomor} value={s.nomor}>
+                                {s.nomor}. {s.namaLatin}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-bold text-[var(--ink)]">
+                            Ayat Mulai (opsional)
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={286}
+                            value={qAyatFrom}
+                            onChange={(e) => setQAyatFrom(e.target.value)}
+                            placeholder="Kosong = seluruh surah"
+                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--ink)] tabular-nums"
+                          />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-bold text-[var(--ink)]">
+                            Ayat Selesai (opsional)
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={286}
+                            value={qAyatTo}
+                            onChange={(e) => setQAyatTo(e.target.value)}
+                            placeholder="Mis. 10 atau 255"
+                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--ink)] tabular-nums"
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    {qCategory === 'dzikir_item' && (
+                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-3">
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-bold text-[var(--ink)]">
+                            Pilih Bacaan Dzikir (di Tasbih)
+                          </span>
+                          <select
+                            value={qTargetDzikirId}
+                            onChange={(e) => setQTargetDzikirId(e.target.value)}
+                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold text-[var(--ink)]"
+                          >
+                            {DZIKIR_PRESETS.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.title} (target default {d.target}x)
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    )}
+
+                    {/* Auto Day Scheduling */}
+                    <div className="rounded-xl border border-amber-400/35 bg-[var(--surface-strong)] p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-extrabold text-[var(--ink)]">
+                            Jadwal Otomatis Hari Tertentu
+                          </p>
+                          <p className="text-[11px] text-[var(--ink-muted)]">
+                            Jika aktif, quest akan muncul otomatis hanya pada hari yang dipilih.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setQAutoSchedule((v) => !v)}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition ${
+                            qAutoSchedule
+                              ? 'bg-amber-400/20 text-amber-800 dark:text-amber-200 border-amber-400/45'
+                              : 'bg-[var(--surface)] text-[var(--ink-muted)] border-[var(--border-subtle)]'
+                          }`}
+                        >
+                          {qAutoSchedule ? 'Hari Tertentu' : 'Setiap Hari'}
+                        </button>
+                      </div>
+
+                      {qAutoSchedule && (
+                        <>
+                          <div className="grid grid-cols-7 gap-1.5">
+                            {DAY_OF_WEEK_OPTIONS.map((d) => {
+                              const selected = qScheduleDays.includes(d.day);
+                              return (
+                                <button
+                                  key={d.day}
+                                  type="button"
+                                  onClick={() => toggleDraftDay(d.day)}
+                                  className={`py-2 rounded-xl text-[11px] font-extrabold border cursor-pointer transition ${
+                                    selected
+                                      ? 'bg-[var(--primary)] text-white border-[var(--primary)] shadow-sm'
+                                      : 'bg-[var(--surface)] text-[var(--ink-muted)] border-[var(--border-subtle)] hover:text-[var(--ink)]'
+                                  }`}
+                                >
+                                  {d.short}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setQScheduleDays([5])}
+                              className="px-2.5 py-1 rounded-lg text-[10.5px] font-bold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                            >
+                              Jumat saja
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setQScheduleDays([1, 4])}
+                              className="px-2.5 py-1 rounded-lg text-[10.5px] font-bold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                            >
+                              Senin &amp; Kamis
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setQScheduleDays([0, 6])}
+                              className="px-2.5 py-1 rounded-lg text-[10.5px] font-bold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                            >
+                              Akhir Pekan
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setQScheduleDays([1, 2, 3, 4, 5])}
+                              className="px-2.5 py-1 rounded-lg text-[10.5px] font-bold border border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                            >
+                              Hari Kerja
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuestEditorOpen(false);
+                          resetQuestDraft();
+                        }}
+                        className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={handleSaveCustomQuest}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-60"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        {saving ? 'Menyimpan...' : editingQuestId ? 'Simpan Perubahan' : 'Tambahkan Quest'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Existing Custom Quests List */}
+                {customQuestsList.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface)] p-5 text-center text-xs text-[var(--ink-muted)]">
+                    Belum ada quest kustom. Klik <strong>Buat Quest Baru</strong> atau pilih salah satu template di atas.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                    {customQuestsList.map((q) => (
+                      <div
+                        key={q.id}
+                        className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 bg-[var(--surface)] ${
+                          q.enabled === false
+                            ? 'border-[var(--border-subtle)] opacity-65'
+                            : 'border-amber-400/35'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-[var(--ink)] leading-snug">
+                              {q.title}
+                            </p>
+                            <p className="text-[11px] text-[var(--ink-muted)] mt-0.5 leading-relaxed">
+                              {q.period === 'daily' ? 'Harian' : 'Mingguan'} · {formatQuestScheduleLabel(q)}
+                              {q.targetLabel ? ` · ${q.targetLabel}` : ''}
+                            </p>
+                            <p className="text-[10.5px] font-semibold text-[var(--primary-ink)] mt-0.5 tabular-nums">
+                              Target: {formatQuestUnitValue(q.target, q.unit)} · +{q.rewardXp} XP
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => handleToggleCustomQuest(q.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer shrink-0 ${
+                              q.enabled !== false
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+                                : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/35'
+                            }`}
+                          >
+                            {q.enabled !== false ? 'Aktif' : 'Nonaktif'}
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-[var(--border-subtle)]">
+                          <button
+                            type="button"
+                            onClick={() => openEditQuestEditor(q)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border border-[var(--border-subtle)] bg-[var(--surface-strong)] text-[var(--ink)] hover:text-[var(--primary-ink)] cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => handleDeleteCustomQuest(q.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border border-rose-400/35 bg-rose-500/10 text-rose-600 dark:text-rose-300 cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Hapus
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Level System & Builtin Quests Form */}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await persistLeveling(
+                    leveling,
+                    `Pengaturan Level disimpan (Maks. Level ${leveling.maxLevel})`
+                  );
+                }}
+                className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-4 sm:p-6 space-y-5"
+                style={{ boxShadow: 'var(--shadow-card)' }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-extrabold text-[var(--primary-ink)] flex items-center gap-2">
+                      <Trophy className="w-4 h-4 text-amber-500" />
+                      Pengaturan Level &amp; XP
+                    </h2>
+                    <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                      Atur batas level maksimal (bawaan Level 1–100, hingga Level 1.000) serta kebutuhan XP tiap level.
+                    </p>
+                  </div>
                   <button
-                    key={preset}
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emeraldDeep hover:bg-emeraldDark text-white px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {saving ? 'Menyimpan...' : 'Simpan Pengaturan'}
+                  </button>
+                </div>
+
+                {/* Enable Toggle */}
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold text-[var(--ink)]">Aktifkan Sistem Quest &amp; Level</p>
+                    <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                      Tampilkan quest harian/mingguan dan progres level XP untuk semua pengguna.
+                    </p>
+                  </div>
+                  <button
                     type="button"
-                    onClick={() => setLeveling((p) => ({ ...p, maxLevel: preset }))}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
-                      leveling.maxLevel === preset
-                        ? 'bg-[var(--primary)] text-white border-[var(--primary)]'
-                        : 'bg-[var(--surface-strong)] text-[var(--ink-muted)] border-[var(--border-subtle)] hover:text-[var(--ink)]'
+                    onClick={() => setLeveling((p) => ({ ...p, enabled: !p.enabled }))}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition border shrink-0 ${
+                      leveling.enabled
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                        : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/35'
                     }`}
                   >
-                    {preset}
+                    {leveling.enabled ? 'Aktif' : 'Nonaktif'}
                   </button>
-                ))}
-              </div>
-            </div>
+                </div>
 
-            {/* Live XP Curve Preview */}
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5">
-              <p className="text-xs font-extrabold text-[var(--ink)]">
-                Simulasi Kebutuhan XP
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
-                {Array.from(
-                  new Set([1, 10, 25, 50, 100, leveling.maxLevel].filter((lv) => lv <= leveling.maxLevel))
-                )
-                  .sort((a, b) => a - b)
-                  .map((lv) => (
-                    <div
-                      key={lv}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-2 text-center"
-                    >
-                      <p className="text-[10px] font-bold text-[var(--ink-muted)]">Lv. {lv}</p>
-                      <p className="text-xs font-extrabold text-[var(--primary-ink)] tabular-nums mt-0.5">
-                        {totalXpForLevel(lv, leveling).toLocaleString('id-ID')} XP
-                      </p>
-                      <p className="text-[9.5px] text-[var(--ink-muted)] tabular-nums">
-                        +{xpRequiredForLevel(lv, leveling).toLocaleString('id-ID')}/lv
-                      </p>
-                    </div>
-                  ))}
-              </div>
-            </div>
+                {/* Max Level & Quick Add */}
+                <div className="rounded-2xl border border-amber-400/35 bg-[var(--surface)] p-4 space-y-3">
+                  <div className="grid sm:grid-cols-3 gap-3">
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-bold text-[var(--ink)]">Level Maksimal</span>
+                      <input
+                        type="number"
+                        min={10}
+                        max={1000}
+                        value={leveling.maxLevel}
+                        onChange={(e) =>
+                          setLeveling((p) => ({
+                            ...p,
+                            maxLevel: Math.max(10, Math.min(1000, Math.floor(Number(e.target.value) || 100))),
+                          }))
+                        }
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-sm font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
+                      />
+                    </label>
 
-            {/* Active Quests Reference */}
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5">
-              <p className="text-xs font-extrabold text-[var(--ink)]">
-                Daftar Quest Aktif ({QUEST_DEFINITIONS.length})
-              </p>
-              <div className="grid sm:grid-cols-2 gap-2">
-                {QUEST_DEFINITIONS.map((q) => (
-                  <div
-                    key={q.id}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[var(--ink)] truncate">{q.title}</p>
-                      <p className="text-[10.5px] text-[var(--ink-muted)] truncate">
-                        {q.period === 'daily' ? 'Harian' : 'Mingguan'} · {q.category.toUpperCase()}
-                      </p>
-                    </div>
-                    <span className="text-[10.5px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-800 dark:text-amber-200 border border-amber-400/40 shrink-0 tabular-nums">
-                      +{q.rewardXp} XP
-                    </span>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-bold text-[var(--ink)]">XP Dasar (Lv 1 → 2)</span>
+                      <input
+                        type="number"
+                        min={20}
+                        max={5000}
+                        value={leveling.baseXp}
+                        onChange={(e) =>
+                          setLeveling((p) => ({
+                            ...p,
+                            baseXp: Math.max(20, Math.min(5000, Math.floor(Number(e.target.value) || 100))),
+                          }))
+                        }
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-sm font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
+                      />
+                    </label>
+
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-bold text-[var(--ink)]">Kenaikan XP / Level</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000}
+                        value={leveling.stepXp}
+                        onChange={(e) =>
+                          setLeveling((p) => ({
+                            ...p,
+                            stepXp: Math.max(0, Math.min(1000, Math.floor(Number(e.target.value) || 0))),
+                          }))
+                        }
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-sm font-bold text-[var(--ink)] tabular-nums focus:outline-none focus:border-[var(--primary)]"
+                      />
+                    </label>
                   </div>
-                ))}
-              </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[11px] font-bold text-[var(--ink-muted)] mr-1">
+                      Tambah cepat:
+                    </span>
+                    {[10, 25, 50].map((inc) => (
+                      <button
+                        key={inc}
+                        type="button"
+                        onClick={() =>
+                          setLeveling((p) => ({
+                            ...p,
+                            maxLevel: Math.min(1000, p.maxLevel + inc),
+                          }))
+                        }
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-amber-400/20 hover:bg-amber-400/30 text-amber-800 dark:text-amber-200 border border-amber-400/40 cursor-pointer transition"
+                      >
+                        +{inc} Level
+                      </button>
+                    ))}
+                    {[100, 150, 200, 500].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setLeveling((p) => ({ ...p, maxLevel: preset }))}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                          leveling.maxLevel === preset
+                            ? 'bg-[var(--primary)] text-white border-[var(--primary)]'
+                            : 'bg-[var(--surface-strong)] text-[var(--ink-muted)] border-[var(--border-subtle)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Live XP Curve Preview */}
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5">
+                  <p className="text-xs font-extrabold text-[var(--ink)]">
+                    Simulasi Kebutuhan XP
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                    {Array.from(
+                      new Set([1, 10, 25, 50, 100, leveling.maxLevel].filter((lv) => lv <= leveling.maxLevel))
+                    )
+                      .sort((a, b) => a - b)
+                      .map((lv) => (
+                        <div
+                          key={lv}
+                          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-2.5 py-2 text-center"
+                        >
+                          <p className="text-[10px] font-bold text-[var(--ink-muted)]">Lv. {lv}</p>
+                          <p className="text-xs font-extrabold text-[var(--primary-ink)] tabular-nums mt-0.5">
+                            {totalXpForLevel(lv, leveling).toLocaleString('id-ID')} XP
+                          </p>
+                          <p className="text-[9.5px] text-[var(--ink-muted)] tabular-nums">
+                            +{xpRequiredForLevel(lv, leveling).toLocaleString('id-ID')}/lv
+                          </p>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+
+                {/* Built-in Quests with Enable/Disable toggles */}
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5">
+                  <p className="text-xs font-extrabold text-[var(--ink)]">
+                    Quest Bawaan ({QUEST_DEFINITIONS.length - disabledBuiltins.size}/{QUEST_DEFINITIONS.length} aktif)
+                  </p>
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    {QUEST_DEFINITIONS.map((q) => {
+                      const active = !disabledBuiltins.has(q.id);
+                      return (
+                        <div
+                          key={q.id}
+                          className={`rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 flex items-center justify-between gap-2 ${
+                            active ? '' : 'opacity-60'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[var(--ink)] truncate">{q.title}</p>
+                            <p className="text-[10.5px] text-[var(--ink-muted)] truncate tabular-nums">
+                              {q.period === 'daily' ? 'Harian' : 'Mingguan'} · +{q.rewardXp} XP
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => handleToggleBuiltinQuest(q.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer shrink-0 ${
+                              active
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+                                : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/35'
+                            }`}
+                          >
+                            {active ? 'Aktif' : 'Nonaktif'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </form>
             </div>
-          </form>
-        )}
+          );
+        })()}
 
         {/* COMMUNITY LOCK & USERNAME LIMITS */}
         {section === 'community' && (

@@ -902,7 +902,7 @@ export function UserProfileView({
                     );
                     setPhotoEditorTarget((cur) => (cur === 'cover' ? null : 'cover'));
                   }}
-                  className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-xl bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/25 px-3 py-1.5 text-[11px] font-bold text-white shadow-md cursor-pointer transition disabled:opacity-60"
+                  className="absolute top-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-xl bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/25 px-3 py-1.5 text-[11px] font-bold text-white shadow-md cursor-pointer transition disabled:opacity-60"
                   title="Edit foto sampul"
                 >
                   {mediaBusy === 'cover' ? (
@@ -928,21 +928,21 @@ export function UserProfileView({
             )}
           </div>
 
-          <div className="px-5 sm:px-7 pb-6">
-            {/* Avatar + Action Row */}
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12 sm:-mt-14 relative z-10">
-              <div className="flex items-end gap-4 min-w-0">
-                <div className="relative shrink-0">
+          <div className="px-4 sm:px-7 pb-5 sm:pb-6">
+            {/* Avatar + Name + Action Row (Avatar overlaps cover; name & badges stay cleanly on surface below) */}
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 sm:gap-4 relative z-10">
+              <div className="flex items-start sm:items-end gap-3.5 sm:gap-4 min-w-0">
+                <div className="relative shrink-0 -mt-12 sm:-mt-14">
                   {showAvatar ? (
                     <img
                       src={displayProfile.picture}
                       alt={displayProfile.name}
                       referrerPolicy="no-referrer"
-                      className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl object-cover border-4 border-[var(--bg-canvas)] shadow-xl block"
+                      className="w-[88px] h-[88px] sm:w-28 sm:h-28 rounded-[22px] sm:rounded-3xl object-cover border-4 border-[var(--surface-strong)] shadow-xl block bg-[var(--surface-strong)]"
                     />
                   ) : (
                     <div
-                      className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl text-3xl sm:text-4xl font-extrabold flex items-center justify-center border-4 border-[var(--bg-canvas)] shadow-xl"
+                      className="w-[88px] h-[88px] sm:w-28 sm:h-28 rounded-[22px] sm:rounded-3xl text-3xl sm:text-4xl font-extrabold flex items-center justify-center border-4 border-[var(--surface-strong)] shadow-xl"
                       style={{ background: 'var(--cta-grad)', color: 'var(--cta-ink)' }}
                     >
                       {initial}
@@ -950,7 +950,7 @@ export function UserProfileView({
                   )}
                   {isSelf && avatarVis === 'private' && (
                     <span
-                      className="absolute -top-1 -left-1 w-6 h-6 rounded-full bg-amber-500 text-slate-950 border-2 border-[var(--bg-canvas)] shadow flex items-center justify-center"
+                      className="absolute -top-1 -left-1 w-6 h-6 rounded-full bg-amber-500 text-slate-950 border-2 border-[var(--surface-strong)] shadow flex items-center justify-center"
                       title="Foto profil hanya terlihat olehmu"
                     >
                       <Lock className="w-3 h-3" />
@@ -970,7 +970,7 @@ export function UserProfileView({
                       }}
                       aria-label="Edit foto profil"
                       title="Edit foto profil"
-                      className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-[var(--primary)] hover:opacity-95 text-white border-2 border-[var(--bg-canvas)] shadow-lg flex items-center justify-center cursor-pointer transition disabled:opacity-60"
+                      className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-[var(--primary)] hover:opacity-95 text-white border-2 border-[var(--surface-strong)] shadow-lg flex items-center justify-center cursor-pointer transition disabled:opacity-60"
                     >
                       {mediaBusy === 'avatar' ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -980,24 +980,20 @@ export function UserProfileView({
                     </button>
                   )}
                 </div>
-                <div className="min-w-0 pb-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--ink)] tracking-tight truncate">
+
+                <div className="min-w-0 flex-1 pt-2.5 sm:pt-3 sm:pb-0.5">
+                  <div className="flex items-center gap-x-2 gap-y-1 flex-wrap">
+                    <h1 className="text-lg sm:text-2xl font-extrabold text-[var(--ink)] tracking-tight leading-tight break-words">
                       {displayProfile.name}
                     </h1>
                     {displayProfile.isAdmin && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-300/35">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-amber-700 dark:text-amber-300">
                         <Shield className="w-3 h-3" />
                         Admin
                       </span>
                     )}
-                    {isSelf && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--primary-soft)] text-[var(--primary-ink)] border border-[var(--border-subtle)]">
-                        Profil Anda
-                      </span>
-                    )}
                     {!statsHiddenByPrivacy && !blockedMe && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-700 dark:text-amber-300 border border-amber-400/45 tabular-nums">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-amber-700 dark:text-amber-300 tabular-nums">
                         <Trophy className="w-3 h-3" />
                         Lv. {computeLevelProgress(
                           isSelf ? Math.max(selfTotalXp, Number(detail?.stats?.xp || 0)) : Number(detail?.stats?.xp || 0),
@@ -1006,21 +1002,35 @@ export function UserProfileView({
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-[var(--ink-muted)] mt-1 inline-flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5" />
-                    {joinedLabel ? `Bergabung ${joinedLabel}` : 'Anggota Lentera Ayat'}
-                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[var(--ink-muted)]">
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 shrink-0" />
+                      {joinedLabel ? `Bergabung ${joinedLabel}` : 'Anggota Lentera Ayat'}
+                    </span>
+                    {isSelf && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-[var(--primary-ink)]">Profil Anda</span>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
 
               {/* Action Controls */}
-              <div className="flex flex-wrap items-center gap-2">
+              <div
+                className={
+                  isSelf
+                    ? 'grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0 w-full sm:w-auto'
+                    : 'flex flex-wrap items-center gap-2 shrink-0'
+                }
+              >
                 {isSelf ? (
                   <>
                     <button
                       type="button"
                       onClick={() => onOpenSettings('friends')}
-                      className="la-soft-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-[var(--ink)] cursor-pointer"
+                      className="la-soft-btn inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-bold text-[var(--ink)] cursor-pointer whitespace-nowrap"
                     >
                       <Users className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
                       Kelola Teman
@@ -1028,7 +1038,7 @@ export function UserProfileView({
                     <button
                       type="button"
                       onClick={() => onOpenSettings('stats')}
-                      className="btn-gold-neu inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                      className="btn-gold-neu inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
                     >
                       <Settings className="w-3.5 h-3.5" />
                       Edit Profil
@@ -1385,38 +1395,38 @@ export function UserProfileView({
               </form>
             )}
 
-            {/* Quick Social Counters */}
+            {/* Quick Social Counters — symmetrical 3+2 on mobile, 5-across on desktop */}
             {stats && (
-              <div className="mt-5 pt-4 border-t border-[var(--border-subtle)] grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
-                <div className="rounded-2xl bg-black/15 border border-[var(--border-subtle)] py-2.5 px-2">
-                  <p className="text-base font-extrabold text-[var(--ink)] tabular-nums">
+              <div className="mt-4 pt-4 border-t border-[var(--border-subtle)] grid grid-cols-6 sm:grid-cols-5 gap-2 sm:gap-2.5 text-center">
+                <div className="col-span-2 sm:col-span-1 rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] py-2.5 px-2">
+                  <p className="text-base sm:text-lg font-extrabold text-[var(--ink)] tabular-nums leading-tight">
                     {(stats.postsCount ?? posts.length).toLocaleString('id-ID')}
                   </p>
-                  <p className="text-[10.5px] font-semibold text-[var(--ink-muted)]">Kiriman</p>
+                  <p className="text-[10.5px] font-semibold text-[var(--ink-muted)] mt-0.5">Kiriman</p>
                 </div>
-                <div className="rounded-2xl bg-black/15 border border-[var(--border-subtle)] py-2.5 px-2">
-                  <p className="text-base font-extrabold text-[var(--ink)] tabular-nums">
+                <div className="col-span-2 sm:col-span-1 rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] py-2.5 px-2">
+                  <p className="text-base sm:text-lg font-extrabold text-[var(--ink)] tabular-nums leading-tight">
                     {stats.friendsCount.toLocaleString('id-ID')}
                   </p>
-                  <p className="text-[10.5px] font-semibold text-[var(--ink-muted)]">Teman</p>
+                  <p className="text-[10.5px] font-semibold text-[var(--ink-muted)] mt-0.5">Teman</p>
                 </div>
-                <div className="rounded-2xl bg-black/15 border border-[var(--border-subtle)] py-2.5 px-2">
-                  <p className="text-base font-extrabold text-[var(--ink)] tabular-nums">
+                <div className="col-span-2 sm:col-span-1 rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] py-2.5 px-2">
+                  <p className="text-base sm:text-lg font-extrabold text-[var(--ink)] tabular-nums leading-tight">
                     {stats.commentsGivenCount.toLocaleString('id-ID')}
                   </p>
-                  <p className="text-[10.5px] font-semibold text-[var(--ink-muted)]">Komentar</p>
+                  <p className="text-[10.5px] font-semibold text-[var(--ink-muted)] mt-0.5">Komentar</p>
                 </div>
-                <div className="rounded-2xl bg-black/15 border border-[var(--border-subtle)] py-2.5 px-2">
-                  <p className="text-base font-extrabold text-[var(--ink)] tabular-nums">
+                <div className="col-span-3 sm:col-span-1 rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] py-2.5 px-2">
+                  <p className="text-base sm:text-lg font-extrabold text-[var(--ink)] tabular-nums leading-tight">
                     {stats.likesGivenCount.toLocaleString('id-ID')}
                   </p>
-                  <p className="text-[10.5px] font-semibold text-[var(--ink-muted)]">Like</p>
+                  <p className="text-[10.5px] font-semibold text-[var(--ink-muted)] mt-0.5">Like</p>
                 </div>
-                <div className="rounded-2xl bg-black/15 border border-[var(--border-subtle)] py-2.5 px-2 col-span-2 sm:col-span-1">
-                  <p className="text-base font-extrabold text-[var(--ink)] tabular-nums">
+                <div className="col-span-3 sm:col-span-1 rounded-2xl bg-[var(--surface)] border border-[var(--border-subtle)] py-2.5 px-2">
+                  <p className="text-base sm:text-lg font-extrabold text-[var(--ink)] tabular-nums leading-tight">
                     {stats.customDzikirCount.toLocaleString('id-ID')}
                   </p>
-                  <p className="text-[10.5px] font-semibold text-[var(--ink-muted)]">Kustom</p>
+                  <p className="text-[10.5px] font-semibold text-[var(--ink-muted)] mt-0.5">Kustom</p>
                 </div>
               </div>
             )}
@@ -1434,7 +1444,7 @@ export function UserProfileView({
             )}
 
             {!blockedByMe && !blockedMe && statsHiddenByPrivacy && (
-              <div className="mt-4 rounded-2xl border border-[var(--border-subtle)] bg-black/15 px-4 py-3 text-xs text-[var(--ink-muted)] flex items-center gap-2 justify-center">
+              <div className="mt-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-3 text-xs text-[var(--ink-muted)] flex items-center gap-2 justify-center">
                 <Lock className="w-4 h-4 shrink-0" />
                 <span>Kiriman dan statistik profil ini hanya ditampilkan untuk teman.</span>
               </div>
@@ -1443,55 +1453,55 @@ export function UserProfileView({
         </section>
 
         {/* Sub-Tabs Switch (Kiriman / Doa & Dzikir / Album Foto / Statistik) */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-1">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-1 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setSubTab('posts')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
                 subTab === 'posts'
                   ? 'bg-[var(--primary)] text-white shadow-sm'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
               Kiriman ({posts.length})
             </button>
             <button
               type="button"
               onClick={() => setSubTab('custom')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
                 subTab === 'custom'
                   ? 'bg-[var(--primary)] text-white shadow-sm'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <Heart className="w-3.5 h-3.5" />
+              <Heart className="w-3.5 h-3.5 shrink-0" />
               Doa &amp; Dzikir ({sharedItems.length})
             </button>
             <button
               type="button"
               onClick={() => setSubTab('album')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
                 subTab === 'album'
                   ? 'bg-[var(--primary)] text-white shadow-sm'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <Images className="w-3.5 h-3.5" />
-              Album Foto ({photos.length})
+              <Images className="w-3.5 h-3.5 shrink-0" />
+              Album ({photos.length})
             </button>
             <button
               type="button"
               onClick={() => setSubTab('stats')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
                 subTab === 'stats'
                   ? 'bg-[var(--primary)] text-white shadow-sm'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
               }`}
             >
-              <BarChart3 className="w-3.5 h-3.5" />
-              Statistik Ibadah
+              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+              Statistik
             </button>
           </div>
 

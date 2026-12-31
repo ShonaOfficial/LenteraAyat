@@ -106,7 +106,10 @@ interface MushafViewProps {
   onOpenBookmarksModal: () => void;
   onOpenTafsir: (ayat: Ayat) => void;
   // Listening stats
-  onMurottalTick: (secondsDelta: number) => void;
+  onMurottalTick: (
+    secondsDelta: number,
+    meta?: { kind?: 'surah' | 'ruqyah'; surahNo?: number; ayatNo?: number }
+  ) => void;
   onShareToProfile?: (payload: ShareToProfilePayload) => void;
   onToast: (msg: string) => void;
   pauseSignal: number;
@@ -490,7 +493,11 @@ export function MushafView({
       const deltaSec = Math.round((nowWall - lastStatTickRef.current) / 1000);
       lastStatTickRef.current = nowWall;
       if (deltaSec > 0 && deltaSec <= 15) {
-        onMurottalTick(deltaSec);
+        onMurottalTick(deltaSec, {
+          kind: 'surah',
+          surahNo: surahRef.current?.nomor,
+          ayatNo: activeAyatNoRef.current || undefined,
+        });
       }
     }
 
@@ -646,7 +653,13 @@ export function MushafView({
     if (lastStatTickRef.current > 0) {
       const delta = Math.round((Date.now() - lastStatTickRef.current) / 1000);
       lastStatTickRef.current = 0;
-      if (delta > 0 && delta <= 15) onMurottalTick(delta);
+      if (delta > 0 && delta <= 15) {
+        onMurottalTick(delta, {
+          kind: 'surah',
+          surahNo: surahRef.current?.nomor,
+          ayatNo: activeAyatNoRef.current || undefined,
+        });
+      }
     }
   }, [onMurottalTick]);
 

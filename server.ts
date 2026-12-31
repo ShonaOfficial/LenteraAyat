@@ -1523,11 +1523,34 @@ function sanitizeCommunityConfig(raw: unknown): AppCommunityConfig {
   };
 }
 
+interface StoredQuestDefinition {
+  id: string;
+  period: 'daily' | 'weekly';
+  category: 'login' | 'dzikir' | 'murottal' | 'surah' | 'ruqyah' | 'dzikir_item';
+  title: string;
+  desc: string;
+  target: number;
+  unit: 'count' | 'seconds' | 'days';
+  rewardXp: number;
+  targetSurah?: number;
+  targetAyatFrom?: number;
+  targetAyatTo?: number;
+  targetDzikirId?: string;
+  targetLabel?: string;
+  scheduleDays?: number[];
+  autoSchedule?: boolean;
+  enabled?: boolean;
+  isCustom?: boolean;
+  createdAt?: number;
+}
+
 interface AppLevelingConfig {
   enabled: boolean;
   maxLevel: number;
   baseXp: number;
   stepXp: number;
+  customQuests?: StoredQuestDefinition[];
+  disabledBuiltinQuestIds?: string[];
 }
 
 const DEFAULT_LEVELING: AppLevelingConfig = {
@@ -1535,13 +1558,131 @@ const DEFAULT_LEVELING: AppLevelingConfig = {
   maxLevel: 100,
   baseXp: 100,
   stepXp: 35,
+  customQuests: [],
+  disabledBuiltinQuestIds: [],
 };
+
+const VALID_SERVER_QUEST_CATEGORIES = new Set<string>([
+  'login',
+  'dzikir',
+  'murottal',
+  'surah',
+  'ruqyah',
+  'dzikir_item',
+]);
+
+function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefinition | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const title = String(obj.title || '').trim().slice(0, 90);
+  if (!title) return null;
+
+  const period = obj.period === 'weekly' ? 'weekly' : 'daily';
+  const rawCategory = String(obj.category || 'murottal');
+  const category = (VALID_SERVER_QUEST_CATEGORIES.has(rawCategory)
+    ? rawCategory
+    : 'murottal') as StoredQuestDefinition['category'];
+  const unit: StoredQuestDefinition['unit'] =
+    category === 'login'
+      ? 'days'
+      : category === 'dzikir' || category === 'dzikir_item'
+        ? 'count'
+        : 'seconds';
+
+  const rawTarget = Math.floor(Number(obj.target));
+  const defaultTarget = unit === 'seconds' ? 300 : unit === 'count' ? 33 : 1;
+  const maxTarget = unit === 'seconds' ? 86400 : unit === 'count' ? 100000 : 7;
+  const target = Number.isFinite(rawTarget)
+    ? Math.max(1, Math.min(maxTarget, rawTarget))
+    : defaultTarget;
+
+  const rawXp = Math.floor(Number(obj.rewardXp));
+  const rewardXp = Number.isFinite(rawXp) ? Math.max(5, Math.min(10000, rawXp)) : 50;
+
+  const rawId = String(obj.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const id = rawId || `custom_q_${Date.now()}_${idx}`;
+
+  const rawSurah = Math.floor(Number(obj.targetSurah));
+  const targetSurah =
+    category === 'surah' && Number.isFinite(rawSurah) && rawSurah >= 1 && rawSurah <= 114
+      ? rawSurah
+      : undefined;
+
+  const rawFrom = Math.floor(Number(obj.targetAyatFrom));
+  const targetAyatFrom =
+    targetSurah && Number.isFinite(rawFrom) && rawFrom >= 1 && rawFrom <= 286
+      ? rawFrom
+      : undefined;
+
+  const rawTo = Math.floor(Number(obj.targetAyatTo));
+  const targetAyatTo =
+    targetAyatFrom && Number.isFinite(rawTo) && rawTo >= targetAyatFrom && rawTo <= 286
+      ? rawTo
+      : targetAyatFrom;
+
+  const targetDzikirId =
+    category === 'dzikir_item'
+      ? String(obj.targetDzikirId || '').trim().slice(0, 80) || undefined
+      : undefined;
+
+  const targetLabel = String(obj.targetLabel || '').trim().slice(0, 90) || undefined;
+  const scheduleDays = Array.isArray(obj.scheduleDays)
+    ? Array.from(
+        new Set(
+          obj.scheduleDays
+            .map((d) => Math.floor(Number(d)))
+            .filter((d) => Number.isFinite(d) && d >= 0 && d <= 6)
+        )
+      ).sort((a, b) => a - b)
+    : [];
+  const autoSchedule = Boolean(obj.autoSchedule) && scheduleDays.length > 0 && scheduleDays.length < 7;
+
+  return {
+    id,
+    period,
+    category,
+    title,
+    desc: String(obj.desc || '').trim().slice(0, 260) || title,
+    target,
+    unit,
+    rewardXp,
+    targetSurah,
+    targetAyatFrom,
+    targetAyatTo,
+    targetDzikirId,
+    targetLabel,
+    scheduleDays,
+    autoSchedule,
+    enabled: obj.enabled !== false,
+    isCustom: true,
+    createdAt: Number(obj.createdAt) || Date.now(),
+  };
+}
 
 function sanitizeLevelingConfig(raw: unknown): AppLevelingConfig {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const rawMax = Number(obj.maxLevel);
   const rawBase = Number(obj.baseXp);
   const rawStep = Number(obj.stepXp);
+  const customQuests: StoredQuestDefinition[] = [];
+  if (Array.isArray(obj.customQuests)) {
+    const seen = new Set<string>();
+    for (let i = 0; i < Math.min(obj.customQuests.length, 60); i += 1) {
+      const clean = sanitizeServerQuestDefinition(obj.customQuests[i], i);
+      if (!clean || seen.has(clean.id)) continue;
+      seen.add(clean.id);
+      customQuests.push(clean);
+    }
+  }
+  const disabledBuiltinQuestIds = Array.isArray(obj.disabledBuiltinQuestIds)
+    ? Array.from(
+        new Set(
+          obj.disabledBuiltinQuestIds
+            .map((id) => String(id).trim().slice(0, 64))
+            .filter(Boolean)
+        )
+      ).slice(0, 30)
+    : [];
   return {
     enabled: obj.enabled !== false,
     maxLevel: Number.isFinite(rawMax)
@@ -1553,6 +1694,8 @@ function sanitizeLevelingConfig(raw: unknown): AppLevelingConfig {
     stepXp: Number.isFinite(rawStep)
       ? Math.max(0, Math.min(1000, Math.floor(rawStep)))
       : DEFAULT_LEVELING.stepXp,
+    customQuests,
+    disabledBuiltinQuestIds,
   };
 }
 

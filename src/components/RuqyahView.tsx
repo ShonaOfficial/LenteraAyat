@@ -55,7 +55,10 @@ interface RuqyahViewProps {
   onToggleTartilSync: () => void;
   onBack: () => void;
   onPauseMurottal: () => void;
-  onMurottalTick: (secondsDelta: number) => void;
+  onMurottalTick: (
+    secondsDelta: number,
+    meta?: { kind?: 'surah' | 'ruqyah'; surahNo?: number; ayatNo?: number }
+  ) => void;
   externalToggleSignal?: number;
   externalStopSignal?: number;
   externalPrevSignal?: number;
@@ -282,7 +285,7 @@ export function RuqyahView({
     if (!discard && prev > 0) {
       const delta = (Date.now() - prev) / 1000;
       if (delta > 0 && delta <= 15) {
-        onMurottalTickRef.current(delta);
+        onMurottalTickRef.current(delta, { kind: 'ruqyah' });
       }
     }
     lastStatTickRef.current = 0;
@@ -2107,7 +2110,7 @@ export function RuqyahView({
             } else {
               const delta = (now - lastStatTickRef.current) / 1000;
               if (delta >= 2) {
-                onMurottalTickRef.current(Math.min(delta, 15));
+                onMurottalTickRef.current(Math.min(delta, 15), { kind: 'ruqyah' });
                 lastStatTickRef.current = now;
               }
             }
