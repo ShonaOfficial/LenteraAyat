@@ -2434,7 +2434,7 @@ export function MushafView({
             </span>
             {surah && ((verifiedAyatNumbers?.length || 0) > 0 || isPlaying) && (
               <span
-                title="Jumlah ayat terverifikasi jujur hari ini (anti-curang)"
+                title="Jumlah ayat yang selesai disimak hari ini"
                 className={`hidden sm:inline-flex items-center gap-1 text-[10px] font-bold tabular-nums shrink-0 px-1.5 py-0.5 rounded-md border ${
                   (verifiedAyatNumbers?.length || 0) >= surah.jumlahAyat
                     ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'

@@ -218,12 +218,6 @@ export function QuestView({
     [activeDefs, metrics, questState, nowDate]
   );
 
-  const todayCheatFlags = questState.dailyCheatFlags?.[metrics.todayKey];
-  const todayCheatCount =
-    (todayCheatFlags?.seeks || 0) +
-    (todayCheatFlags?.speedHacks || 0) +
-    (todayCheatFlags?.mutedBlocks || 0);
-
   const claimable = useMemo(
     () => enrichedQuests.filter((q) => q.completed && !q.claimed && !q.locked),
     [enrichedQuests]
@@ -411,15 +405,6 @@ export function QuestView({
                   </span>
                 </>
               )}
-              {def.requireFullSurah && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-300 font-bold">
-                    <ShieldCheck className="w-3 h-3" />
-                    Anti-Curang
-                  </span>
-                </>
-              )}
             </div>
 
             <p className="text-[11.5px] text-[var(--ink-muted)] leading-relaxed">
@@ -445,11 +430,6 @@ export function QuestView({
               <p className="text-[10.5px] font-semibold text-amber-800 dark:text-amber-300 leading-snug">
                 Progres terdekat: QS. {formatSurahLabel(closestSurah.surahNo)} ({closestSurah.verifiedCount}/
                 {closestSurah.totalAyat} ayat) · mulai ayat {closestSurah.firstMissingAyat}
-              </p>
-            )}
-            {def.requireFullSurah && !completed && !claimed && todayCheatCount > 0 && (
-              <p className="text-[10px] font-semibold text-rose-700 dark:text-rose-300 leading-snug">
-                Deteksi kecurangan aktif ({todayCheatCount}x peringatan hari ini) — putar berurutan tanpa loncat.
               </p>
             )}
           </div>
@@ -693,17 +673,6 @@ export function QuestView({
                 </p>
               </div>
             </div>
-
-            {todayCheatCount > 0 && (
-              <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
-                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
-                <p className="leading-snug">
-                  Sistem anti-curang menjeda progres hari ini ({todayCheatFlags?.seeks || 0} loncat/skip,{' '}
-                  {todayCheatFlags?.speedHacks || 0} kecepatan &gt; 1.25x, {todayCheatFlags?.mutedBlocks || 0} audio bisu).
-                  Dengarkan seluruh ayat secara berurutan agar terverifikasi otomatis.
-                </p>
-              </div>
-            )}
 
             {/* Expandable Unique Level Frame Gallery */}
             <div className="pt-1 border-t border-[var(--border-subtle)]/70">
