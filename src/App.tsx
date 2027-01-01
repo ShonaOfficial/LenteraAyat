@@ -155,6 +155,7 @@ import {
   readJsonStorage,
   writeJsonStorage,
 } from './utils/helpers';
+import { getSurahAyatCount } from './utils/surahAyatCounts';
 
 const DEFAULT_PREFS: UserPrefs = {
   themeMode: 'default',
@@ -1392,10 +1393,14 @@ export default function App() {
     []
   );
 
+  const surahListRef = useRef<SurahSummary[]>([]);
+  surahListRef.current = surahList;
+
   const handleAyatVerified = useCallback((surahNo: number, ayatNo: number) => {
     const sNo = Math.floor(Number(surahNo));
     const aNo = Math.floor(Number(ayatNo));
-    if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || !Number.isFinite(aNo) || aNo < 1 || aNo > 286) {
+    const maxAyat = getSurahAyatCount(sNo);
+    if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || maxAyat <= 0 || !Number.isFinite(aNo) || aNo < 1 || aNo > maxAyat) {
       return;
     }
     const today = getTodayDateKey();
@@ -1404,7 +1409,17 @@ export default function App() {
       const dayMap = { ...(prev.dailySurahVerifiedAyat?.[today] || {}) };
       const existing = Array.isArray(dayMap[sKey]) ? dayMap[sKey] : [];
       if (existing.includes(aNo)) return prev;
-      dayMap[sKey] = [...existing, aNo].sort((a, b) => a - b);
+      const nextList = [...existing, aNo].sort((a, b) => a - b);
+      dayMap[sKey] = nextList;
+      if (existing.length < maxAyat && nextList.length >= maxAyat) {
+        const sName =
+          surahListRef.current.find((s) => s.nomor === sNo)?.namaLatin || `Surah ${sNo}`;
+        window.setTimeout(() => {
+          showToastRef.current(
+            `Alhamdulillah! QS. ${sName} (${maxAyat} ayat) terverifikasi penuh untuk Quest`
+          );
+        }, 0);
+      }
       return sanitizeQuestState({
         ...prev,
         dailySurahVerifiedAyat: {
@@ -3093,6 +3108,13 @@ export default function App() {
             onMurottalTick={handleMurottalTick}
             onAyatVerified={handleAyatVerified}
             onCheatDetected={handleCheatDetected}
+            verifiedAyatNumbers={
+              currentSurah
+                ? questState.dailySurahVerifiedAyat?.[getTodayDateKey()]?.[
+                    String(currentSurah.nomor)
+                  ] || []
+                : []
+            }
             onShareToProfile={(payload) => setShareToProfilePayload(payload)}
             onToast={showToast}
             pauseSignal={pauseMurottalSignal}
@@ -3329,6 +3351,7 @@ export default function App() {
             levelingConfig={levelingConfig}
             tasbih={tasbih}
             murottalStats={murottalStats}
+            surahList={surahList}
             isLoggedIn={Boolean(cloudAuth.user)}
             onClaimQuest={handleClaimQuest}
             onClaimAll={handleClaimAllQuests}

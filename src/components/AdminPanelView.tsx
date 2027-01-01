@@ -2909,7 +2909,7 @@ export function AdminPanelView({
                             <p className="text-[10.5px] font-semibold text-[var(--primary-ink)] mt-0.5 tabular-nums flex items-center gap-1.5 flex-wrap">
                               <span>
                                 Target: {formatQuestUnitValue(q.target, q.unit)}
-                                {q.requireFullSurah ? ' ayat' : ''} · +{q.rewardXp} XP
+                                {q.requireFullSurah ? (q.targetSurah ? ' ayat' : ' surah') : ''} · +{q.rewardXp} XP
                               </span>
                               {q.requireFullSurah && (
                                 <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
@@ -3169,7 +3169,7 @@ export function AdminPanelView({
                             <p className="text-[10.5px] text-[var(--ink-muted)] leading-snug tabular-nums">
                               {q.period === 'daily' ? 'Harian' : 'Mingguan'} · Target:{' '}
                               {formatQuestUnitValue(q.target, q.unit)}
-                              {q.requireFullSurah ? ' ayat' : ''} · +{q.rewardXp} XP
+                              {q.requireFullSurah ? (q.targetSurah ? ' ayat' : ' surah') : ''} · +{q.rewardXp} XP
                               {q.autoSchedule ? ` · ${formatQuestScheduleLabel(q)}` : ''}
                               {q.startTime ? ` · Mulai ${formatQuestStartTimeLabel(q.startTime)}` : ''}
                             </p>

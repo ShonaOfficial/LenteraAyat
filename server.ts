@@ -1619,8 +1619,7 @@ function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefini
       ? rawTo
       : targetAyatFrom;
 
-  const requireFullSurah =
-    category === 'surah' && Boolean(targetSurah) && Boolean(obj.requireFullSurah);
+  const requireFullSurah = category === 'surah' && Boolean(obj.requireFullSurah);
 
   const unit: StoredQuestDefinition['unit'] =
     category === 'login'
@@ -1635,8 +1634,21 @@ function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefini
         : 'seconds';
 
   const rawTarget = Math.floor(Number(obj.target));
-  const defaultTarget = unit === 'seconds' ? 300 : unit === 'count' ? 33 : 1;
-  const maxTarget = unit === 'seconds' ? 86400 : unit === 'count' ? 100000 : 7;
+  const defaultTarget = requireFullSurah
+    ? 1
+    : unit === 'seconds'
+      ? 300
+      : unit === 'count'
+        ? 33
+        : 1;
+  const maxTarget =
+    requireFullSurah && !targetSurah
+      ? 114
+      : unit === 'seconds'
+        ? 86400
+        : unit === 'count'
+          ? 100000
+          : 7;
   const target = Number.isFinite(rawTarget)
     ? Math.max(1, Math.min(maxTarget, rawTarget))
     : defaultTarget;
@@ -1814,6 +1826,21 @@ function sanitizeQuestStateInPrefs(rawPrefs: unknown): Record<string, unknown> {
     qs.dailyRuqyahSec = cleanRuqyah;
   }
 
+  const SURAH_AYAT_COUNTS_SERVER = [
+    7, 286, 200, 176, 120, 165, 206, 75, 129, 109,
+    123, 111, 43, 52, 99, 128, 111, 110, 98, 135,
+    112, 78, 118, 64, 77, 227, 93, 88, 69, 60,
+    34, 30, 73, 54, 45, 83, 182, 88, 75, 85,
+    54, 53, 89, 59, 37, 35, 38, 29, 18, 45,
+    60, 49, 62, 55, 78, 96, 29, 22, 24, 13,
+    14, 11, 11, 18, 12, 12, 30, 52, 52, 44,
+    28, 28, 20, 56, 40, 31, 50, 40, 46, 42,
+    29, 19, 36, 25, 22, 17, 19, 26, 30, 20,
+    15, 21, 11, 8, 8, 19, 5, 8, 8, 11,
+    11, 8, 3, 9, 5, 4, 7, 3, 6, 3,
+    5, 4, 5, 6,
+  ];
+
   if (qs.dailySurahVerifiedAyat && typeof qs.dailySurahVerifiedAyat === 'object') {
     const cleanVer: Record<string, Record<string, number[]>> = {};
     for (const [dk, inner] of Object.entries(qs.dailySurahVerifiedAyat as Record<string, unknown>).slice(-25)) {
@@ -1822,11 +1849,13 @@ function sanitizeQuestStateInPrefs(rawPrefs: unknown): Record<string, unknown> {
       for (const [sKey, arr] of Object.entries(inner as Record<string, unknown>)) {
         const sNo = Math.floor(Number(sKey));
         if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || !Array.isArray(arr)) continue;
+        const maxAyat = SURAH_AYAT_COUNTS_SERVER[sNo - 1] || 0;
+        if (maxAyat <= 0) continue;
         const uniq = Array.from(
           new Set(
             arr
               .map((x) => Math.floor(Number(x)))
-              .filter((n) => Number.isFinite(n) && n >= 1 && n <= 286)
+              .filter((n) => Number.isFinite(n) && n >= 1 && n <= maxAyat)
           )
         ).sort((a, b) => a - b);
         if (uniq.length > 0) cleanSurahs[String(sNo)] = uniq;
@@ -1837,6 +1866,7 @@ function sanitizeQuestStateInPrefs(rawPrefs: unknown): Record<string, unknown> {
   }
 
   if (qs.dailyCheatFlags && typeof qs.dailyCheatFlags === 'object') {
+    const validReasons = new Set(['seek', 'speed', 'muted']);
     const cleanFlags: Record<string, Record<string, unknown>> = {};
     for (const [dk, val] of Object.entries(qs.dailyCheatFlags as Record<string, unknown>).slice(-14)) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !val || typeof val !== 'object') continue;
@@ -1845,11 +1875,12 @@ function sanitizeQuestStateInPrefs(rawPrefs: unknown): Record<string, unknown> {
       const speedHacks = Math.max(0, Math.min(9999, Math.floor(Number(f.speedHacks) || 0)));
       const mutedBlocks = Math.max(0, Math.min(9999, Math.floor(Number(f.mutedBlocks) || 0)));
       if (seeks + speedHacks + mutedBlocks <= 0) continue;
+      const reasonStr = typeof f.lastReason === 'string' && validReasons.has(f.lastReason) ? f.lastReason : undefined;
       cleanFlags[dk] = {
         seeks,
         speedHacks,
         mutedBlocks,
-        lastReason: typeof f.lastReason === 'string' ? f.lastReason.slice(0, 60) : undefined,
+        lastReason: reasonStr,
         lastAt: Math.max(0, Number(f.lastAt) || 0) || undefined,
       };
     }

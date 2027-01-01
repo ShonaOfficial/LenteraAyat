@@ -18,6 +18,7 @@ import {
   Search,
   Share2,
   Shield,
+  ShieldCheck,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
@@ -61,6 +62,7 @@ import {
   splitArabicClusters,
   toArabicDigits,
 } from '../utils/helpers';
+import { MAX_QUEST_PLAYBACK_RATE } from '../utils/quests';
 
 interface MushafViewProps {
   surah: SurahDetail | null;
@@ -113,6 +115,7 @@ interface MushafViewProps {
   ) => void;
   onAyatVerified?: (surahNo: number, ayatNo: number) => void;
   onCheatDetected?: (reason: 'seek' | 'speed' | 'muted', surahNo?: number) => void;
+  verifiedAyatNumbers?: number[];
   onShareToProfile?: (payload: ShareToProfilePayload) => void;
   onToast: (msg: string) => void;
   pauseSignal: number;
@@ -174,6 +177,7 @@ export function MushafView({
   onMurottalTick,
   onAyatVerified,
   onCheatDetected,
+  verifiedAyatNumbers,
   onShareToProfile,
   onToast,
   pauseSignal,
@@ -259,6 +263,11 @@ export function MushafView({
   const acLastCheatEmitMsRef = useRef<Record<string, number>>({});
   const acSeekBlockUntilRef = useRef<number>(0);
   const acSeekNoticeUntilRef = useRef<number>(0);
+  const acPenaltyUntilRef = useRef<number>(0);
+  const acSeekDriftRef = useRef<{ windowStartMs: number; totalForwardSec: number }>({
+    windowStartMs: 0,
+    totalForwardSec: 0,
+  });
   const acExpectedJumpRef = useRef<boolean>(false);
   const onMurottalTickRef = useRef(onMurottalTick);
   onMurottalTickRef.current = onMurottalTick;
@@ -283,6 +292,8 @@ export function MushafView({
       setAcNoticeSafe(reason);
       if (reason === 'seek') {
         acSeekNoticeUntilRef.current = now + 4500;
+      } else {
+        acPenaltyUntilRef.current = now + 2500;
       }
       if (now - (acLastCheatEmitMsRef.current[reason] || 0) >= 6000) {
         acLastCheatEmitMsRef.current[reason] = now;
@@ -296,6 +307,35 @@ export function MushafView({
     [setAcNoticeSafe]
   );
 
+  const registerForwardSeek = useCallback(
+    (deltaSec: number) => {
+      const now = Date.now();
+      const d = Math.max(0, deltaSec);
+      const drift = acSeekDriftRef.current;
+      if (now - drift.windowStartMs > 12000) {
+        drift.windowStartMs = now;
+        drift.totalForwardSec = d;
+      } else {
+        drift.totalForwardSec += d;
+      }
+      if (d > 2.2 || drift.totalForwardSec >= 2.8) {
+        drift.windowStartMs = now;
+        drift.totalForwardSec = 0;
+        acAyatHeardMsRef.current = 0;
+        acCurrentAyatRef.current = null;
+        acSeekBlockUntilRef.current = now + 1500;
+        reportCheat(
+          'seek',
+          'Loncatan audio terdeteksi — ayat yang dilewati tidak dihitung untuk quest',
+          8000
+        );
+        return true;
+      }
+      return false;
+    },
+    [reportCheat]
+  );
+
   // Reset per-surah anti-cheat tracking when changing surah
   useEffect(() => {
     acSessionVerifiedRef.current = new Set();
@@ -306,6 +346,8 @@ export function MushafView({
     acTickAudioStartRef.current = -1;
     acSeekBlockUntilRef.current = 0;
     acSeekNoticeUntilRef.current = 0;
+    acPenaltyUntilRef.current = 0;
+    acSeekDriftRef.current = { windowStartMs: 0, totalForwardSec: 0 };
     setAcNoticeSafe(null);
   }, [surah?.nomor, setAcNoticeSafe]);
 
@@ -345,8 +387,8 @@ export function MushafView({
         return;
       }
 
-      // 2) Block playback speed faster than 1.25x
-      if (rate > 1.26) {
+      // 2) Block playback speed faster than MAX_QUEST_PLAYBACK_RATE (1.25x)
+      if (rate > MAX_QUEST_PLAYBACK_RATE + 0.01) {
         lastStatTickRef.current = nowWall;
         acTickAudioStartRef.current = curAudioSec;
         reportCheat(
@@ -375,7 +417,7 @@ export function MushafView({
       if (deltaAudioSec > maxAllowedAudioDelta) {
         acAyatHeardMsRef.current = 0;
         acCurrentAyatRef.current = null;
-        acSeekBlockUntilRef.current = nowWall + 1200;
+        acSeekBlockUntilRef.current = nowWall + 1500;
         lastStatTickRef.current = nowWall;
         acTickAudioStartRef.current = curAudioSec;
         acExpectedJumpRef.current = false;
@@ -387,7 +429,7 @@ export function MushafView({
         return;
       }
 
-      if (nowWall < acSeekBlockUntilRef.current) {
+      if (nowWall < acSeekBlockUntilRef.current || nowWall < acPenaltyUntilRef.current) {
         lastStatTickRef.current = nowWall;
         acTickAudioStartRef.current = curAudioSec;
         return;
@@ -978,8 +1020,14 @@ export function MushafView({
       onToast('Potongan audio kata ini belum tersedia');
       return;
     }
+    const targetSec = Math.max(0, seg.start / 1000);
+    if (!audio.paused && targetSec > audio.currentTime + 0.5) {
+      registerForwardSeek(targetSec - audio.currentTime);
+    }
+    acAyatHeardMsRef.current = 0;
+    acCurrentAyatRef.current = null;
     wordStopMsRef.current = seg.end + 40;
-    audio.currentTime = Math.max(0, seg.start / 1000);
+    audio.currentTime = targetSec;
     audio
       .play()
       .then(() => setIsPlaying(true))
@@ -1589,15 +1637,12 @@ export function MushafView({
           const el = e.currentTarget;
           const prevSec = acLastAudioSecRef.current;
           const nextSec = el.currentTime;
-          if (prevSec >= 0 && nextSec - prevSec > 2.2 && !acExpectedJumpRef.current) {
-            acAyatHeardMsRef.current = 0;
-            acCurrentAyatRef.current = null;
-            acSeekBlockUntilRef.current = Date.now() + 1200;
-            reportCheat(
-              'seek',
-              'Loncatan audio terdeteksi — ayat yang dilewati tidak dihitung untuk quest',
-              8000
-            );
+          if (prevSec >= 0 && nextSec > prevSec + 0.4 && !acExpectedJumpRef.current) {
+            const flagged = registerForwardSeek(nextSec - prevSec);
+            if (!flagged) {
+              acAyatHeardMsRef.current = 0;
+              acCurrentAyatRef.current = null;
+            }
           } else {
             acAyatHeardMsRef.current = 0;
             acCurrentAyatRef.current = null;
@@ -1610,13 +1655,13 @@ export function MushafView({
         }}
         onRateChange={(e) => {
           const rate = e.currentTarget.playbackRate || 1;
-          if (rate > 1.26 && !e.currentTarget.paused) {
+          if (rate > MAX_QUEST_PLAYBACK_RATE + 0.01 && !e.currentTarget.paused) {
             reportCheat(
               'speed',
               'Kecepatan di atas 1.25x terdeteksi — tidak dihitung untuk quest',
               12000
             );
-          } else if (rate <= 1.26 && acNoticeRef.current === 'speed') {
+          } else if (rate <= MAX_QUEST_PLAYBACK_RATE + 0.01 && acNoticeRef.current === 'speed') {
             setAcNoticeSafe(null);
           }
         }}
@@ -1658,11 +1703,24 @@ export function MushafView({
 
       {/* Slim Floating Mode Fokus Toolbar */}
       {isFullscreen && (
-        <div
-          role="toolbar"
-          aria-label="Kontrol Mode Fokus"
-          className="fixed top-2.5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-1 rounded-full bg-[#06211f]/90 border border-goldAccent/40 px-2 py-1 text-white shadow-2xl backdrop-blur-md max-w-[96vw]"
-        >
+        <>
+          {acNotice && (
+            <div className="fixed top-12 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-1.5 rounded-full bg-amber-950/90 border border-amber-400/50 px-3 py-1 text-[10.5px] font-bold text-amber-200 shadow-xl backdrop-blur-md max-w-[92vw]">
+              <Shield className="w-3 h-3 shrink-0" />
+              <span className="truncate">
+                {acNotice === 'muted'
+                  ? 'Audio dibisukan — progres quest dijeda'
+                  : acNotice === 'speed'
+                    ? 'Kecepatan > 1.25x tidak dihitung untuk quest'
+                    : 'Loncatan audio terdeteksi — ayat dilewati tidak dihitung'}
+              </span>
+            </div>
+          )}
+          <div
+            role="toolbar"
+            aria-label="Kontrol Mode Fokus"
+            className="fixed top-2.5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-1 rounded-full bg-[#06211f]/90 border border-goldAccent/40 px-2 py-1 text-white shadow-2xl backdrop-blur-md max-w-[96vw]"
+          >
           <span className="text-[11px] font-bold text-goldLight truncate max-w-[95px] sm:max-w-[170px] pl-1.5 pr-0.5">
             {surah ? `${surah.nomor}. ${surah.namaLatin}` : "Al-Qur'an"}
           </span>
@@ -1718,6 +1776,7 @@ export function MushafView({
             <span className="hidden sm:inline">Keluar Fokus</span>
           </button>
         </div>
+        </>
       )}
 
       {/* Compact Single Top Header Bar */}
@@ -2354,15 +2413,13 @@ export function MushafView({
                 const prev = audioRef.current?.currentTime ?? currentTime;
                 setCurrentTime(val);
                 if (audioRef.current) {
-                  if (val - prev > 2.2) {
-                    acAyatHeardMsRef.current = 0;
-                    acCurrentAyatRef.current = null;
-                    acSeekBlockUntilRef.current = Date.now() + 1200;
-                    reportCheat(
-                      'seek',
-                      'Loncatan audio terdeteksi — ayat yang dilewati tidak dihitung untuk quest',
-                      8000
-                    );
+                  if (val > prev + 0.4) {
+                    const flagged = registerForwardSeek(val - prev);
+                    if (!flagged) {
+                      acAyatHeardMsRef.current = 0;
+                      acCurrentAyatRef.current = null;
+                      acExpectedJumpRef.current = true;
+                    }
                   } else {
                     acExpectedJumpRef.current = true;
                   }
@@ -2375,6 +2432,19 @@ export function MushafView({
             <span className="text-[10.5px] font-bold text-[var(--ink-muted)] tabular-nums shrink-0">
               {fmtTime(duration)}
             </span>
+            {surah && ((verifiedAyatNumbers?.length || 0) > 0 || isPlaying) && (
+              <span
+                title="Jumlah ayat terverifikasi jujur hari ini (anti-curang)"
+                className={`hidden sm:inline-flex items-center gap-1 text-[10px] font-bold tabular-nums shrink-0 px-1.5 py-0.5 rounded-md border ${
+                  (verifiedAyatNumbers?.length || 0) >= surah.jumlahAyat
+                    ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                }`}
+              >
+                <ShieldCheck className="w-3 h-3 shrink-0" />
+                {verifiedAyatNumbers?.length || 0}/{surah.jumlahAyat}
+              </span>
+            )}
           </div>
 
           {/* Controls Row */}

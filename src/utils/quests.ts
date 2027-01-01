@@ -150,8 +150,7 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
       ? rawTo
       : targetAyatFrom;
 
-  const requireFullSurah =
-    category === 'surah' && Boolean(targetSurah) && Boolean(obj.requireFullSurah);
+  const requireFullSurah = category === 'surah' && Boolean(obj.requireFullSurah);
 
   const unit: QuestDefinition['unit'] =
     category === 'login'
@@ -173,7 +172,9 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
 
   const rawTarget = Math.floor(Number(obj.target));
   const defaultTarget = requireFullSurah
-    ? fullSurahCount
+    ? targetSurah
+      ? fullSurahCount
+      : 1
     : unit === 'seconds'
       ? 300
       : category === 'like' || category === 'comment' || category === 'share'
@@ -181,12 +182,20 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
         : unit === 'count'
           ? 33
           : 1;
-  const maxTarget = unit === 'seconds' ? 86400 : unit === 'count' ? 100000 : 7;
-  const target = requireFullSurah
-    ? fullSurahCount
-    : Number.isFinite(rawTarget)
-      ? Math.max(1, Math.min(maxTarget, rawTarget))
-      : defaultTarget;
+  const maxTarget =
+    requireFullSurah && !targetSurah
+      ? 114
+      : unit === 'seconds'
+        ? 86400
+        : unit === 'count'
+          ? 100000
+          : 7;
+  const target =
+    requireFullSurah && targetSurah
+      ? fullSurahCount
+      : Number.isFinite(rawTarget)
+        ? Math.max(1, Math.min(maxTarget, rawTarget))
+        : defaultTarget;
 
   const rawXp = Math.floor(Number(obj.rewardXp));
   const rewardXp = Number.isFinite(rawXp) ? Math.max(5, Math.min(10000, rawXp)) : 50;
@@ -544,6 +553,18 @@ export const QUEST_DEFINITIONS: QuestDefinition[] = [
     rewardXp: 95,
   },
   {
+    id: 'daily_surah_full_1',
+    period: 'daily',
+    category: 'surah',
+    title: 'Putar 1 Surah Full',
+    desc: 'Dengarkan 1 surah lengkap dari awal hingga akhir tanpa loncat, bisu, atau kecepatan > 1.25x',
+    target: 1,
+    unit: 'count',
+    rewardXp: 100,
+    requireFullSurah: true,
+    targetLabel: 'Bebas pilih surah',
+  },
+  {
     id: 'daily_like_3',
     period: 'daily',
     category: 'like',
@@ -634,6 +655,18 @@ export const QUEST_DEFINITIONS: QuestDefinition[] = [
     target: 10800,
     unit: 'seconds',
     rewardXp: 540,
+  },
+  {
+    id: 'weekly_surah_full_3',
+    period: 'weekly',
+    category: 'surah',
+    title: 'Tuntaskan 3 Surah Full',
+    desc: 'Dengarkan 3 surah berbeda secara penuh minggu ini dengan verifikasi anti-curang',
+    target: 3,
+    unit: 'count',
+    rewardXp: 320,
+    requireFullSurah: true,
+    targetLabel: '3 surah berbeda',
   },
   {
     id: 'weekly_like_15',
@@ -1161,6 +1194,99 @@ export function getQuestMissingAyatNumbers(
   return missing;
 }
 
+export function getVerifiedFullSurahNumbers(
+  metrics: QuestProgressMetrics,
+  period: QuestDefinition['period']
+): number[] {
+  const keys = period === 'daily' ? [metrics.todayKey] : metrics.weekKeys;
+  const bySurah = new Map<number, Set<number>>();
+  for (const dk of keys) {
+    const dayMap = metrics.dailySurahVerifiedAyat[dk];
+    if (!dayMap || typeof dayMap !== 'object') continue;
+    for (const [sKey, arr] of Object.entries(dayMap)) {
+      const sNo = Math.floor(Number(sKey));
+      if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || !Array.isArray(arr)) continue;
+      const totalAyat = getSurahAyatCount(sNo);
+      if (totalAyat <= 0) continue;
+      let set = bySurah.get(sNo);
+      if (!set) {
+        set = new Set<number>();
+        bySurah.set(sNo, set);
+      }
+      for (const raw of arr) {
+        const n = Math.floor(Number(raw));
+        if (n >= 1 && n <= totalAyat) set.add(n);
+      }
+    }
+  }
+  const completed: number[] = [];
+  for (const [sNo, set] of bySurah.entries()) {
+    const totalAyat = getSurahAyatCount(sNo);
+    if (totalAyat > 0 && set.size >= totalAyat) {
+      completed.push(sNo);
+    }
+  }
+  return completed.sort((a, b) => a - b);
+}
+
+export interface ClosestSurahProgress {
+  surahNo: number;
+  verifiedCount: number;
+  totalAyat: number;
+  firstMissingAyat: number;
+  ratio: number;
+}
+
+export function getClosestIncompleteSurah(
+  metrics: QuestProgressMetrics,
+  period: QuestDefinition['period']
+): ClosestSurahProgress | null {
+  const keys = period === 'daily' ? [metrics.todayKey] : metrics.weekKeys;
+  const bySurah = new Map<number, Set<number>>();
+  for (const dk of keys) {
+    const dayMap = metrics.dailySurahVerifiedAyat[dk];
+    if (!dayMap || typeof dayMap !== 'object') continue;
+    for (const [sKey, arr] of Object.entries(dayMap)) {
+      const sNo = Math.floor(Number(sKey));
+      if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || !Array.isArray(arr)) continue;
+      const totalAyat = getSurahAyatCount(sNo);
+      if (totalAyat <= 0) continue;
+      let set = bySurah.get(sNo);
+      if (!set) {
+        set = new Set<number>();
+        bySurah.set(sNo, set);
+      }
+      for (const raw of arr) {
+        const n = Math.floor(Number(raw));
+        if (n >= 1 && n <= totalAyat) set.add(n);
+      }
+    }
+  }
+  let best: ClosestSurahProgress | null = null;
+  for (const [sNo, set] of bySurah.entries()) {
+    const totalAyat = getSurahAyatCount(sNo);
+    if (totalAyat <= 0 || set.size === 0 || set.size >= totalAyat) continue;
+    const ratio = set.size / totalAyat;
+    if (!best || ratio > best.ratio || (ratio === best.ratio && set.size > best.verifiedCount)) {
+      let firstMissing = 1;
+      for (let i = 1; i <= totalAyat; i += 1) {
+        if (!set.has(i)) {
+          firstMissing = i;
+          break;
+        }
+      }
+      best = {
+        surahNo: sNo,
+        verifiedCount: set.size,
+        totalAyat,
+        firstMissingAyat: firstMissing,
+        ratio,
+      };
+    }
+  }
+  return best;
+}
+
 export function getQuestCurrentValue(def: QuestDefinition, metrics: QuestProgressMetrics): number {
   const keys = def.period === 'daily' ? [metrics.todayKey] : metrics.weekKeys;
   if (def.category === 'login') {
@@ -1208,6 +1334,9 @@ export function getQuestCurrentValue(def: QuestDefinition, metrics: QuestProgres
     return def.period === 'daily' ? metrics.todayComments : metrics.weekComments;
   }
   if (def.category === 'surah') {
+    if (def.requireFullSurah && !def.targetSurah) {
+      return getVerifiedFullSurahNumbers(metrics, def.period).length;
+    }
     if (!def.targetSurah) {
       return def.period === 'daily' ? metrics.todayMurottalSec : metrics.weekMurottalSec;
     }
