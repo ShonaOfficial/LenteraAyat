@@ -167,6 +167,16 @@ export async function fetchWorkerSync(
   return data;
 }
 
+export interface QuestClaimResult {
+  ok: true;
+  claimedIds: string[];
+  gainedXp: number;
+  totalXp: number;
+  prevLevel: number;
+  level: number;
+  questState: Record<string, unknown>;
+}
+
 export async function pushWorkerProgress(
   token: string,
   payload: {
@@ -180,8 +190,8 @@ export async function pushWorkerProgress(
     prefs?: Record<string, unknown>;
   },
   useKeepalive = false
-): Promise<boolean> {
-  if (!isWorkerConfigured() || !token) return false;
+): Promise<{ ok: boolean; questState?: Record<string, unknown> }> {
+  if (!isWorkerConfigured() || !token) return { ok: false };
   const res = await fetchWithTimeout(
     `${CLOUDFLARE_API_BASE}/api/progress`,
     {
@@ -222,8 +232,64 @@ export async function pushWorkerProgress(
     },
     8000
   );
-  await parseJsonSafe(res);
-  return true;
+  const data = await parseJsonSafe<{ questState?: Record<string, unknown> }>(res);
+  return {
+    ok: true,
+    questState:
+      data?.questState && typeof data.questState === 'object' ? data.questState : undefined,
+  };
+}
+
+export async function claimQuestOnWorker(
+  token: string,
+  questId: string
+): Promise<QuestClaimResult> {
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/quests/claim`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        questId,
+        tzOffsetMin: new Date().getTimezoneOffset(),
+      }),
+    },
+    8000
+  );
+  const data = await parseJsonSafe<QuestClaimResult>(res);
+  if (!data || !data.questState) {
+    throw new Error('INVALID_CLAIM_RESPONSE');
+  }
+  return data;
+}
+
+export async function claimAllQuestsOnWorker(
+  token: string
+): Promise<QuestClaimResult> {
+  const res = await fetchWithTimeout(
+    `${CLOUDFLARE_API_BASE}/api/quests/claim-all`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        tzOffsetMin: new Date().getTimezoneOffset(),
+      }),
+    },
+    8000
+  );
+  const data = await parseJsonSafe<QuestClaimResult>(res);
+  if (!data || !data.questState) {
+    throw new Error('INVALID_CLAIM_RESPONSE');
+  }
+  return data;
 }
 
 export async function syncWorkerCustomDzikir(

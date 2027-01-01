@@ -6,10 +6,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
+import { ServerPersistence, type ServerSnapshotData } from './server/persistence.ts';
+import {
+  computeServerLevel,
+  executeServerClaimAllQuests,
+  executeServerClaimQuest,
+  mergeAuthoritativeQuestState,
+  type ServerLevelingConfig,
+} from './server/questValidation.ts';
 
 // Express server porting worker/index.js (/api/*) for AI Studio Web (Node.js) runtime.
-// Uses an in-memory Map store mirroring the D1 schema (data resets on container restart).
-// For persistent production data, connect a database or deploy with Cloudflare D1.
+// Persists server state atomically to .data/store.json (falls back to in-memory if read-only).
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1791,116 +1798,8 @@ function extractXpFromPrefs(prefs: unknown): number {
   return Math.max(0, Math.floor(Number((q as Record<string, unknown>).totalXp || 0)));
 }
 
-function sanitizeQuestStateInPrefs(rawPrefs: unknown): Record<string, unknown> {
-  if (!rawPrefs || typeof rawPrefs !== 'object') return {};
-  const prefs = { ...(rawPrefs as Record<string, unknown>) };
-  const qsRaw = prefs.questState;
-  if (!qsRaw || typeof qsRaw !== 'object') return prefs;
-  const qs = { ...(qsRaw as Record<string, unknown>) };
-
-  const clampNestedSec = (raw: unknown): Record<string, Record<string, number>> => {
-    if (!raw || typeof raw !== 'object') return {};
-    const out: Record<string, Record<string, number>> = {};
-    for (const [dk, inner] of Object.entries(raw as Record<string, unknown>).slice(-25)) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !inner || typeof inner !== 'object') continue;
-      const cleanInner: Record<string, number> = {};
-      for (const [k, v] of Object.entries(inner as Record<string, unknown>)) {
-        const n = Math.min(86400, Math.max(0, Number(v) || 0));
-        if (n > 0) cleanInner[k] = Math.round(n * 10) / 10;
-      }
-      if (Object.keys(cleanInner).length > 0) out[dk] = cleanInner;
-    }
-    return out;
-  };
-
-  if (qs.dailySurahSec !== undefined) qs.dailySurahSec = clampNestedSec(qs.dailySurahSec);
-  if (qs.dailyAyatSec !== undefined) qs.dailyAyatSec = clampNestedSec(qs.dailyAyatSec);
-
-  if (qs.dailyRuqyahSec && typeof qs.dailyRuqyahSec === 'object') {
-    const cleanRuqyah: Record<string, number> = {};
-    for (const [dk, v] of Object.entries(qs.dailyRuqyahSec as Record<string, unknown>).slice(-25)) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) continue;
-      const n = Math.min(86400, Math.max(0, Number(v) || 0));
-      if (n > 0) cleanRuqyah[dk] = Math.round(n * 10) / 10;
-    }
-    qs.dailyRuqyahSec = cleanRuqyah;
-  }
-
-  const SURAH_AYAT_COUNTS_SERVER = [
-    7, 286, 200, 176, 120, 165, 206, 75, 129, 109,
-    123, 111, 43, 52, 99, 128, 111, 110, 98, 135,
-    112, 78, 118, 64, 77, 227, 93, 88, 69, 60,
-    34, 30, 73, 54, 45, 83, 182, 88, 75, 85,
-    54, 53, 89, 59, 37, 35, 38, 29, 18, 45,
-    60, 49, 62, 55, 78, 96, 29, 22, 24, 13,
-    14, 11, 11, 18, 12, 12, 30, 52, 52, 44,
-    28, 28, 20, 56, 40, 31, 50, 40, 46, 42,
-    29, 19, 36, 25, 22, 17, 19, 26, 30, 20,
-    15, 21, 11, 8, 8, 19, 5, 8, 8, 11,
-    11, 8, 3, 9, 5, 4, 7, 3, 6, 3,
-    5, 4, 5, 6,
-  ];
-
-  if (qs.dailySurahVerifiedAyat && typeof qs.dailySurahVerifiedAyat === 'object') {
-    const cleanVer: Record<string, Record<string, number[]>> = {};
-    for (const [dk, inner] of Object.entries(qs.dailySurahVerifiedAyat as Record<string, unknown>).slice(-25)) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !inner || typeof inner !== 'object') continue;
-      const cleanSurahs: Record<string, number[]> = {};
-      for (const [sKey, arr] of Object.entries(inner as Record<string, unknown>)) {
-        const sNo = Math.floor(Number(sKey));
-        if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || !Array.isArray(arr)) continue;
-        const maxAyat = SURAH_AYAT_COUNTS_SERVER[sNo - 1] || 0;
-        if (maxAyat <= 0) continue;
-        const uniq = Array.from(
-          new Set(
-            arr
-              .map((x) => Math.floor(Number(x)))
-              .filter((n) => Number.isFinite(n) && n >= 1 && n <= maxAyat)
-          )
-        ).sort((a, b) => a - b);
-        if (uniq.length > 0) cleanSurahs[String(sNo)] = uniq;
-      }
-      if (Object.keys(cleanSurahs).length > 0) cleanVer[dk] = cleanSurahs;
-    }
-    qs.dailySurahVerifiedAyat = cleanVer;
-  }
-
-  if (qs.dailyCheatFlags && typeof qs.dailyCheatFlags === 'object') {
-    const validReasons = new Set(['seek', 'speed', 'muted']);
-    const cleanFlags: Record<string, Record<string, unknown>> = {};
-    for (const [dk, val] of Object.entries(qs.dailyCheatFlags as Record<string, unknown>).slice(-14)) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !val || typeof val !== 'object') continue;
-      const f = val as Record<string, unknown>;
-      const seeks = Math.max(0, Math.min(9999, Math.floor(Number(f.seeks) || 0)));
-      const speedHacks = Math.max(0, Math.min(9999, Math.floor(Number(f.speedHacks) || 0)));
-      const mutedBlocks = Math.max(0, Math.min(9999, Math.floor(Number(f.mutedBlocks) || 0)));
-      if (seeks + speedHacks + mutedBlocks <= 0) continue;
-      const reasonStr = typeof f.lastReason === 'string' && validReasons.has(f.lastReason) ? f.lastReason : undefined;
-      cleanFlags[dk] = {
-        seeks,
-        speedHacks,
-        mutedBlocks,
-        lastReason: reasonStr,
-        lastAt: Math.max(0, Number(f.lastAt) || 0) || undefined,
-      };
-    }
-    qs.dailyCheatFlags = cleanFlags;
-  }
-
-  prefs.questState = qs;
-  return prefs;
-}
-
 function computeLevelFromXp(rawXp: number, cfg: AppLevelingConfig): number {
-  let level = 1;
-  let remaining = Math.max(0, Math.floor(Number(rawXp) || 0));
-  while (level < cfg.maxLevel) {
-    const need = cfg.baseXp + (level - 1) * cfg.stepXp;
-    if (remaining < need) break;
-    remaining -= need;
-    level += 1;
-  }
-  return level;
+  return computeServerLevel(rawXp, cfg as unknown as ServerLevelingConfig);
 }
 
 function getAppConfig(): {
@@ -2027,9 +1926,133 @@ function countAllCustomDzikir(): number {
   return total;
 }
 
+const persistence = new ServerPersistence(path.join(__dirname, '.data'), (): ServerSnapshotData => ({
+  version: 1,
+  savedAt: Date.now(),
+  users: Array.from(usersById.entries()),
+  sessions: Array.from(sessionsByHash.entries()),
+  progress: Array.from(progressByUserId.entries()),
+  dzikir: Array.from(dzikirByUserId.entries()).map(([uid, inner]) => [uid, Array.from(inner.entries())]),
+  submissions: Array.from(submissionsById.entries()),
+  socialLikes: Array.from(socialLikesByItem.entries()).map(([k, set]) => [k, Array.from(set)]),
+  socialShares: Array.from(socialSharesByItem.entries()),
+  socialComments: Array.from(socialCommentsById.entries()),
+  commentLikes: Array.from(commentLikesById.entries()).map(([k, set]) => [k, Array.from(set)]),
+  commentReports: Array.from(commentReportsById.entries()),
+  profileReports: Array.from(profileReportsById.entries()),
+  userBlocks: Array.from(userBlocksByBlocker.entries()).map(([k, m]) => [k, Array.from(m.entries())]),
+  friendships: Array.from(friendshipsByPairKey.entries()),
+  profilePosts: Array.from(profilePostsById.entries()),
+  profilePhotos: Array.from(profilePhotosById.entries()),
+  directMessages: Array.from(directMessagesByConv.entries()),
+  conversationAutoDelete: Array.from(conversationAutoDeleteByConv.entries()),
+  notifications: Array.from(notificationsByUser.entries()),
+  userModeration: Array.from(userModerationById.entries()),
+  userNameChanges: Array.from(userNameChangesById.entries()),
+  appSettings: Array.from(appSettings.entries()),
+  globalStats: { ...globalStatsState },
+}));
+
+function restoreFromSnapshot(snap: ServerSnapshotData): void {
+  const restoreMap = <V>(target: Map<string, V>, entries: Array<[string, unknown]> | undefined) => {
+    if (!Array.isArray(entries)) return;
+    target.clear();
+    for (const entry of entries) {
+      if (Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string') {
+        target.set(entry[0], entry[1] as V);
+      }
+    }
+  };
+  restoreMap(usersById, snap.users);
+  restoreMap(sessionsByHash, snap.sessions);
+  restoreMap(progressByUserId, snap.progress);
+  if (Array.isArray(snap.dzikir)) {
+    dzikirByUserId.clear();
+    for (const [uid, inner] of snap.dzikir) {
+      if (typeof uid === 'string' && Array.isArray(inner)) {
+        dzikirByUserId.set(uid, new Map(inner as Array<[string, StoredDzikir]>));
+      }
+    }
+  }
+  restoreMap(submissionsById, snap.submissions);
+  if (Array.isArray(snap.socialLikes)) {
+    socialLikesByItem.clear();
+    for (const [k, arr] of snap.socialLikes) {
+      if (typeof k === 'string' && Array.isArray(arr)) socialLikesByItem.set(k, new Set(arr));
+    }
+  }
+  restoreMap(socialSharesByItem, snap.socialShares);
+  restoreMap(socialCommentsById, snap.socialComments);
+  if (Array.isArray(snap.commentLikes)) {
+    commentLikesById.clear();
+    for (const [k, arr] of snap.commentLikes) {
+      if (typeof k === 'string' && Array.isArray(arr)) commentLikesById.set(k, new Set(arr));
+    }
+  }
+  restoreMap(commentReportsById, snap.commentReports);
+  restoreMap(profileReportsById, snap.profileReports);
+  if (Array.isArray(snap.userBlocks)) {
+    userBlocksByBlocker.clear();
+    for (const [k, entries] of snap.userBlocks) {
+      if (typeof k === 'string' && Array.isArray(entries)) userBlocksByBlocker.set(k, new Map(entries));
+    }
+  }
+  restoreMap(friendshipsByPairKey, snap.friendships);
+  restoreMap(profilePostsById, snap.profilePosts);
+  restoreMap(profilePhotosById, snap.profilePhotos);
+  restoreMap(directMessagesByConv, snap.directMessages);
+  restoreMap(conversationAutoDeleteByConv, snap.conversationAutoDelete);
+  restoreMap(notificationsByUser, snap.notifications);
+  restoreMap(userModerationById, snap.userModeration);
+  restoreMap(userNameChangesById, snap.userNameChanges);
+  if (Array.isArray(snap.appSettings)) {
+    for (const entry of snap.appSettings) {
+      if (Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string') {
+        appSettings.set(entry[0], entry[1]);
+      }
+    }
+  }
+  if (snap.globalStats && typeof snap.globalStats === 'object') {
+    globalStatsState.totalDzikir = Math.max(0, Math.floor(Number(snap.globalStats.totalDzikir) || 0));
+    globalStatsState.totalMurotalSeconds = Math.max(0, Math.floor(Number(snap.globalStats.totalMurotalSeconds) || 0));
+  }
+}
+
 async function startServer() {
+  const loadedSnapshot = persistence.load();
+  if (loadedSnapshot) {
+    restoreFromSnapshot(loadedSnapshot);
+  }
+  const flushOnExit = () => persistence.flushNow();
+  process.once('SIGINT', () => {
+    flushOnExit();
+    process.exit(0);
+  });
+  process.once('SIGTERM', () => {
+    flushOnExit();
+    process.exit(0);
+  });
+
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    // Do NOT set X-Frame-Options because the preview runs inside an iframe.
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    next();
+  });
   app.use(express.json({ limit: '2mb' }));
+  app.use('/api', (req, res, next) => {
+    if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
+      res.on('finish', () => {
+        if (res.statusCode >= 200 && res.statusCode < 400) {
+          persistence.scheduleSave();
+        }
+      });
+    }
+    next();
+  });
 
   app.get('/api/stats', (_req: Request, res: Response) => {
     res.json({ ok: true, ...getGlobalStats() });
@@ -2286,12 +2309,29 @@ async function startServer() {
 
     const body = (req.body || {}) as Record<string, unknown>;
     const now = Date.now();
+    const prevProgress = progressByUserId.get(auth.user.id);
+    const elapsedMs = prevProgress ? Math.max(0, now - prevProgress.updatedAt) : 0;
     const murotalSec = Math.max(0, Math.floor(Number(body.murotalSeconds || 0)));
     const deltaDzikir = Math.min(50000, Math.max(0, Math.floor(Number(body.deltaDzikir || 0))));
     const deltaMurotal = Math.min(
       86400,
       Math.max(0, Math.floor(Number(body.deltaMurotalSeconds || 0)))
     );
+
+    const incomingPrefs =
+      body.prefs && typeof body.prefs === 'object'
+        ? { ...(body.prefs as Record<string, unknown>) }
+        : {};
+    const prevQuestState =
+      prevProgress?.prefs && typeof prevProgress.prefs === 'object'
+        ? (prevProgress.prefs as Record<string, unknown>).questState
+        : undefined;
+    const mergedQuestState = mergeAuthoritativeQuestState(
+      prevQuestState,
+      incomingPrefs.questState,
+      elapsedMs
+    );
+    incomingPrefs.questState = mergedQuestState;
 
     progressByUserId.set(auth.user.id, {
       bookmarks: Array.isArray(body.bookmarks) ? body.bookmarks : [],
@@ -2302,7 +2342,7 @@ async function startServer() {
       murotal: (body.murotal && typeof body.murotal === 'object'
         ? body.murotal
         : null) as StoredProgress['murotal'],
-      prefs: sanitizeQuestStateInPrefs(body.prefs),
+      prefs: incomingPrefs,
       murotalSeconds: murotalSec,
       updatedAt: now,
     });
@@ -2312,7 +2352,111 @@ async function startServer() {
       globalStatsState.totalMurotalSeconds += deltaMurotal;
     }
 
-    res.json({ ok: true, globalStats: getGlobalStats() });
+    res.json({ ok: true, globalStats: getGlobalStats(), questState: mergedQuestState });
+  });
+
+  app.post('/api/quests/claim', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const questId = String(body.questId || '').trim().slice(0, 80);
+    if (!questId) {
+      res.status(400).json({ ok: false, error: 'INVALID_QUEST_ID' });
+      return;
+    }
+    const progress = progressByUserId.get(auth.user.id);
+    const leveling = getAppConfig().leveling as unknown as ServerLevelingConfig;
+    const outcome = executeServerClaimQuest({
+      questId,
+      leveling,
+      questStateRaw: progress?.prefs?.questState,
+      tasbih: progress?.tasbih ?? null,
+      murotal: progress?.murotal ?? null,
+      tzOffsetMin: Number(body.tzOffsetMin),
+    });
+    if (!outcome.ok) {
+      res.status(outcome.status).json({ ok: false, error: outcome.error });
+      return;
+    }
+    const baseProgress: StoredProgress = progress ?? {
+      bookmarks: [],
+      lastRead: null,
+      tasbih: null,
+      murotal: null,
+      prefs: {},
+      murotalSeconds: 0,
+      updatedAt: Date.now(),
+    };
+    progressByUserId.set(auth.user.id, {
+      ...baseProgress,
+      prefs: {
+        ...(baseProgress.prefs || {}),
+        questState: outcome.questState,
+      },
+      updatedAt: Date.now(),
+    });
+    persistence.scheduleSave();
+    res.json({
+      ok: true,
+      claimedIds: outcome.claimedIds,
+      gainedXp: outcome.gainedXp,
+      totalXp: outcome.totalXp,
+      prevLevel: outcome.prevLevel,
+      level: outcome.level,
+      questState: outcome.questState,
+    });
+  });
+
+  app.post('/api/quests/claim-all', (req: Request, res: Response) => {
+    const auth = requireSession(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'TOKEN_EXPIRED' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const progress = progressByUserId.get(auth.user.id);
+    const leveling = getAppConfig().leveling as unknown as ServerLevelingConfig;
+    const outcome = executeServerClaimAllQuests({
+      leveling,
+      questStateRaw: progress?.prefs?.questState,
+      tasbih: progress?.tasbih ?? null,
+      murotal: progress?.murotal ?? null,
+      tzOffsetMin: Number(body.tzOffsetMin),
+    });
+    if (!outcome.ok) {
+      res.status(outcome.status).json({ ok: false, error: outcome.error });
+      return;
+    }
+    const baseProgress: StoredProgress = progress ?? {
+      bookmarks: [],
+      lastRead: null,
+      tasbih: null,
+      murotal: null,
+      prefs: {},
+      murotalSeconds: 0,
+      updatedAt: Date.now(),
+    };
+    progressByUserId.set(auth.user.id, {
+      ...baseProgress,
+      prefs: {
+        ...(baseProgress.prefs || {}),
+        questState: outcome.questState,
+      },
+      updatedAt: Date.now(),
+    });
+    persistence.scheduleSave();
+    res.json({
+      ok: true,
+      claimedIds: outcome.claimedIds,
+      gainedXp: outcome.gainedXp,
+      totalXp: outcome.totalXp,
+      prevLevel: outcome.prevLevel,
+      level: outcome.level,
+      questState: outcome.questState,
+    });
   });
 
   app.post('/api/dzikir', (req: Request, res: Response) => {

@@ -26,6 +26,7 @@ import {
   SearchX,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   UserCircle,
   X,
 } from 'lucide-react';
@@ -126,6 +127,7 @@ interface DashboardHomeViewProps {
   onToast?: (msg: string) => void;
   adzanEnabled?: boolean;
   onTestAdzan?: () => void;
+  claimableQuestsCount?: number;
 }
 
 export function DashboardHomeView({
@@ -163,6 +165,7 @@ export function DashboardHomeView({
   onToast,
   adzanEnabled = true,
   onTestAdzan,
+  claimableQuestsCount = 0,
 }: DashboardHomeViewProps) {
   const [calendarMode, setCalendarMode] = useState<'hijri' | 'masehi'>('hijri');
   const [methodId, setMethodId] = useState<number>(20);
@@ -170,6 +173,7 @@ export function DashboardHomeView({
   const [timings, setTimings] = useState<PrayerTimings | null>(null);
   const [hijriLabel, setHijriLabel] = useState('Memuat kalender Hijriyah...');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showAllMenus, setShowAllMenus] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermission());
 
@@ -776,6 +780,99 @@ export function DashboardHomeView({
           );
         })()}
 
+        {/* Fokus Ibadah Harian */}
+        <section className="glass-panel rounded-[26px] p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-3.5">
+            <div>
+              <h2 className="text-lg sm:text-xl font-bold text-[var(--primary-ink)] tracking-tight">
+                Ibadah Harian
+              </h2>
+              <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                Akses cepat amalan utama setiap hari.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+            {[
+              {
+                id: 'quran',
+                label: "Al-Qur'an",
+                sub: 'Mushaf & Tajwid',
+                icon: <BookOpen className="w-5 h-5" strokeWidth={2.2} />,
+                tileClass: 'la-tile-emerald',
+                onClick: () => onSelectTab('quran'),
+              },
+              {
+                id: 'tasbih',
+                label: 'Tasbih',
+                sub: 'Hitung Dzikir',
+                icon: <CircleDot className="w-5 h-5" strokeWidth={2.2} />,
+                tileClass: 'la-tile-amber',
+                onClick: () => onSelectTab('tasbih'),
+              },
+              {
+                id: 'doa',
+                label: 'Doa Harian',
+                sub: 'Doa & Dzikir',
+                icon: <Heart className="w-5 h-5" strokeWidth={2.2} />,
+                tileClass: 'la-tile-rose',
+                onClick: () => onSelectTab('doa'),
+              },
+              {
+                id: 'jadwal',
+                label: 'Jadwal & Adzan',
+                sub: 'Waktu Sholat',
+                icon: <Calendar className="w-5 h-5" strokeWidth={2.2} />,
+                tileClass: 'la-tile-steel',
+                onClick: () => onSelectTab('jadwal'),
+              },
+              {
+                id: 'kiblat',
+                label: 'Arah Kiblat',
+                sub: `${qiblaBearing.toFixed(1)}°`,
+                icon: <Compass className="w-5 h-5" strokeWidth={2.2} />,
+                tileClass: 'la-tile-sage',
+                onClick: () => onSelectTab('kiblat'),
+              },
+              {
+                id: 'quest',
+                label: 'Quest Harian',
+                sub: claimableQuestsCount > 0 ? `${claimableQuestsCount} siap klaim` : 'Target & XP',
+                icon: <Sparkles className="w-5 h-5" strokeWidth={2.2} />,
+                tileClass: 'la-tile-violet',
+                badge: claimableQuestsCount > 0 ? String(claimableQuestsCount) : undefined,
+                onClick: () => onSelectTab('quest'),
+              },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                className="glass-card rounded-2xl p-3.5 text-left flex flex-col gap-2.5 relative group cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              >
+                {item.badge && (
+                  <span className="absolute top-2.5 right-2.5 min-w-[20px] h-5 px-1.5 rounded-full bg-amber-400 text-amber-950 text-[10px] font-extrabold inline-flex items-center justify-center shadow-sm tabular-nums">
+                    {item.badge}
+                  </span>
+                )}
+                <div
+                  className={`la-icon-tile ${item.tileClass} h-10 w-10 rounded-xl flex items-center justify-center`}
+                >
+                  {item.icon}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-display text-sm font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors truncate">
+                    {item.label}
+                  </div>
+                  <div className="text-[11px] font-medium text-[var(--ink-muted)] truncate mt-0.5">
+                    {item.sub}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+
         {/* Ayat Harian & Doa Harian + Murottal */}
         <DailyInspirationSection
           qari={qari}
@@ -800,102 +897,122 @@ export function DashboardHomeView({
           onToast={onToast}
         />
 
-        {/* Menu Ibadah & Belajar (Glass Neu Grid + Search) */}
+        {/* Menu Ibadah & Belajar (Collapsible by default for calm daily focus) */}
         <section className="glass-panel rounded-[26px] p-5 sm:p-6">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h2 className="text-xl sm:text-2xl font-bold text-[var(--primary-ink)] tracking-tight">
                 Menu Ibadah &amp; Belajar
               </h2>
               <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-1">
-                Pilih fitur untuk mulai belajar Al-Qur&apos;an, hadits, atau berdzikir.
+                {showAllMenus || searchQuery.trim().length > 0
+                  ? "Pilih fitur untuk mulai belajar Al-Qur'an, hadits, atau berdzikir."
+                  : `Tersedia ${filteredTiles.length} fitur belajar & ibadah lainnya.`}
               </p>
             </div>
 
-            <div className="relative w-full md:w-72">
-              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari fitur belajar..."
-                className="w-full neu-inset rounded-2xl pl-10 pr-4 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] placeholder:opacity-70 focus:outline-none focus:border-teal-300/45 transition-colors"
-              />
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari fitur belajar..."
+                  className="w-full neu-inset rounded-2xl pl-10 pr-4 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] placeholder:opacity-70 focus:outline-none focus:border-teal-300/45 transition-colors"
+                />
+              </div>
+              {searchQuery.trim().length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllMenus((v) => !v)}
+                  className="la-soft-btn inline-flex items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                  {showAllMenus ? 'Tutup Daftar' : `Lihat Semua Fitur (${filteredTiles.length})`}
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${showAllMenus ? 'rotate-180' : ''}`}
+                  />
+                </button>
+              )}
             </div>
           </div>
 
-          {filteredTiles.length === 0 ? (
-            <div className="py-12 text-center">
-              <div className="mx-auto h-12 w-12 rounded-2xl neu-inset flex items-center justify-center text-[var(--primary-ink)] opacity-70 mb-3">
-                <SearchX className="w-6 h-6" />
-              </div>
-              <p className="text-sm font-semibold text-[var(--ink)]">Fitur tidak ditemukan</p>
-              <p className="text-xs text-[var(--ink-muted)] mt-1">
-                Coba kata kunci lain seperti Al-Qur&apos;an, Doa, atau Kiblat.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
-              {filteredTiles.map((tile) => {
-                const palette = getMenuPalette(tile.id);
+          {(showAllMenus || searchQuery.trim().length > 0) && (
+            <div className="mt-6">
+              {filteredTiles.length === 0 ? (
+                <div className="py-12 text-center">
+                  <div className="mx-auto h-12 w-12 rounded-2xl neu-inset flex items-center justify-center text-[var(--primary-ink)] opacity-70 mb-3">
+                    <SearchX className="w-6 h-6" />
+                  </div>
+                  <p className="text-sm font-semibold text-[var(--ink)]">Fitur tidak ditemukan</p>
+                  <p className="text-xs text-[var(--ink-muted)] mt-1">
+                    Coba kata kunci lain seperti Al-Qur&apos;an, Doa, atau Kiblat.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
+                  {filteredTiles.map((tile) => {
+                    const palette = getMenuPalette(tile.id);
 
-                return (
-                  <button
-                    key={tile.title}
-                    type="button"
-                    onClick={tile.onClick}
-                    title={
-                      tile.comingSoon
-                        ? isAdmin
-                          ? 'Pratinjau Admin — menu ini masih Coming Soon bagi pengguna'
-                          : 'Segera hadir'
-                        : undefined
-                    }
-                    className={`glass-card rounded-[22px] overflow-hidden flex flex-col items-center justify-center text-center relative group focus:outline-none focus:ring-2 focus:ring-emerald-500/40 min-h-[150px] cursor-pointer ${
-                      tile.comingSoon && !isAdmin ? 'opacity-80' : ''
-                    }`}
-                  >
-                    {/* Poster-style colored ribbon bar at top of each menu card */}
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-x-0 top-0 h-2"
-                      style={{ backgroundColor: palette.ribbonHex }}
-                    />
-                    {tile.badge && (
-                      <span className="absolute top-3.5 right-3 text-[9px] font-extrabold tracking-wider uppercase px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shadow-[0_2px_8px_rgba(217,119,6,0.35)]">
-                        {tile.badge}
-                      </span>
-                    )}
-                    <div className="p-4 sm:p-5 pt-6 flex flex-col items-center justify-center w-full">
-                      <div
-                        className={`la-icon-tile ${palette.tileClass} h-13 w-13 rounded-2xl flex items-center justify-center mb-3`}
+                    return (
+                      <button
+                        key={tile.title}
+                        type="button"
+                        onClick={tile.onClick}
+                        title={
+                          tile.comingSoon
+                            ? isAdmin
+                              ? 'Pratinjau Admin — menu ini masih Coming Soon bagi pengguna'
+                              : 'Segera hadir'
+                            : undefined
+                        }
+                        className={`glass-card rounded-[22px] overflow-hidden flex flex-col items-center justify-center text-center relative group focus:outline-none focus:ring-2 focus:ring-emerald-500/40 min-h-[150px] cursor-pointer ${
+                          tile.comingSoon && !isAdmin ? 'opacity-80' : ''
+                        }`}
                       >
-                        {tile.icon}
-                      </div>
-                      <h3 className="font-display text-[15px] font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors leading-snug">
-                        {tile.title}
-                      </h3>
-                      {tile.comingSoon ? (
-                        <div className="mt-1.5 flex flex-col items-center gap-0.5">
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-200/90 text-amber-950 shadow-sm">
-                            {!isAdmin && <Lock className="w-2.5 h-2.5" />}
-                            Coming Soon
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-x-0 top-0 h-2"
+                          style={{ backgroundColor: palette.ribbonHex }}
+                        />
+                        {tile.badge && (
+                          <span className="absolute top-3.5 right-3 text-[9px] font-extrabold tracking-wider uppercase px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 text-amber-950 shadow-[0_2px_8px_rgba(217,119,6,0.35)]">
+                            {tile.badge}
                           </span>
-                          {isAdmin && (
-                            <span className="text-[9.5px] font-medium text-[var(--primary-ink)]/85">
-                              Pratinjau Admin
-                            </span>
+                        )}
+                        <div className="p-4 sm:p-5 pt-6 flex flex-col items-center justify-center w-full">
+                          <div
+                            className={`la-icon-tile ${palette.tileClass} h-13 w-13 rounded-2xl flex items-center justify-center mb-3`}
+                          >
+                            {tile.icon}
+                          </div>
+                          <h3 className="font-display text-[15px] font-bold text-[var(--ink)] group-hover:text-[var(--primary-ink)] transition-colors leading-snug">
+                            {tile.title}
+                          </h3>
+                          {tile.comingSoon ? (
+                            <div className="mt-1.5 flex flex-col items-center gap-0.5">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-200/90 text-amber-950 shadow-sm">
+                                {!isAdmin && <Lock className="w-2.5 h-2.5" />}
+                                Coming Soon
+                              </span>
+                              {isAdmin && (
+                                <span className="text-[9.5px] font-medium text-[var(--primary-ink)]/85">
+                                  Pratinjau Admin
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <p className="text-[11px] font-medium text-[var(--ink-muted)] mt-0.5 line-clamp-1">
+                              {tile.subtitle}
+                            </p>
                           )}
                         </div>
-                      ) : (
-                        <p className="text-[11px] font-medium text-[var(--ink-muted)] mt-0.5 line-clamp-1">
-                          {tile.subtitle}
-                        </p>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </section>
