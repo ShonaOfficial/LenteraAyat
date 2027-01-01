@@ -75,7 +75,7 @@ export const BUILTIN_QUEST_DEFINITIONS: readonly ServerQuestDefinition[] = [
   { id: 'daily_dzikir_100', period: 'daily', category: 'dzikir', title: 'Istiqomah Dzikir', desc: 'Selesaikan 100x bacaan dzikir hari ini', target: 100, unit: 'count', rewardXp: 85 },
   { id: 'daily_murottal_5m', period: 'daily', category: 'murottal', title: 'Simak Murottal', desc: 'Dengarkan murottal selama 5 menit hari ini', target: 300, unit: 'seconds', rewardXp: 50 },
   { id: 'daily_murottal_15m', period: 'daily', category: 'murottal', title: 'Hati Tenang dengan Murottal', desc: 'Dengarkan murottal selama 15 menit hari ini', target: 900, unit: 'seconds', rewardXp: 95 },
-  { id: 'daily_surah_full_1', period: 'daily', category: 'surah', title: 'Putar 1 Surah Full', desc: 'Dengarkan 1 surah lengkap tanpa loncat, bisu, atau kecepatan > 1.25x', target: 1, unit: 'count', rewardXp: 100, requireFullSurah: true, targetLabel: 'Bebas pilih surah' },
+  { id: 'daily_surah_full_1', period: 'daily', category: 'surah', title: 'Putar 1 Surah Full', desc: 'Dengarkan 1 surah lengkap dari awal hingga akhir', target: 1, unit: 'count', rewardXp: 100, requireFullSurah: true, targetLabel: 'Bebas pilih surah' },
   { id: 'daily_like_3', period: 'daily', category: 'like', title: 'Apresiasi Kebaikan', desc: 'Berikan Like pada 3 kiriman, doa, atau komentar hari ini', target: 3, unit: 'count', rewardXp: 35 },
   { id: 'daily_comment_2', period: 'daily', category: 'comment', title: 'Sapa & Komentar Baik', desc: 'Tulis 2 komentar atau balasan bermanfaat hari ini', target: 2, unit: 'count', rewardXp: 45 },
   { id: 'daily_share_1', period: 'daily', category: 'share', title: 'Bagikan Inspirasi', desc: 'Bagikan 1 ayat, doa, dzikir, atau kutipan hari ini', target: 1, unit: 'count', rewardXp: 40 },
