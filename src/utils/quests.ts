@@ -8,6 +8,10 @@ import type {
   UserQuestState,
 } from '../types';
 import { getTodayDateKey, readJsonStorage, writeJsonStorage } from './helpers';
+import { getSurahAyatCount } from './surahAyatCounts';
+
+/** Maksimum kecepatan pemutaran audio yang diizinkan untuk progres quest anti-curang. */
+export const MAX_QUEST_PLAYBACK_RATE = 1.25;
 
 export const DEFAULT_LEVELING_CONFIG: AppLevelingConfig = {
   enabled: true,
@@ -16,6 +20,7 @@ export const DEFAULT_LEVELING_CONFIG: AppLevelingConfig = {
   stepXp: 35,
   customQuests: [],
   disabledBuiltinQuestIds: [],
+  builtinQuestOverrides: {},
 };
 
 export const DAY_OF_WEEK_OPTIONS = [
@@ -117,37 +122,6 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
   const category = (VALID_QUEST_CATEGORIES.has(rawCategory)
     ? rawCategory
     : 'murottal') as QuestDefinition['category'];
-  const unit: QuestDefinition['unit'] =
-    category === 'login'
-      ? 'days'
-      : category === 'dzikir' ||
-          category === 'dzikir_item' ||
-          category === 'like' ||
-          category === 'share' ||
-          category === 'comment'
-        ? 'count'
-        : 'seconds';
-
-  const rawTarget = Math.floor(Number(obj.target));
-  const defaultTarget =
-    unit === 'seconds'
-      ? 300
-      : category === 'like' || category === 'comment' || category === 'share'
-        ? 3
-        : unit === 'count'
-          ? 33
-          : 1;
-  const maxTarget = unit === 'seconds' ? 86400 : unit === 'count' ? 100000 : 7;
-  const target = Number.isFinite(rawTarget)
-    ? Math.max(1, Math.min(maxTarget, rawTarget))
-    : defaultTarget;
-
-  const rawXp = Math.floor(Number(obj.rewardXp));
-  const rewardXp = Number.isFinite(rawXp) ? Math.max(5, Math.min(10000, rawXp)) : 50;
-
-  const rawId = String(obj.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-  const id = rawId || `custom_q_${Date.now()}_${idx}`;
-
   const rawShareKind = String(obj.targetShareKind || '');
   const targetShareKind: QuestDefinition['targetShareKind'] =
     category === 'share'
@@ -176,6 +150,59 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
       ? rawTo
       : targetAyatFrom;
 
+  const requireFullSurah = category === 'surah' && Boolean(obj.requireFullSurah);
+
+  const unit: QuestDefinition['unit'] =
+    category === 'login'
+      ? 'days'
+      : requireFullSurah ||
+          category === 'dzikir' ||
+          category === 'dzikir_item' ||
+          category === 'like' ||
+          category === 'share' ||
+          category === 'comment'
+        ? 'count'
+        : 'seconds';
+
+  const fullSurahCount = targetSurah
+    ? targetAyatFrom
+      ? Math.max(1, (targetAyatTo || targetAyatFrom) - targetAyatFrom + 1)
+      : Math.max(1, getSurahAyatCount(targetSurah))
+    : 1;
+
+  const rawTarget = Math.floor(Number(obj.target));
+  const defaultTarget = requireFullSurah
+    ? targetSurah
+      ? fullSurahCount
+      : 1
+    : unit === 'seconds'
+      ? 300
+      : category === 'like' || category === 'comment' || category === 'share'
+        ? 3
+        : unit === 'count'
+          ? 33
+          : 1;
+  const maxTarget =
+    requireFullSurah && !targetSurah
+      ? 114
+      : unit === 'seconds'
+        ? 86400
+        : unit === 'count'
+          ? 100000
+          : 7;
+  const target =
+    requireFullSurah && targetSurah
+      ? fullSurahCount
+      : Number.isFinite(rawTarget)
+        ? Math.max(1, Math.min(maxTarget, rawTarget))
+        : defaultTarget;
+
+  const rawXp = Math.floor(Number(obj.rewardXp));
+  const rewardXp = Number.isFinite(rawXp) ? Math.max(5, Math.min(10000, rawXp)) : 50;
+
+  const rawId = String(obj.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const id = rawId || `custom_q_${Date.now()}_${idx}`;
+
   const targetDzikirId =
     category === 'dzikir_item'
       ? String(obj.targetDzikirId || '').trim().slice(0, 80) || undefined
@@ -203,6 +230,7 @@ export function sanitizeQuestDefinition(raw: unknown, idx = 0): QuestDefinition 
     targetSurah,
     targetAyatFrom,
     targetAyatTo,
+    requireFullSurah: requireFullSurah || undefined,
     targetDzikirId,
     targetShareKind,
     targetItemId,
@@ -223,13 +251,28 @@ export function getQuestDedupeKey(q: Partial<QuestDefinition>): string {
   const surah = q.targetSurah ? String(q.targetSurah) : '';
   const from = q.targetAyatFrom ? String(q.targetAyatFrom) : '';
   const to = q.targetAyatTo ? String(q.targetAyatTo) : from;
+  const fullFlag = q.requireFullSurah ? 'full' : '';
   const dzikirId = String(q.targetDzikirId || '').trim().toLowerCase();
   const shareKind = String(q.targetShareKind || '');
   const itemId = String(q.targetItemId || '').trim().toLowerCase();
   const target = String(Math.floor(Number(q.target) || 0));
   const days = q.autoSchedule ? sanitizeScheduleDays(q.scheduleDays).join(',') : 'all';
   const startTime = sanitizeQuestStartTime(q.startTime) || '';
-  return [title, period, category, surah, from, to, dzikirId, shareKind, itemId, target, days, startTime].join('|');
+  return [
+    title,
+    period,
+    category,
+    surah,
+    from,
+    to,
+    fullFlag,
+    dzikirId,
+    shareKind,
+    itemId,
+    target,
+    days,
+    startTime,
+  ].join('|');
 }
 
 export function sanitizeCustomQuests(raw: unknown): QuestDefinition[] {
@@ -265,6 +308,21 @@ export function sanitizeLevelingConfig(raw?: Partial<AppLevelingConfig> | null):
         )
       )
     : [];
+  const builtinQuestOverrides: Record<string, QuestDefinition> = {};
+  if (obj.builtinQuestOverrides && typeof obj.builtinQuestOverrides === 'object') {
+    for (const [id, rawDef] of Object.entries(
+      obj.builtinQuestOverrides as Record<string, unknown>
+    )) {
+      if (!builtinIds.has(id) || !rawDef || typeof rawDef !== 'object') continue;
+      const clean = sanitizeQuestDefinition({ ...(rawDef as Record<string, unknown>), id });
+      if (!clean) continue;
+      builtinQuestOverrides[id] = {
+        ...clean,
+        id,
+        isCustom: false,
+      };
+    }
+  }
   return {
     enabled: obj.enabled !== false,
     maxLevel: Number.isFinite(rawMax)
@@ -278,6 +336,20 @@ export function sanitizeLevelingConfig(raw?: Partial<AppLevelingConfig> | null):
       : DEFAULT_LEVELING_CONFIG.stepXp,
     customQuests,
     disabledBuiltinQuestIds,
+    builtinQuestOverrides,
+  };
+}
+
+export function getEffectiveBuiltinQuest(
+  base: QuestDefinition,
+  config?: Partial<AppLevelingConfig> | null
+): QuestDefinition {
+  const override = config?.builtinQuestOverrides?.[base.id];
+  if (!override) return base;
+  return {
+    ...override,
+    id: base.id,
+    isCustom: false,
   };
 }
 
@@ -295,7 +367,9 @@ export function getActiveQuests(
 ): QuestDefinition[] {
   const cfg = sanitizeLevelingConfig(config);
   const disabledSet = new Set(cfg.disabledBuiltinQuestIds || []);
-  const builtins = QUEST_DEFINITIONS.filter((q) => !disabledSet.has(q.id));
+  const builtins = QUEST_DEFINITIONS.filter((q) => !disabledSet.has(q.id))
+    .map((q) => getEffectiveBuiltinQuest(q, cfg))
+    .filter((q) => isQuestActiveOnDate(q, date));
   const customs = (cfg.customQuests || []).filter((q) => isQuestActiveOnDate(q, date));
   return [...customs, ...builtins];
 }
@@ -479,6 +553,18 @@ export const QUEST_DEFINITIONS: QuestDefinition[] = [
     rewardXp: 95,
   },
   {
+    id: 'daily_surah_full_1',
+    period: 'daily',
+    category: 'surah',
+    title: 'Putar 1 Surah Full',
+    desc: 'Dengarkan 1 surah lengkap dari awal hingga akhir tanpa loncat, bisu, atau kecepatan > 1.25x',
+    target: 1,
+    unit: 'count',
+    rewardXp: 100,
+    requireFullSurah: true,
+    targetLabel: 'Bebas pilih surah',
+  },
+  {
     id: 'daily_like_3',
     period: 'daily',
     category: 'like',
@@ -571,6 +657,18 @@ export const QUEST_DEFINITIONS: QuestDefinition[] = [
     rewardXp: 540,
   },
   {
+    id: 'weekly_surah_full_3',
+    period: 'weekly',
+    category: 'surah',
+    title: 'Tuntaskan 3 Surah Full',
+    desc: 'Dengarkan 3 surah berbeda secara penuh minggu ini dengan verifikasi anti-curang',
+    target: 3,
+    unit: 'count',
+    rewardXp: 320,
+    requireFullSurah: true,
+    targetLabel: '3 surah berbeda',
+  },
+  {
     id: 'weekly_like_15',
     period: 'weekly',
     category: 'like',
@@ -618,6 +716,8 @@ export function createEmptyQuestState(): UserQuestState {
     dailyShareSurah: {},
     dailyShareAyat: {},
     dailyShareById: {},
+    dailySurahVerifiedAyat: {},
+    dailyCheatFlags: {},
     updatedAt: 0,
   };
 }
@@ -667,6 +767,110 @@ function mergeNestedNumberMaps(
   return out;
 }
 
+function sanitizeVerifiedAyatMap(
+  raw: unknown
+): Record<string, Record<string, number[]>> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, Record<string, number[]>> = {};
+  for (const [dateKey, inner] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) continue;
+    if (!inner || typeof inner !== 'object') continue;
+    const cleanSurahs: Record<string, number[]> = {};
+    for (const [sKey, arr] of Object.entries(inner as Record<string, unknown>)) {
+      const surahNo = Math.floor(Number(sKey));
+      if (!Number.isFinite(surahNo) || surahNo < 1 || surahNo > 114) continue;
+      if (!Array.isArray(arr)) continue;
+      const maxAyat = getSurahAyatCount(surahNo) || 286;
+      const unique = Array.from(
+        new Set(
+          arr
+            .map((v) => Math.floor(Number(v)))
+            .filter((n) => Number.isFinite(n) && n >= 1 && n <= maxAyat)
+        )
+      ).sort((a, b) => a - b);
+      if (unique.length > 0) cleanSurahs[String(surahNo)] = unique;
+    }
+    if (Object.keys(cleanSurahs).length > 0) out[dateKey] = cleanSurahs;
+  }
+  return pruneDateKeys(out, 21);
+}
+
+function mergeVerifiedAyatMaps(
+  a?: Record<string, Record<string, number[]>>,
+  b?: Record<string, Record<string, number[]>>
+): Record<string, Record<string, number[]>> {
+  const out: Record<string, Record<string, number[]>> = {};
+  const dates = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  for (const dateKey of dates) {
+    const innerA = a?.[dateKey] || {};
+    const innerB = b?.[dateKey] || {};
+    const surahs = new Set([...Object.keys(innerA), ...Object.keys(innerB)]);
+    const merged: Record<string, number[]> = {};
+    for (const sKey of surahs) {
+      const union = Array.from(
+        new Set([...(innerA[sKey] || []), ...(innerB[sKey] || [])])
+      ).sort((x, y) => x - y);
+      if (union.length > 0) merged[sKey] = union;
+    }
+    if (Object.keys(merged).length > 0) out[dateKey] = merged;
+  }
+  return pruneDateKeys(out, 21);
+}
+
+type CheatFlagEntry = {
+  seeks: number;
+  speedHacks: number;
+  mutedBlocks: number;
+  lastReason?: string;
+  lastAt?: number;
+};
+
+function sanitizeCheatFlagsMap(raw: unknown): Record<string, CheatFlagEntry> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, CheatFlagEntry> = {};
+  for (const [dateKey, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const seeks = Math.max(0, Math.min(9999, Math.floor(Number(obj.seeks) || 0)));
+    const speedHacks = Math.max(0, Math.min(9999, Math.floor(Number(obj.speedHacks) || 0)));
+    const mutedBlocks = Math.max(0, Math.min(9999, Math.floor(Number(obj.mutedBlocks) || 0)));
+    if (seeks + speedHacks + mutedBlocks <= 0) continue;
+    out[dateKey] = {
+      seeks,
+      speedHacks,
+      mutedBlocks,
+      lastReason: typeof obj.lastReason === 'string' ? obj.lastReason.slice(0, 60) : undefined,
+      lastAt: Math.max(0, Number(obj.lastAt) || 0) || undefined,
+    };
+  }
+  return pruneDateKeys(out, 14);
+}
+
+function mergeCheatFlagsMaps(
+  a?: Record<string, CheatFlagEntry>,
+  b?: Record<string, CheatFlagEntry>
+): Record<string, CheatFlagEntry> {
+  const out: Record<string, CheatFlagEntry> = {};
+  const dates = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  for (const dateKey of dates) {
+    const ea = a?.[dateKey];
+    const eb = b?.[dateKey];
+    const seeks = Math.max(ea?.seeks || 0, eb?.seeks || 0);
+    const speedHacks = Math.max(ea?.speedHacks || 0, eb?.speedHacks || 0);
+    const mutedBlocks = Math.max(ea?.mutedBlocks || 0, eb?.mutedBlocks || 0);
+    if (seeks + speedHacks + mutedBlocks <= 0) continue;
+    const newest = (eb?.lastAt || 0) >= (ea?.lastAt || 0) ? eb : ea;
+    out[dateKey] = {
+      seeks,
+      speedHacks,
+      mutedBlocks,
+      lastReason: newest?.lastReason,
+      lastAt: newest?.lastAt,
+    };
+  }
+  return pruneDateKeys(out, 14);
+}
+
 export function sanitizeQuestState(raw: unknown): UserQuestState {
   if (!raw || typeof raw !== 'object') return createEmptyQuestState();
   const obj = raw as Record<string, unknown>;
@@ -704,7 +908,7 @@ export function sanitizeQuestState(raw: unknown): UserQuestState {
 
   const dailyRuqyahSec: Record<string, number> = {};
   for (const [k, v] of Object.entries(dailyRuqyahRaw)) {
-    const n = Math.max(0, Number(v) || 0);
+    const n = Math.min(86400, Math.max(0, Number(v) || 0));
     if (n > 0) dailyRuqyahSec[k] = Math.round(n * 10) / 10;
   }
 
@@ -733,6 +937,8 @@ export function sanitizeQuestState(raw: unknown): UserQuestState {
     dailyShareSurah: sanitizeNestedNumberMap(obj.dailyShareSurah),
     dailyShareAyat: sanitizeNestedNumberMap(obj.dailyShareAyat),
     dailyShareById: sanitizeNestedNumberMap(obj.dailyShareById),
+    dailySurahVerifiedAyat: sanitizeVerifiedAyatMap(obj.dailySurahVerifiedAyat),
+    dailyCheatFlags: sanitizeCheatFlagsMap(obj.dailyCheatFlags),
     updatedAt: Math.max(0, Number(obj.updatedAt) || 0),
   };
 }
@@ -804,6 +1010,11 @@ export function mergeQuestStates(local: UserQuestState, remote: UserQuestState):
     dailyShareSurah: mergeNestedNumberMaps(local.dailyShareSurah, remote.dailyShareSurah),
     dailyShareAyat: mergeNestedNumberMaps(local.dailyShareAyat, remote.dailyShareAyat),
     dailyShareById: mergeNestedNumberMaps(local.dailyShareById, remote.dailyShareById),
+    dailySurahVerifiedAyat: mergeVerifiedAyatMaps(
+      local.dailySurahVerifiedAyat,
+      remote.dailySurahVerifiedAyat
+    ),
+    dailyCheatFlags: mergeCheatFlagsMaps(local.dailyCheatFlags, remote.dailyCheatFlags),
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),
   });
 }
@@ -840,6 +1051,7 @@ export interface QuestProgressMetrics {
   dailyShareSurah: Record<string, Record<string, number>>;
   dailyShareAyat: Record<string, Record<string, number>>;
   dailyShareById: Record<string, Record<string, number>>;
+  dailySurahVerifiedAyat: Record<string, Record<string, number[]>>;
 }
 
 export function computeQuestMetrics(
@@ -902,6 +1114,7 @@ export function computeQuestMetrics(
     dailyShareSurah: questState.dailyShareSurah || {},
     dailyShareAyat: questState.dailyShareAyat || {},
     dailyShareById: questState.dailyShareById || {},
+    dailySurahVerifiedAyat: questState.dailySurahVerifiedAyat || {},
   };
 }
 
@@ -928,6 +1141,150 @@ function sumSurahAyatSecForDate(
     return Math.floor(total);
   }
   return Math.floor(Number(metrics.dailySurahSec[dateKey]?.[String(surahNo)] || 0));
+}
+
+export function getQuestRequiredAyatRange(
+  def: QuestDefinition
+): { from: number; to: number } | null {
+  if (!def.targetSurah) return null;
+  const maxAyat = getSurahAyatCount(def.targetSurah);
+  if (maxAyat <= 0) return null;
+  const from = def.targetAyatFrom ? Math.max(1, Math.min(maxAyat, def.targetAyatFrom)) : 1;
+  const to = def.targetAyatTo
+    ? Math.max(from, Math.min(maxAyat, def.targetAyatTo))
+    : def.targetAyatFrom
+      ? from
+      : maxAyat;
+  return { from, to };
+}
+
+export function getQuestVerifiedAyatSet(
+  def: QuestDefinition,
+  metrics: QuestProgressMetrics
+): Set<number> {
+  const verified = new Set<number>();
+  if (!def.targetSurah) return verified;
+  const range = getQuestRequiredAyatRange(def);
+  if (!range) return verified;
+  const sKey = String(def.targetSurah);
+  const keys = def.period === 'daily' ? [metrics.todayKey] : metrics.weekKeys;
+  for (const dk of keys) {
+    const arr = metrics.dailySurahVerifiedAyat[dk]?.[sKey];
+    if (!Array.isArray(arr)) continue;
+    for (const raw of arr) {
+      const n = Math.floor(Number(raw));
+      if (n >= range.from && n <= range.to) verified.add(n);
+    }
+  }
+  return verified;
+}
+
+export function getQuestMissingAyatNumbers(
+  def: QuestDefinition,
+  metrics: QuestProgressMetrics
+): number[] {
+  if (def.category !== 'surah' || !def.requireFullSurah || !def.targetSurah) return [];
+  const range = getQuestRequiredAyatRange(def);
+  if (!range) return [];
+  const verified = getQuestVerifiedAyatSet(def, metrics);
+  const missing: number[] = [];
+  for (let i = range.from; i <= range.to; i += 1) {
+    if (!verified.has(i)) missing.push(i);
+  }
+  return missing;
+}
+
+export function getVerifiedFullSurahNumbers(
+  metrics: QuestProgressMetrics,
+  period: QuestDefinition['period']
+): number[] {
+  const keys = period === 'daily' ? [metrics.todayKey] : metrics.weekKeys;
+  const bySurah = new Map<number, Set<number>>();
+  for (const dk of keys) {
+    const dayMap = metrics.dailySurahVerifiedAyat[dk];
+    if (!dayMap || typeof dayMap !== 'object') continue;
+    for (const [sKey, arr] of Object.entries(dayMap)) {
+      const sNo = Math.floor(Number(sKey));
+      if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || !Array.isArray(arr)) continue;
+      const totalAyat = getSurahAyatCount(sNo);
+      if (totalAyat <= 0) continue;
+      let set = bySurah.get(sNo);
+      if (!set) {
+        set = new Set<number>();
+        bySurah.set(sNo, set);
+      }
+      for (const raw of arr) {
+        const n = Math.floor(Number(raw));
+        if (n >= 1 && n <= totalAyat) set.add(n);
+      }
+    }
+  }
+  const completed: number[] = [];
+  for (const [sNo, set] of bySurah.entries()) {
+    const totalAyat = getSurahAyatCount(sNo);
+    if (totalAyat > 0 && set.size >= totalAyat) {
+      completed.push(sNo);
+    }
+  }
+  return completed.sort((a, b) => a - b);
+}
+
+export interface ClosestSurahProgress {
+  surahNo: number;
+  verifiedCount: number;
+  totalAyat: number;
+  firstMissingAyat: number;
+  ratio: number;
+}
+
+export function getClosestIncompleteSurah(
+  metrics: QuestProgressMetrics,
+  period: QuestDefinition['period']
+): ClosestSurahProgress | null {
+  const keys = period === 'daily' ? [metrics.todayKey] : metrics.weekKeys;
+  const bySurah = new Map<number, Set<number>>();
+  for (const dk of keys) {
+    const dayMap = metrics.dailySurahVerifiedAyat[dk];
+    if (!dayMap || typeof dayMap !== 'object') continue;
+    for (const [sKey, arr] of Object.entries(dayMap)) {
+      const sNo = Math.floor(Number(sKey));
+      if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || !Array.isArray(arr)) continue;
+      const totalAyat = getSurahAyatCount(sNo);
+      if (totalAyat <= 0) continue;
+      let set = bySurah.get(sNo);
+      if (!set) {
+        set = new Set<number>();
+        bySurah.set(sNo, set);
+      }
+      for (const raw of arr) {
+        const n = Math.floor(Number(raw));
+        if (n >= 1 && n <= totalAyat) set.add(n);
+      }
+    }
+  }
+  let best: ClosestSurahProgress | null = null;
+  for (const [sNo, set] of bySurah.entries()) {
+    const totalAyat = getSurahAyatCount(sNo);
+    if (totalAyat <= 0 || set.size === 0 || set.size >= totalAyat) continue;
+    const ratio = set.size / totalAyat;
+    if (!best || ratio > best.ratio || (ratio === best.ratio && set.size > best.verifiedCount)) {
+      let firstMissing = 1;
+      for (let i = 1; i <= totalAyat; i += 1) {
+        if (!set.has(i)) {
+          firstMissing = i;
+          break;
+        }
+      }
+      best = {
+        surahNo: sNo,
+        verifiedCount: set.size,
+        totalAyat,
+        firstMissingAyat: firstMissing,
+        ratio,
+      };
+    }
+  }
+  return best;
 }
 
 export function getQuestCurrentValue(def: QuestDefinition, metrics: QuestProgressMetrics): number {
@@ -977,8 +1334,14 @@ export function getQuestCurrentValue(def: QuestDefinition, metrics: QuestProgres
     return def.period === 'daily' ? metrics.todayComments : metrics.weekComments;
   }
   if (def.category === 'surah') {
+    if (def.requireFullSurah && !def.targetSurah) {
+      return getVerifiedFullSurahNumbers(metrics, def.period).length;
+    }
     if (!def.targetSurah) {
       return def.period === 'daily' ? metrics.todayMurottalSec : metrics.weekMurottalSec;
+    }
+    if (def.requireFullSurah) {
+      return getQuestVerifiedAyatSet(def, metrics).size;
     }
     return keys.reduce((sum, dk) => sum + sumSurahAyatSecForDate(def, dk, metrics), 0);
   }
@@ -1099,6 +1462,7 @@ export function autoCollectExpiredQuests(
     ...Object.keys(questState.dailyShareSurah || {}),
     ...Object.keys(questState.dailyShareAyat || {}),
     ...Object.keys(questState.dailyShareById || {}),
+    ...Object.keys(questState.dailySurahVerifiedAyat || {}),
   ]);
 
   const pastDateKeys = Array.from(rawDateKeys)
@@ -1152,7 +1516,9 @@ export function autoCollectExpiredQuests(
   const disabledSet = new Set(cfg.disabledBuiltinQuestIds || []);
   const weeklyDefs: QuestDefinition[] = [
     ...(cfg.customQuests || []).filter((q) => q.period === 'weekly' && q.enabled !== false),
-    ...QUEST_DEFINITIONS.filter((q) => q.period === 'weekly' && !disabledSet.has(q.id)),
+    ...QUEST_DEFINITIONS.filter((q) => !disabledSet.has(q.id))
+      .map((q) => getEffectiveBuiltinQuest(q, cfg))
+      .filter((q) => q.period === 'weekly' && q.enabled !== false),
   ];
 
   for (const wk of Array.from(pastWeekKeys).sort()) {

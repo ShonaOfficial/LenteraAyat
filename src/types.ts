@@ -447,6 +447,7 @@ export interface AppLevelingConfig {
   stepXp: number;
   customQuests?: QuestDefinition[];
   disabledBuiltinQuestIds?: string[];
+  builtinQuestOverrides?: Record<string, QuestDefinition>;
 }
 
 export type QuestPeriod = 'daily' | 'weekly';
@@ -473,6 +474,8 @@ export interface QuestDefinition {
   targetSurah?: number;
   targetAyatFrom?: number;
   targetAyatTo?: number;
+  /** Jika true pada kategori 'surah', seluruh ayat target wajib didengarkan tanpa loncat/mute/kecepatan tinggi. */
+  requireFullSurah?: boolean;
   targetDzikirId?: string;
   /** Target spesifik untuk kategori 'share': bebas, surah/ayat, doa, atau dzikir */
   targetShareKind?: 'any' | 'surah' | 'doa' | 'dzikir';
@@ -505,6 +508,19 @@ export interface UserQuestState {
   dailyShareSurah?: Record<string, Record<string, number>>;
   dailyShareAyat?: Record<string, Record<string, number>>;
   dailyShareById?: Record<string, Record<string, number>>;
+  /** Ayat unik yang terverifikasi didengarkan jujur per hari & per surah (anti-curang). */
+  dailySurahVerifiedAyat?: Record<string, Record<string, number[]>>;
+  /** Ringkasan percobaan curang yang terdeteksi (loncat, kecepatan > 1.25x, atau audio bisu). */
+  dailyCheatFlags?: Record<
+    string,
+    {
+      seeks: number;
+      speedHacks: number;
+      mutedBlocks: number;
+      lastReason?: string;
+      lastAt?: number;
+    }
+  >;
   updatedAt: number;
 }
 

@@ -1535,6 +1535,7 @@ interface StoredQuestDefinition {
   targetSurah?: number;
   targetAyatFrom?: number;
   targetAyatTo?: number;
+  requireFullSurah?: boolean;
   targetDzikirId?: string;
   targetShareKind?: 'any' | 'surah' | 'doa' | 'dzikir';
   targetItemId?: string;
@@ -1554,6 +1555,7 @@ interface AppLevelingConfig {
   stepXp: number;
   customQuests?: StoredQuestDefinition[];
   disabledBuiltinQuestIds?: string[];
+  builtinQuestOverrides?: Record<string, StoredQuestDefinition>;
 }
 
 const DEFAULT_LEVELING: AppLevelingConfig = {
@@ -1563,6 +1565,7 @@ const DEFAULT_LEVELING: AppLevelingConfig = {
   stepXp: 35,
   customQuests: [],
   disabledBuiltinQuestIds: [],
+  builtinQuestOverrides: {},
 };
 
 const VALID_SERVER_QUEST_CATEGORIES = new Set<string>([
@@ -1588,30 +1591,6 @@ function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefini
   const category = (VALID_SERVER_QUEST_CATEGORIES.has(rawCategory)
     ? rawCategory
     : 'murottal') as StoredQuestDefinition['category'];
-  const unit: StoredQuestDefinition['unit'] =
-    category === 'login'
-      ? 'days'
-      : category === 'dzikir' ||
-          category === 'dzikir_item' ||
-          category === 'like' ||
-          category === 'share' ||
-          category === 'comment'
-        ? 'count'
-        : 'seconds';
-
-  const rawTarget = Math.floor(Number(obj.target));
-  const defaultTarget = unit === 'seconds' ? 300 : unit === 'count' ? 33 : 1;
-  const maxTarget = unit === 'seconds' ? 86400 : unit === 'count' ? 100000 : 7;
-  const target = Number.isFinite(rawTarget)
-    ? Math.max(1, Math.min(maxTarget, rawTarget))
-    : defaultTarget;
-
-  const rawXp = Math.floor(Number(obj.rewardXp));
-  const rewardXp = Number.isFinite(rawXp) ? Math.max(5, Math.min(10000, rawXp)) : 50;
-
-  const rawId = String(obj.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-  const id = rawId || `custom_q_${Date.now()}_${idx}`;
-
   const rawShareKind = String(obj.targetShareKind || '');
   const targetShareKind: StoredQuestDefinition['targetShareKind'] =
     category === 'share'
@@ -1639,6 +1618,46 @@ function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefini
     targetAyatFrom && Number.isFinite(rawTo) && rawTo >= targetAyatFrom && rawTo <= 286
       ? rawTo
       : targetAyatFrom;
+
+  const requireFullSurah = category === 'surah' && Boolean(obj.requireFullSurah);
+
+  const unit: StoredQuestDefinition['unit'] =
+    category === 'login'
+      ? 'days'
+      : requireFullSurah ||
+          category === 'dzikir' ||
+          category === 'dzikir_item' ||
+          category === 'like' ||
+          category === 'share' ||
+          category === 'comment'
+        ? 'count'
+        : 'seconds';
+
+  const rawTarget = Math.floor(Number(obj.target));
+  const defaultTarget = requireFullSurah
+    ? 1
+    : unit === 'seconds'
+      ? 300
+      : unit === 'count'
+        ? 33
+        : 1;
+  const maxTarget =
+    requireFullSurah && !targetSurah
+      ? 114
+      : unit === 'seconds'
+        ? 86400
+        : unit === 'count'
+          ? 100000
+          : 7;
+  const target = Number.isFinite(rawTarget)
+    ? Math.max(1, Math.min(maxTarget, rawTarget))
+    : defaultTarget;
+
+  const rawXp = Math.floor(Number(obj.rewardXp));
+  const rewardXp = Number.isFinite(rawXp) ? Math.max(5, Math.min(10000, rawXp)) : 50;
+
+  const rawId = String(obj.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const id = rawId || `custom_q_${Date.now()}_${idx}`;
 
   const targetDzikirId =
     category === 'dzikir_item'
@@ -1676,6 +1695,7 @@ function sanitizeServerQuestDefinition(raw: unknown, idx = 0): StoredQuestDefini
     targetSurah,
     targetAyatFrom,
     targetAyatTo,
+    requireFullSurah: requireFullSurah || undefined,
     targetDzikirId,
     targetShareKind,
     targetItemId,
@@ -1709,6 +1729,7 @@ function sanitizeLevelingConfig(raw: unknown): AppLevelingConfig {
         clean.targetSurah || '',
         clean.targetAyatFrom || '',
         clean.targetAyatTo || clean.targetAyatFrom || '',
+        clean.requireFullSurah ? 'full' : '',
         (clean.targetDzikirId || '').trim().toLowerCase(),
         clean.targetShareKind || '',
         (clean.targetItemId || '').trim().toLowerCase(),
@@ -1731,6 +1752,21 @@ function sanitizeLevelingConfig(raw: unknown): AppLevelingConfig {
         )
       ).slice(0, 30)
     : [];
+  const builtinQuestOverrides: Record<string, StoredQuestDefinition> = {};
+  if (obj.builtinQuestOverrides && typeof obj.builtinQuestOverrides === 'object') {
+    const entries = Object.entries(obj.builtinQuestOverrides as Record<string, unknown>).slice(0, 30);
+    for (const [rawId, rawDef] of entries) {
+      const id = String(rawId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+      if (!id || !rawDef || typeof rawDef !== 'object') continue;
+      const clean = sanitizeServerQuestDefinition({ ...(rawDef as Record<string, unknown>), id });
+      if (!clean) continue;
+      builtinQuestOverrides[id] = {
+        ...clean,
+        id,
+        isCustom: false,
+      };
+    }
+  }
   return {
     enabled: obj.enabled !== false,
     maxLevel: Number.isFinite(rawMax)
@@ -1744,6 +1780,7 @@ function sanitizeLevelingConfig(raw: unknown): AppLevelingConfig {
       : DEFAULT_LEVELING.stepXp,
     customQuests,
     disabledBuiltinQuestIds,
+    builtinQuestOverrides,
   };
 }
 
@@ -1752,6 +1789,106 @@ function extractXpFromPrefs(prefs: unknown): number {
   const q = (prefs as Record<string, unknown>).questState;
   if (!q || typeof q !== 'object') return 0;
   return Math.max(0, Math.floor(Number((q as Record<string, unknown>).totalXp || 0)));
+}
+
+function sanitizeQuestStateInPrefs(rawPrefs: unknown): Record<string, unknown> {
+  if (!rawPrefs || typeof rawPrefs !== 'object') return {};
+  const prefs = { ...(rawPrefs as Record<string, unknown>) };
+  const qsRaw = prefs.questState;
+  if (!qsRaw || typeof qsRaw !== 'object') return prefs;
+  const qs = { ...(qsRaw as Record<string, unknown>) };
+
+  const clampNestedSec = (raw: unknown): Record<string, Record<string, number>> => {
+    if (!raw || typeof raw !== 'object') return {};
+    const out: Record<string, Record<string, number>> = {};
+    for (const [dk, inner] of Object.entries(raw as Record<string, unknown>).slice(-25)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !inner || typeof inner !== 'object') continue;
+      const cleanInner: Record<string, number> = {};
+      for (const [k, v] of Object.entries(inner as Record<string, unknown>)) {
+        const n = Math.min(86400, Math.max(0, Number(v) || 0));
+        if (n > 0) cleanInner[k] = Math.round(n * 10) / 10;
+      }
+      if (Object.keys(cleanInner).length > 0) out[dk] = cleanInner;
+    }
+    return out;
+  };
+
+  if (qs.dailySurahSec !== undefined) qs.dailySurahSec = clampNestedSec(qs.dailySurahSec);
+  if (qs.dailyAyatSec !== undefined) qs.dailyAyatSec = clampNestedSec(qs.dailyAyatSec);
+
+  if (qs.dailyRuqyahSec && typeof qs.dailyRuqyahSec === 'object') {
+    const cleanRuqyah: Record<string, number> = {};
+    for (const [dk, v] of Object.entries(qs.dailyRuqyahSec as Record<string, unknown>).slice(-25)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) continue;
+      const n = Math.min(86400, Math.max(0, Number(v) || 0));
+      if (n > 0) cleanRuqyah[dk] = Math.round(n * 10) / 10;
+    }
+    qs.dailyRuqyahSec = cleanRuqyah;
+  }
+
+  const SURAH_AYAT_COUNTS_SERVER = [
+    7, 286, 200, 176, 120, 165, 206, 75, 129, 109,
+    123, 111, 43, 52, 99, 128, 111, 110, 98, 135,
+    112, 78, 118, 64, 77, 227, 93, 88, 69, 60,
+    34, 30, 73, 54, 45, 83, 182, 88, 75, 85,
+    54, 53, 89, 59, 37, 35, 38, 29, 18, 45,
+    60, 49, 62, 55, 78, 96, 29, 22, 24, 13,
+    14, 11, 11, 18, 12, 12, 30, 52, 52, 44,
+    28, 28, 20, 56, 40, 31, 50, 40, 46, 42,
+    29, 19, 36, 25, 22, 17, 19, 26, 30, 20,
+    15, 21, 11, 8, 8, 19, 5, 8, 8, 11,
+    11, 8, 3, 9, 5, 4, 7, 3, 6, 3,
+    5, 4, 5, 6,
+  ];
+
+  if (qs.dailySurahVerifiedAyat && typeof qs.dailySurahVerifiedAyat === 'object') {
+    const cleanVer: Record<string, Record<string, number[]>> = {};
+    for (const [dk, inner] of Object.entries(qs.dailySurahVerifiedAyat as Record<string, unknown>).slice(-25)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !inner || typeof inner !== 'object') continue;
+      const cleanSurahs: Record<string, number[]> = {};
+      for (const [sKey, arr] of Object.entries(inner as Record<string, unknown>)) {
+        const sNo = Math.floor(Number(sKey));
+        if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || !Array.isArray(arr)) continue;
+        const maxAyat = SURAH_AYAT_COUNTS_SERVER[sNo - 1] || 0;
+        if (maxAyat <= 0) continue;
+        const uniq = Array.from(
+          new Set(
+            arr
+              .map((x) => Math.floor(Number(x)))
+              .filter((n) => Number.isFinite(n) && n >= 1 && n <= maxAyat)
+          )
+        ).sort((a, b) => a - b);
+        if (uniq.length > 0) cleanSurahs[String(sNo)] = uniq;
+      }
+      if (Object.keys(cleanSurahs).length > 0) cleanVer[dk] = cleanSurahs;
+    }
+    qs.dailySurahVerifiedAyat = cleanVer;
+  }
+
+  if (qs.dailyCheatFlags && typeof qs.dailyCheatFlags === 'object') {
+    const validReasons = new Set(['seek', 'speed', 'muted']);
+    const cleanFlags: Record<string, Record<string, unknown>> = {};
+    for (const [dk, val] of Object.entries(qs.dailyCheatFlags as Record<string, unknown>).slice(-14)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !val || typeof val !== 'object') continue;
+      const f = val as Record<string, unknown>;
+      const seeks = Math.max(0, Math.min(9999, Math.floor(Number(f.seeks) || 0)));
+      const speedHacks = Math.max(0, Math.min(9999, Math.floor(Number(f.speedHacks) || 0)));
+      const mutedBlocks = Math.max(0, Math.min(9999, Math.floor(Number(f.mutedBlocks) || 0)));
+      if (seeks + speedHacks + mutedBlocks <= 0) continue;
+      const reasonStr = typeof f.lastReason === 'string' && validReasons.has(f.lastReason) ? f.lastReason : undefined;
+      cleanFlags[dk] = {
+        seeks,
+        speedHacks,
+        mutedBlocks,
+        lastReason: reasonStr,
+        lastAt: Math.max(0, Number(f.lastAt) || 0) || undefined,
+      };
+    }
+    qs.dailyCheatFlags = cleanFlags;
+  }
+
+  prefs.questState = qs;
+  return prefs;
 }
 
 function computeLevelFromXp(rawXp: number, cfg: AppLevelingConfig): number {
@@ -2165,10 +2302,7 @@ async function startServer() {
       murotal: (body.murotal && typeof body.murotal === 'object'
         ? body.murotal
         : null) as StoredProgress['murotal'],
-      prefs: (body.prefs && typeof body.prefs === 'object' ? body.prefs : {}) as Record<
-        string,
-        unknown
-      >,
+      prefs: sanitizeQuestStateInPrefs(body.prefs),
       murotalSeconds: murotalSec,
       updatedAt: now,
     });

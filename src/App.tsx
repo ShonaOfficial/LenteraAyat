@@ -155,6 +155,7 @@ import {
   readJsonStorage,
   writeJsonStorage,
 } from './utils/helpers';
+import { getSurahAyatCount } from './utils/surahAyatCounts';
 
 const DEFAULT_PREFS: UserPrefs = {
   themeMode: 'default',
@@ -1391,6 +1392,70 @@ export default function App() {
     },
     []
   );
+
+  const surahListRef = useRef<SurahSummary[]>([]);
+  surahListRef.current = surahList;
+
+  const handleAyatVerified = useCallback((surahNo: number, ayatNo: number) => {
+    const sNo = Math.floor(Number(surahNo));
+    const aNo = Math.floor(Number(ayatNo));
+    const maxAyat = getSurahAyatCount(sNo);
+    if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || maxAyat <= 0 || !Number.isFinite(aNo) || aNo < 1 || aNo > maxAyat) {
+      return;
+    }
+    const today = getTodayDateKey();
+    const sKey = String(sNo);
+    setQuestState((prev) => {
+      const dayMap = { ...(prev.dailySurahVerifiedAyat?.[today] || {}) };
+      const existing = Array.isArray(dayMap[sKey]) ? dayMap[sKey] : [];
+      if (existing.includes(aNo)) return prev;
+      const nextList = [...existing, aNo].sort((a, b) => a - b);
+      dayMap[sKey] = nextList;
+      if (existing.length < maxAyat && nextList.length >= maxAyat) {
+        const sName =
+          surahListRef.current.find((s) => s.nomor === sNo)?.namaLatin || `Surah ${sNo}`;
+        window.setTimeout(() => {
+          showToastRef.current(
+            `Alhamdulillah! QS. ${sName} (${maxAyat} ayat) terverifikasi penuh untuk Quest`
+          );
+        }, 0);
+      }
+      return sanitizeQuestState({
+        ...prev,
+        dailySurahVerifiedAyat: {
+          ...(prev.dailySurahVerifiedAyat || {}),
+          [today]: dayMap,
+        },
+        updatedAt: Date.now(),
+      });
+    });
+  }, []);
+
+  const handleCheatDetected = useCallback((reason: 'seek' | 'speed' | 'muted', _surahNo?: number) => {
+    const today = getTodayDateKey();
+    setQuestState((prev) => {
+      const cur = prev.dailyCheatFlags?.[today] || {
+        seeks: 0,
+        speedHacks: 0,
+        mutedBlocks: 0,
+      };
+      const nextEntry = {
+        seeks: cur.seeks + (reason === 'seek' ? 1 : 0),
+        speedHacks: cur.speedHacks + (reason === 'speed' ? 1 : 0),
+        mutedBlocks: cur.mutedBlocks + (reason === 'muted' ? 1 : 0),
+        lastReason: reason,
+        lastAt: Date.now(),
+      };
+      return sanitizeQuestState({
+        ...prev,
+        dailyCheatFlags: {
+          ...(prev.dailyCheatFlags || {}),
+          [today]: nextEntry,
+        },
+        updatedAt: Date.now(),
+      });
+    });
+  }, []);
 
   // Cloud Sync
   const handleRefreshGlobalStats = useCallback(async () => {
@@ -3041,6 +3106,15 @@ export default function App() {
             onOpenBookmarksModal={() => setBookmarksModalOpen(true)}
             onOpenTafsir={handleOpenTafsir}
             onMurottalTick={handleMurottalTick}
+            onAyatVerified={handleAyatVerified}
+            onCheatDetected={handleCheatDetected}
+            verifiedAyatNumbers={
+              currentSurah
+                ? questState.dailySurahVerifiedAyat?.[getTodayDateKey()]?.[
+                    String(currentSurah.nomor)
+                  ] || []
+                : []
+            }
             onShareToProfile={(payload) => setShareToProfilePayload(payload)}
             onToast={showToast}
             pauseSignal={pauseMurottalSignal}
@@ -3277,6 +3351,7 @@ export default function App() {
             levelingConfig={levelingConfig}
             tasbih={tasbih}
             murottalStats={murottalStats}
+            surahList={surahList}
             isLoggedIn={Boolean(cloudAuth.user)}
             onClaimQuest={handleClaimQuest}
             onClaimAll={handleClaimAllQuests}

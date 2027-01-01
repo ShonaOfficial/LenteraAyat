@@ -25,6 +25,7 @@ import type {
   MurottalStats,
   QuestCategory,
   QuestDefinition,
+  SurahSummary,
   TabId,
   TasbihState,
   UserQuestState,
@@ -38,10 +39,13 @@ import {
   formatQuestStartTimeLabel,
   formatQuestUnitValue,
   getActiveQuests,
+  getClosestIncompleteSurah,
   getNextDailyResetMs,
   getNextWeeklyResetMs,
   getQuestCurrentValue,
+  getQuestMissingAyatNumbers,
   getQuestUnlockMs,
+  getVerifiedFullSurahNumbers,
   isQuestClaimed,
   isQuestTimeLocked,
 } from '../utils/quests';
@@ -52,6 +56,7 @@ interface QuestViewProps {
   levelingConfig: AppLevelingConfig;
   tasbih: TasbihState;
   murottalStats: MurottalStats;
+  surahList?: SurahSummary[];
   isLoggedIn: boolean;
   onClaimQuest: (questId: string) => void;
   onClaimAll: () => void;
@@ -123,6 +128,7 @@ export function QuestView({
   levelingConfig,
   tasbih,
   murottalStats,
+  surahList,
   isLoggedIn,
   onClaimQuest,
   onClaimAll,
@@ -169,6 +175,14 @@ export function QuestView({
     [levelingConfig, nowDate]
   );
 
+  const surahNameMap = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const s of surahList || []) {
+      map.set(s.nomor, s.namaLatin);
+    }
+    return map;
+  }, [surahList]);
+
   const enrichedQuests = useMemo(
     () =>
       activeDefs.map((def) => {
@@ -178,10 +192,37 @@ export function QuestView({
         const unlockMs = locked ? getQuestUnlockMs(def, nowDate) : 0;
         const completed = current >= def.target;
         const pct = Math.max(0, Math.min(100, Math.round((current / Math.max(1, def.target)) * 100)));
-        return { def, current, claimed, locked, unlockMs, completed, pct };
+        const missingAyat = getQuestMissingAyatNumbers(def, metrics);
+        const isAnyFullSurah = Boolean(def.requireFullSurah && !def.targetSurah);
+        const verifiedSurahNos = isAnyFullSurah
+          ? getVerifiedFullSurahNumbers(metrics, def.period)
+          : [];
+        const closestSurah =
+          isAnyFullSurah && !completed
+            ? getClosestIncompleteSurah(metrics, def.period)
+            : null;
+        return {
+          def,
+          current,
+          claimed,
+          locked,
+          unlockMs,
+          completed,
+          pct,
+          missingAyat,
+          isAnyFullSurah,
+          verifiedSurahNos,
+          closestSurah,
+        };
       }),
     [activeDefs, metrics, questState, nowDate]
   );
+
+  const todayCheatFlags = questState.dailyCheatFlags?.[metrics.todayKey];
+  const todayCheatCount =
+    (todayCheatFlags?.seeks || 0) +
+    (todayCheatFlags?.speedHacks || 0) +
+    (todayCheatFlags?.mutedBlocks || 0);
 
   const claimable = useMemo(
     () => enrichedQuests.filter((q) => q.completed && !q.claimed && !q.locked),
@@ -271,14 +312,36 @@ export function QuestView({
   };
 
   const renderQuestCard = (row: (typeof enrichedQuests)[number]) => {
-    const { def, current, claimed, locked, unlockMs, completed, pct } = row;
+    const {
+      def,
+      current,
+      claimed,
+      locked,
+      unlockMs,
+      completed,
+      pct,
+      missingAyat,
+      isAnyFullSurah,
+      verifiedSurahNos,
+      closestSurah,
+    } = row;
     const cat = CATEGORY_META[def.category] || CATEGORY_META.murottal;
     const Icon = cat.Icon;
     const clampedCurrent = Math.min(current, def.target);
     const canClaim = completed && !claimed && !locked;
-    const scheduleText = def.isCustom ? formatQuestScheduleLabel(def) : '';
+    const scheduleText = def.isCustom || def.autoSchedule ? formatQuestScheduleLabel(def) : '';
     const startTimeLabel = formatQuestStartTimeLabel(def.startTime);
     const unlockCountdown = locked && unlockMs > 0 ? formatQuestCountdown(unlockMs) : '';
+    const hasMissingAyat =
+      Boolean(def.requireFullSurah) &&
+      !isAnyFullSurah &&
+      !completed &&
+      !claimed &&
+      current > 0 &&
+      missingAyat.length > 0;
+    const firstMissingAyat = hasMissingAyat ? missingAyat[0] : undefined;
+    const unitLabel = def.requireFullSurah ? (isAnyFullSurah ? ' surah' : ' ayat') : '';
+    const formatSurahLabel = (no: number) => surahNameMap.get(no) || `Surah ${no}`;
 
     return (
       <article
@@ -348,6 +411,15 @@ export function QuestView({
                   </span>
                 </>
               )}
+              {def.requireFullSurah && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-300 font-bold">
+                    <ShieldCheck className="w-3 h-3" />
+                    Anti-Curang
+                  </span>
+                </>
+              )}
             </div>
 
             <p className="text-[11.5px] text-[var(--ink-muted)] leading-relaxed">
@@ -357,6 +429,29 @@ export function QuestView({
                   }`
                 : def.desc}
             </p>
+            {hasMissingAyat && (
+              <p className="text-[10.5px] font-semibold text-amber-800 dark:text-amber-300 leading-snug">
+                Ayat belum terverifikasi: {missingAyat.slice(0, 6).join(', ')}
+                {missingAyat.length > 6 ? `, +${missingAyat.length - 6} lainnya` : ''}
+              </p>
+            )}
+            {isAnyFullSurah && verifiedSurahNos.length > 0 && (
+              <p className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 leading-snug">
+                Terverifikasi penuh: {verifiedSurahNos.slice(0, 4).map(formatSurahLabel).join(', ')}
+                {verifiedSurahNos.length > 4 ? `, +${verifiedSurahNos.length - 4} lainnya` : ''}
+              </p>
+            )}
+            {isAnyFullSurah && closestSurah && !completed && !claimed && (
+              <p className="text-[10.5px] font-semibold text-amber-800 dark:text-amber-300 leading-snug">
+                Progres terdekat: QS. {formatSurahLabel(closestSurah.surahNo)} ({closestSurah.verifiedCount}/
+                {closestSurah.totalAyat} ayat) · mulai ayat {closestSurah.firstMissingAyat}
+              </p>
+            )}
+            {def.requireFullSurah && !completed && !claimed && todayCheatCount > 0 && (
+              <p className="text-[10px] font-semibold text-rose-700 dark:text-rose-300 leading-snug">
+                Deteksi kecurangan aktif ({todayCheatCount}x peringatan hari ini) — putar berurutan tanpa loncat.
+              </p>
+            )}
           </div>
         </div>
 
@@ -379,8 +474,8 @@ export function QuestView({
             <div className="flex items-center justify-between gap-2 text-[10.5px]">
               <span className="font-bold text-[var(--ink-muted)] tabular-nums">
                 {locked
-                  ? `Target: ${formatQuestUnitValue(def.target, def.unit)}`
-                  : `${formatQuestUnitValue(clampedCurrent, def.unit)} / ${formatQuestUnitValue(def.target, def.unit)}`}
+                  ? `Target: ${formatQuestUnitValue(def.target, def.unit)}${unitLabel}`
+                  : `${formatQuestUnitValue(clampedCurrent, def.unit)}${unitLabel} / ${formatQuestUnitValue(def.target, def.unit)}${unitLabel}`}
               </span>
               <span className="font-extrabold text-[var(--primary-ink)] tabular-nums">
                 {locked ? (
@@ -421,10 +516,24 @@ export function QuestView({
             ) : (
               <button
                 type="button"
-                onClick={() => handleGoAction(def)}
+                onClick={() => {
+                  if (firstMissingAyat && def.targetSurah && onOpenSurah) {
+                    onOpenSurah(def.targetSurah, firstMissingAyat);
+                  } else if (isAnyFullSurah && closestSurah && onOpenSurah) {
+                    onOpenSurah(closestSurah.surahNo, closestSurah.firstMissingAyat);
+                  } else {
+                    handleGoAction(def);
+                  }
+                }}
                 className="la-soft-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[11px] font-bold text-[var(--ink)] hover:text-[var(--primary-ink)] cursor-pointer transition"
               >
-                {getActionLabel(def)}
+                {firstMissingAyat
+                  ? `Lanjut Ayat ${firstMissingAyat}`
+                  : isAnyFullSurah && closestSurah
+                    ? `Lanjut ${formatSurahLabel(closestSurah.surahNo)}`
+                    : isAnyFullSurah
+                      ? 'Pilih Surah'
+                      : getActionLabel(def)}
               </button>
             )}
           </div>
@@ -584,6 +693,17 @@ export function QuestView({
                 </p>
               </div>
             </div>
+
+            {todayCheatCount > 0 && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+                <p className="leading-snug">
+                  Sistem anti-curang menjeda progres hari ini ({todayCheatFlags?.seeks || 0} loncat/skip,{' '}
+                  {todayCheatFlags?.speedHacks || 0} kecepatan &gt; 1.25x, {todayCheatFlags?.mutedBlocks || 0} audio bisu).
+                  Dengarkan seluruh ayat secara berurutan agar terverifikasi otomatis.
+                </p>
+              </div>
+            )}
 
             {/* Expandable Unique Level Frame Gallery */}
             <div className="pt-1 border-t border-[var(--border-subtle)]/70">
