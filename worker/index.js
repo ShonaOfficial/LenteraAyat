@@ -3,6 +3,13 @@
 // - Enforces server-side session and admin email verification on /api/admin/*
 // - Serves static frontend assets from ./dist via env.ASSETS
 
+import {
+  computeWorkerLevel,
+  executeWorkerClaimAllQuests,
+  executeWorkerClaimQuest,
+  mergeAuthoritativeQuestState,
+} from './questValidation.js';
+
 const SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 const DEFAULT_GOOGLE_CLIENT_ID =
   '938183458027-m5ne4u5m711igcd791mukbbmgmg132ij.apps.googleusercontent.com';
@@ -1415,8 +1422,7 @@ function sanitizeWorkerQuestDefinition(raw, idx = 0) {
       ? rawTo
       : targetAyatFrom;
 
-  const requireFullSurah =
-    category === 'surah' && Boolean(targetSurah) && Boolean(raw.requireFullSurah);
+  const requireFullSurah = category === 'surah' && Boolean(raw.requireFullSurah);
 
   const unit =
     category === 'login'
@@ -1431,8 +1437,21 @@ function sanitizeWorkerQuestDefinition(raw, idx = 0) {
         : 'seconds';
 
   const rawTarget = Math.floor(Number(raw.target));
-  const defaultTarget = unit === 'seconds' ? 300 : unit === 'count' ? 33 : 1;
-  const maxTarget = unit === 'seconds' ? 86400 : unit === 'count' ? 100000 : 7;
+  const defaultTarget = requireFullSurah
+    ? 1
+    : unit === 'seconds'
+      ? 300
+      : unit === 'count'
+        ? 33
+        : 1;
+  const maxTarget =
+    requireFullSurah && !targetSurah
+      ? 114
+      : unit === 'seconds'
+        ? 86400
+        : unit === 'count'
+          ? 100000
+          : 7;
   const target = Number.isFinite(rawTarget)
     ? Math.max(1, Math.min(maxTarget, rawTarget))
     : defaultTarget;
@@ -1655,15 +1674,7 @@ function sanitizeQuestStateInPrefs(rawPrefs) {
 }
 
 function computeLevelFromXp(rawXp, cfg) {
-  let level = 1;
-  let remaining = Math.max(0, Math.floor(Number(rawXp) || 0));
-  while (level < cfg.maxLevel) {
-    const need = cfg.baseXp + (level - 1) * cfg.stepXp;
-    if (remaining < need) break;
-    remaining -= need;
-    level += 1;
-  }
-  return level;
+  return computeWorkerLevel(rawXp, cfg);
 }
 
 function isSafeAvatarUrl(raw) {
@@ -2513,12 +2524,29 @@ async function handleApi(request, env, path) {
 
     const body = await request.json().catch(() => ({}));
     const now = Date.now();
+    const prevRow = await env.DB.prepare(
+      'SELECT prefs_json, updated_at FROM la_user_progress WHERE user_id = ? LIMIT 1'
+    )
+      .bind(session.user_id)
+      .first();
+    const prevPrefs = safeJsonParse(prevRow?.prefs_json, {});
+    const elapsedMs = prevRow ? Math.max(0, now - Number(prevRow.updated_at || 0)) : 0;
+
     const murotalSec = Math.max(0, Math.floor(Number(body.murotalSeconds || 0)));
     const deltaDzikir = Math.min(50000, Math.max(0, Math.floor(Number(body.deltaDzikir || 0))));
     const deltaMurotal = Math.min(
       86400,
       Math.max(0, Math.floor(Number(body.deltaMurotalSeconds || 0)))
     );
+
+    const incomingPrefs =
+      body.prefs && typeof body.prefs === 'object' ? { ...body.prefs } : {};
+    const mergedQuestState = mergeAuthoritativeQuestState(
+      prevPrefs?.questState,
+      incomingPrefs.questState,
+      elapsedMs
+    );
+    incomingPrefs.questState = mergedQuestState;
 
     await env.DB.prepare(
       `INSERT INTO la_user_progress (user_id, bookmarks_json, last_read_json, tasbih_json, murotal_json, prefs_json, murotal_seconds, updated_at)
@@ -2538,7 +2566,7 @@ async function handleApi(request, env, path) {
         body.lastRead ? JSON.stringify(body.lastRead) : null,
         body.tasbih ? JSON.stringify(body.tasbih) : null,
         body.murotal ? JSON.stringify(body.murotal) : null,
-        JSON.stringify(sanitizeQuestStateInPrefs(body.prefs)),
+        JSON.stringify(incomingPrefs),
         murotalSec,
         now
       )
@@ -2553,7 +2581,131 @@ async function handleApi(request, env, path) {
     }
 
     const globalStats = await readGlobalStats(env.DB);
-    return jsonResponse(request, { ok: true, globalStats });
+    return jsonResponse(request, { ok: true, globalStats, questState: mergedQuestState });
+  }
+
+  if (path === '/api/quests/claim' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+
+    const body = await request.json().catch(() => ({}));
+    const questId = String(body.questId || '').trim().slice(0, 80);
+    if (!questId) return jsonResponse(request, { ok: false, error: 'INVALID_QUEST_ID' }, 400);
+
+    const [cfg, progRow] = await Promise.all([
+      readAppConfig(env.DB),
+      env.DB.prepare(
+        'SELECT bookmarks_json, last_read_json, tasbih_json, murotal_json, prefs_json, murotal_seconds FROM la_user_progress WHERE user_id = ? LIMIT 1'
+      )
+        .bind(session.user_id)
+        .first(),
+    ]);
+    const prevPrefs = safeJsonParse(progRow?.prefs_json, {});
+    const tasbih = safeJsonParse(progRow?.tasbih_json, null);
+    const murotal = safeJsonParse(progRow?.murotal_json, null);
+
+    const outcome = executeWorkerClaimQuest({
+      questId,
+      leveling: cfg.leveling,
+      questStateRaw: prevPrefs?.questState,
+      tasbih,
+      murotal,
+      tzOffsetMin: Number(body.tzOffsetMin),
+    });
+    if (!outcome.ok) {
+      return jsonResponse(request, { ok: false, error: outcome.error }, outcome.status);
+    }
+
+    const nextPrefs = { ...prevPrefs, questState: outcome.questState };
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO la_user_progress (user_id, bookmarks_json, last_read_json, tasbih_json, murotal_json, prefs_json, murotal_seconds, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         prefs_json = excluded.prefs_json,
+         updated_at = excluded.updated_at`
+    )
+      .bind(
+        session.user_id,
+        progRow?.bookmarks_json || '[]',
+        progRow?.last_read_json ?? null,
+        progRow?.tasbih_json ?? null,
+        progRow?.murotal_json ?? null,
+        JSON.stringify(nextPrefs),
+        Number(progRow?.murotal_seconds || 0),
+        now
+      )
+      .run();
+
+    return jsonResponse(request, {
+      ok: true,
+      claimedIds: outcome.claimedIds,
+      gainedXp: outcome.gainedXp,
+      totalXp: outcome.totalXp,
+      prevLevel: outcome.prevLevel,
+      level: outcome.level,
+      questState: outcome.questState,
+    });
+  }
+
+  if (path === '/api/quests/claim-all' && request.method === 'POST') {
+    const session = await requireSession(request, env.DB);
+    if (!session) return jsonResponse(request, { ok: false, error: 'TOKEN_EXPIRED' }, 401);
+
+    const body = await request.json().catch(() => ({}));
+    const [cfg, progRow] = await Promise.all([
+      readAppConfig(env.DB),
+      env.DB.prepare(
+        'SELECT bookmarks_json, last_read_json, tasbih_json, murotal_json, prefs_json, murotal_seconds FROM la_user_progress WHERE user_id = ? LIMIT 1'
+      )
+        .bind(session.user_id)
+        .first(),
+    ]);
+    const prevPrefs = safeJsonParse(progRow?.prefs_json, {});
+    const tasbih = safeJsonParse(progRow?.tasbih_json, null);
+    const murotal = safeJsonParse(progRow?.murotal_json, null);
+
+    const outcome = executeWorkerClaimAllQuests({
+      leveling: cfg.leveling,
+      questStateRaw: prevPrefs?.questState,
+      tasbih,
+      murotal,
+      tzOffsetMin: Number(body.tzOffsetMin),
+    });
+    if (!outcome.ok) {
+      return jsonResponse(request, { ok: false, error: outcome.error }, outcome.status);
+    }
+
+    const nextPrefs = { ...prevPrefs, questState: outcome.questState };
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO la_user_progress (user_id, bookmarks_json, last_read_json, tasbih_json, murotal_json, prefs_json, murotal_seconds, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         prefs_json = excluded.prefs_json,
+         updated_at = excluded.updated_at`
+    )
+      .bind(
+        session.user_id,
+        progRow?.bookmarks_json || '[]',
+        progRow?.last_read_json ?? null,
+        progRow?.tasbih_json ?? null,
+        progRow?.murotal_json ?? null,
+        JSON.stringify(nextPrefs),
+        Number(progRow?.murotal_seconds || 0),
+        now
+      )
+      .run();
+
+    return jsonResponse(request, {
+      ok: true,
+      claimedIds: outcome.claimedIds,
+      gainedXp: outcome.gainedXp,
+      totalXp: outcome.totalXp,
+      prevLevel: outcome.prevLevel,
+      level: outcome.level,
+      questState: outcome.questState,
+    });
   }
 
   if (path === '/api/dzikir' && request.method === 'POST') {

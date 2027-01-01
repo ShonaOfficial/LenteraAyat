@@ -103,7 +103,6 @@ import type {
   ThemeMode,
   TransMode,
   UserPrefs,
-  UserQuestState,
   VerseTiming,
   WordData,
 } from './types';
@@ -119,17 +118,14 @@ import {
   isQuestClaimed,
   isQuestTimeLocked,
   mergeQuestStates,
-  QUEST_ACTIVITY_EVENT,
-  type QuestActivityMeta,
-  type QuestSocialAction,
-  readQuestState,
   sanitizeLevelingConfig,
   sanitizeQuestState,
-  writeQuestState,
 } from './utils/quests';
 import {
   authenticateWithWorker,
   cancelDeleteRequestSubmission,
+  claimAllQuestsOnWorker,
+  claimQuestOnWorker,
   deleteMySubmission,
   fetchAppConfig,
   fetchMyProfile,
@@ -146,6 +142,7 @@ import {
   subscribeUserStream,
   syncWorkerCustomDzikir,
 } from './utils/cloudSync';
+import { useQuestActivity } from './hooks/useQuestActivity';
 import { isSafeAvatarUrl } from './utils/avatar';
 import { applySeoToHead } from './utils/seo';
 import {
@@ -155,7 +152,6 @@ import {
   readJsonStorage,
   writeJsonStorage,
 } from './utils/helpers';
-import { getSurahAyatCount } from './utils/surahAyatCounts';
 
 const DEFAULT_PREFS: UserPrefs = {
   themeMode: 'default',
@@ -368,18 +364,6 @@ export default function App() {
     ...DEFAULT_MUROTTAL,
     ...readJsonStorage<Partial<MurottalStats>>(STORAGE_KEYS.MUROTTAL_STATS, {}),
   }));
-  const [questState, setQuestState] = useState<UserQuestState>(() => {
-    const base = readQuestState();
-    const todayKey = getTodayDateKey();
-    if (!base.loginDays[todayKey]) {
-      return sanitizeQuestState({
-        ...base,
-        loginDays: { ...base.loginDays, [todayKey]: true },
-        updatedAt: Date.now(),
-      });
-    }
-    return base;
-  });
 
   // Cloud auth & global stats
   const [cloudAuth, setCloudAuth] = useState<CloudAuth>(() =>
@@ -457,6 +441,14 @@ export default function App() {
   const activeTabRef = useRef<TabId>(activeTab);
   activeTabRef.current = activeTab;
   const showToastRef = useRef<(msg: string) => void>(() => {});
+  const {
+    questState,
+    setQuestState,
+    questDayKey,
+    recordMurottalQuestTick,
+    handleAyatVerified,
+    handleCheatDetected,
+  } = useQuestActivity({ surahList, showToastRef });
 
   const handleUnreadChange = useCallback((counts: { unreadDm: number; unreadNotif: number }) => {
     setUnreadDm(counts.unreadDm);
@@ -922,104 +914,6 @@ export default function App() {
   useEffect(() => writeJsonStorage(STORAGE_KEYS.CUSTOM_DZIKIR, customDzikir), [customDzikir]);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.TASBIH, tasbih), [tasbih]);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.MUROTTAL_STATS, murottalStats), [murottalStats]);
-  useEffect(() => writeQuestState(questState), [questState]);
-
-  // Mark today's login automatically (and on midnight 00:00 rollover)
-  useEffect(() => {
-    const markTodayLogin = () => {
-      const todayKey = getTodayDateKey();
-      setQuestDayKey((prevKey) => (prevKey === todayKey ? prevKey : todayKey));
-      setQuestState((prev) => {
-        if (prev.loginDays[todayKey]) return prev;
-        return sanitizeQuestState({
-          ...prev,
-          loginDays: { ...prev.loginDays, [todayKey]: true },
-          updatedAt: Date.now(),
-        });
-      });
-    };
-    markTodayLogin();
-    const id = window.setInterval(markTodayLogin, 60000);
-    window.addEventListener('focus', markTodayLogin);
-    return () => {
-      window.clearInterval(id);
-      window.removeEventListener('focus', markTodayLogin);
-    };
-  }, []);
-
-  // Listen to social quest activities (like / share / comment) from anywhere in the app
-  useEffect(() => {
-    const onSocialQuestActivity = (e: Event) => {
-      const detail = (
-        e as CustomEvent<{
-          action?: QuestSocialAction;
-          amount?: number;
-          meta?: QuestActivityMeta;
-        }>
-      ).detail;
-      const action = detail?.action;
-      if (action !== 'like' && action !== 'share' && action !== 'comment') return;
-      const amount = Math.max(1, Math.floor(Number(detail?.amount) || 1));
-      const meta = detail?.meta;
-      const todayKey = getTodayDateKey();
-      setQuestState((prev) => {
-        if (action === 'like') {
-          const prevVal = Number(prev.dailyLikes?.[todayKey] || 0);
-          return sanitizeQuestState({
-            ...prev,
-            dailyLikes: { ...(prev.dailyLikes || {}), [todayKey]: prevVal + amount },
-            updatedAt: Date.now(),
-          });
-        }
-        if (action === 'share') {
-          const prevVal = Number(prev.dailyShares?.[todayKey] || 0);
-          const nextShareSurah = prev.dailyShareSurah ? { ...prev.dailyShareSurah } : {};
-          const nextShareAyat = prev.dailyShareAyat ? { ...prev.dailyShareAyat } : {};
-          const nextShareById = prev.dailyShareById ? { ...prev.dailyShareById } : {};
-
-          const surahNo = Number(meta?.surahNo);
-          const ayatNo = Number(meta?.ayatNo);
-          if (Number.isFinite(surahNo) && surahNo >= 1 && surahNo <= 114) {
-            const sKey = String(Math.floor(surahNo));
-            const dayMap = { ...(nextShareSurah[todayKey] || {}) };
-            dayMap[sKey] = Number(dayMap[sKey] || 0) + amount;
-            nextShareSurah[todayKey] = dayMap;
-
-            if (Number.isFinite(ayatNo) && ayatNo >= 1 && ayatNo <= 300) {
-              const aKey = `${sKey}:${Math.floor(ayatNo)}`;
-              const aDayMap = { ...(nextShareAyat[todayKey] || {}) };
-              aDayMap[aKey] = Number(aDayMap[aKey] || 0) + amount;
-              nextShareAyat[todayKey] = aDayMap;
-            }
-          }
-
-          const itemId = typeof meta?.itemId === 'string' ? meta.itemId.trim().slice(0, 120) : '';
-          if (itemId) {
-            const idDayMap = { ...(nextShareById[todayKey] || {}) };
-            idDayMap[itemId] = Number(idDayMap[itemId] || 0) + amount;
-            nextShareById[todayKey] = idDayMap;
-          }
-
-          return sanitizeQuestState({
-            ...prev,
-            dailyShares: { ...(prev.dailyShares || {}), [todayKey]: prevVal + amount },
-            dailyShareSurah: nextShareSurah,
-            dailyShareAyat: nextShareAyat,
-            dailyShareById: nextShareById,
-            updatedAt: Date.now(),
-          });
-        }
-        const prevVal = Number(prev.dailyComments?.[todayKey] || 0);
-        return sanitizeQuestState({
-          ...prev,
-          dailyComments: { ...(prev.dailyComments || {}), [todayKey]: prevVal + amount },
-          updatedAt: Date.now(),
-        });
-      });
-    };
-    window.addEventListener(QUEST_ACTIVITY_EVENT, onSocialQuestActivity);
-    return () => window.removeEventListener(QUEST_ACTIVITY_EVENT, onSocialQuestActivity);
-  }, []);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.CLOUD_AUTH, cloudAuth), [cloudAuth]);
   useEffect(() => writeJsonStorage(STORAGE_KEYS.GLOBAL_CACHE, globalStats), [globalStats]);
   useEffect(() => {
@@ -1353,109 +1247,10 @@ export default function App() {
         },
         updatedAt: Date.now(),
       }));
-      if (meta?.kind === 'ruqyah') {
-        setQuestState((prev) => {
-          const prevRuqyah = Number(prev.dailyRuqyahSec?.[today] || 0);
-          return sanitizeQuestState({
-            ...prev,
-            dailyRuqyahSec: {
-              ...(prev.dailyRuqyahSec || {}),
-              [today]: prevRuqyah + deltaSec,
-            },
-            updatedAt: Date.now(),
-          });
-        });
-      } else if (meta?.kind === 'surah' && meta.surahNo && meta.surahNo >= 1) {
-        const sKey = String(Math.floor(meta.surahNo));
-        const aKey =
-          meta.ayatNo && meta.ayatNo >= 1 ? `${sKey}:${Math.floor(meta.ayatNo)}` : '';
-        setQuestState((prev) => {
-          const daySurah = { ...(prev.dailySurahSec?.[today] || {}) };
-          daySurah[sKey] = Number(daySurah[sKey] || 0) + deltaSec;
-          const nextAyatMap = { ...(prev.dailyAyatSec || {}) };
-          if (aKey) {
-            const dayAyat = { ...(nextAyatMap[today] || {}) };
-            dayAyat[aKey] = Number(dayAyat[aKey] || 0) + deltaSec;
-            nextAyatMap[today] = dayAyat;
-          }
-          return sanitizeQuestState({
-            ...prev,
-            dailySurahSec: {
-              ...(prev.dailySurahSec || {}),
-              [today]: daySurah,
-            },
-            dailyAyatSec: nextAyatMap,
-            updatedAt: Date.now(),
-          });
-        });
-      }
+      recordMurottalQuestTick(deltaSec, meta);
     },
-    []
+    [recordMurottalQuestTick]
   );
-
-  const surahListRef = useRef<SurahSummary[]>([]);
-  surahListRef.current = surahList;
-
-  const handleAyatVerified = useCallback((surahNo: number, ayatNo: number) => {
-    const sNo = Math.floor(Number(surahNo));
-    const aNo = Math.floor(Number(ayatNo));
-    const maxAyat = getSurahAyatCount(sNo);
-    if (!Number.isFinite(sNo) || sNo < 1 || sNo > 114 || maxAyat <= 0 || !Number.isFinite(aNo) || aNo < 1 || aNo > maxAyat) {
-      return;
-    }
-    const today = getTodayDateKey();
-    const sKey = String(sNo);
-    setQuestState((prev) => {
-      const dayMap = { ...(prev.dailySurahVerifiedAyat?.[today] || {}) };
-      const existing = Array.isArray(dayMap[sKey]) ? dayMap[sKey] : [];
-      if (existing.includes(aNo)) return prev;
-      const nextList = [...existing, aNo].sort((a, b) => a - b);
-      dayMap[sKey] = nextList;
-      if (existing.length < maxAyat && nextList.length >= maxAyat) {
-        const sName =
-          surahListRef.current.find((s) => s.nomor === sNo)?.namaLatin || `Surah ${sNo}`;
-        window.setTimeout(() => {
-          showToastRef.current(
-            `Alhamdulillah! QS. ${sName} (${maxAyat} ayat) terverifikasi penuh untuk Quest`
-          );
-        }, 0);
-      }
-      return sanitizeQuestState({
-        ...prev,
-        dailySurahVerifiedAyat: {
-          ...(prev.dailySurahVerifiedAyat || {}),
-          [today]: dayMap,
-        },
-        updatedAt: Date.now(),
-      });
-    });
-  }, []);
-
-  const handleCheatDetected = useCallback((reason: 'seek' | 'speed' | 'muted', _surahNo?: number) => {
-    const today = getTodayDateKey();
-    setQuestState((prev) => {
-      const cur = prev.dailyCheatFlags?.[today] || {
-        seeks: 0,
-        speedHacks: 0,
-        mutedBlocks: 0,
-      };
-      const nextEntry = {
-        seeks: cur.seeks + (reason === 'seek' ? 1 : 0),
-        speedHacks: cur.speedHacks + (reason === 'speed' ? 1 : 0),
-        mutedBlocks: cur.mutedBlocks + (reason === 'muted' ? 1 : 0),
-        lastReason: reason,
-        lastAt: Date.now(),
-      };
-      return sanitizeQuestState({
-        ...prev,
-        dailyCheatFlags: {
-          ...(prev.dailyCheatFlags || {}),
-          [today]: nextEntry,
-        },
-        updatedAt: Date.now(),
-      });
-    });
-  }, []);
 
   // Cloud Sync
   const handleRefreshGlobalStats = useCallback(async () => {
@@ -1493,7 +1288,6 @@ export default function App() {
   const hasBootPulledRef = useRef(false);
   const hasDirtyCloudRef = useRef(false);
   const [cloudPullVersion, setCloudPullVersion] = useState(0);
-  const [questDayKey, setQuestDayKey] = useState(() => getTodayDateKey());
 
   const pushAllToCloud = useCallback(
     async (tokenOverride?: string, useKeepalive = false) => {
@@ -1508,7 +1302,7 @@ export default function App() {
         0,
         snap.murottalStats.totalSec - snap.murottalStats.lastSyncedSec
       );
-      await pushWorkerProgress(
+      const pushRes = await pushWorkerProgress(
         token,
         {
           bookmarks: snap.bookmarks,
@@ -1536,6 +1330,15 @@ export default function App() {
         },
         useKeepalive
       );
+      if (pushRes.questState) {
+        const authQs = sanitizeQuestState(pushRes.questState);
+        setQuestState((prev) => ({
+          ...mergeQuestStates(prev, authQs),
+          totalXp: authQs.totalXp,
+          claimedDaily: authQs.claimedDaily,
+          claimedWeekly: authQs.claimedWeekly,
+        }));
+      }
       hasDirtyCloudRef.current = false;
       setTasbih((p) => ({
         ...p,
@@ -1547,7 +1350,7 @@ export default function App() {
       }));
       return true;
     },
-    []
+    [setQuestState]
   );
 
   const applyRemoteSync = useCallback(
@@ -1711,12 +1514,13 @@ export default function App() {
 
           if (remotePrefs.questState && typeof remotePrefs.questState === 'object') {
             const rq = sanitizeQuestState(remotePrefs.questState);
-            if (syncStateRef.current.questState.totalXp > rq.totalXp) {
-              shouldPushLocal = true;
-            }
-            setQuestState((prev) => mergeQuestStates(prev, rq));
-          } else if (syncStateRef.current.questState.totalXp > 0) {
-            shouldPushLocal = true;
+            // Server is authoritative for XP and claimed quests when signed in
+            setQuestState((prev) => ({
+              ...mergeQuestStates(prev, rq),
+              totalXp: rq.totalXp,
+              claimedDaily: rq.claimedDaily,
+              claimedWeekly: rq.claimedWeekly,
+            }));
           }
 
           if (remotePrefs.khatam && typeof remotePrefs.khatam === 'object') {
@@ -2562,7 +2366,8 @@ export default function App() {
   // When signed in, waits until the initial cloud pull finishes to avoid double-granting across devices.
   useEffect(() => {
     if (!levelingConfig.enabled) return;
-    if (cloudAuth.token && (isPullingRef.current || cloudPullVersion === 0)) return;
+    // Signed-in accounts validate and grant XP exclusively via the server claim endpoints.
+    if (cloudAuth.token) return;
     const now = new Date();
     const result = autoCollectExpiredQuests(
       questState,
@@ -2606,7 +2411,7 @@ export default function App() {
   );
 
   const handleClaimQuest = useCallback(
-    (questId: string) => {
+    async (questId: string) => {
       if (!levelingConfig.enabled) {
         showToast('Sistem Quest sedang dinonaktifkan sementara oleh Admin.');
         return;
@@ -2622,6 +2427,32 @@ export default function App() {
       const metrics = computeQuestMetrics(questState, tasbih, murottalStats, now);
       if (isQuestClaimed(def, questState, metrics)) return;
       if (getQuestCurrentValue(def, metrics) < def.target) return;
+
+      if (cloudAuth.token) {
+        try {
+          await pushAllToCloud(cloudAuth.token);
+          const result = await claimQuestOnWorker(cloudAuth.token, questId);
+          setQuestState(sanitizeQuestState(result.questState));
+          if (result.level > result.prevLevel) {
+            try {
+              navigator.vibrate?.([120, 60, 180]);
+            } catch {
+              // Ignore unsupported vibrate
+            }
+            showToast(`Selamat! Naik ke Level ${result.level} (+${result.gainedXp} XP)`);
+          } else {
+            showToast(`Quest terverifikasi server! +${result.gainedXp} XP ditambahkan`);
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg.includes('ALREADY_CLAIMED')) showToast('Quest ini sudah diklaim sebelumnya.');
+          else if (msg.includes('QUEST_INCOMPLETE')) showToast('Progres quest belum terverifikasi penuh di server.');
+          else if (msg.includes('QUEST_LOCKED')) showToast('Quest belum dibuka untuk jam ini.');
+          else if (msg.includes('LEVELING_DISABLED')) showToast('Sistem Quest sedang dinonaktifkan sementara oleh Admin.');
+          else showToast('Gagal memvalidasi klaim quest ke server. Coba lagi.');
+        }
+        return;
+      }
 
       const prevLv = computeLevelProgress(questState.totalXp, levelingConfig).level;
       const nextXp = questState.totalXp + def.rewardXp;
@@ -2660,10 +2491,10 @@ export default function App() {
         showToast(`Quest selesai! +${def.rewardXp} XP ditambahkan`);
       }
     },
-    [levelingConfig, questState, tasbih, murottalStats, showToast]
+    [cloudAuth.token, levelingConfig, pushAllToCloud, questState, setQuestState, tasbih, murottalStats, showToast]
   );
 
-  const handleClaimAllQuests = useCallback(() => {
+  const handleClaimAllQuests = useCallback(async () => {
     if (!levelingConfig.enabled) {
       showToast('Sistem Quest sedang dinonaktifkan sementara oleh Admin.');
       return;
@@ -2678,6 +2509,34 @@ export default function App() {
         getQuestCurrentValue(def, metrics) >= def.target
     );
     if (ready.length === 0) return;
+
+    if (cloudAuth.token) {
+      try {
+        await pushAllToCloud(cloudAuth.token);
+        const result = await claimAllQuestsOnWorker(cloudAuth.token);
+        setQuestState(sanitizeQuestState(result.questState));
+        if (result.level > result.prevLevel) {
+          try {
+            navigator.vibrate?.([120, 60, 180]);
+          } catch {
+            // Ignore unsupported vibrate
+          }
+          showToast(
+            `Selamat! Naik ke Level ${result.level} (${result.claimedIds.length} quest · +${result.gainedXp} XP)`
+          );
+        } else {
+          showToast(
+            `Alhamdulillah! ${result.claimedIds.length} quest diklaim (+${result.gainedXp} XP)`
+          );
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.includes('NOTHING_TO_CLAIM')) showToast('Belum ada quest yang siap diklaim di server.');
+        else if (msg.includes('LEVELING_DISABLED')) showToast('Sistem Quest sedang dinonaktifkan sementara oleh Admin.');
+        else showToast('Gagal memvalidasi klaim quest ke server. Coba lagi.');
+      }
+      return;
+    }
 
     const gainedXp = ready.reduce((sum, q) => sum + q.rewardXp, 0);
     const prevLv = computeLevelProgress(questState.totalXp, levelingConfig).level;
@@ -2717,7 +2576,7 @@ export default function App() {
     } else {
       showToast(`Alhamdulillah! ${ready.length} quest diklaim (+${gainedXp} XP)`);
     }
-  }, [levelingConfig, questState, tasbih, murottalStats, showToast]);
+  }, [cloudAuth.token, levelingConfig, pushAllToCloud, questState, setQuestState, tasbih, murottalStats, showToast]);
 
   const handleOpenChangelog = useCallback(() => {
     setInfoModal({ open: true, mode: 'changelog' });
@@ -2910,6 +2769,7 @@ export default function App() {
             onToast={showToast}
             adzanEnabled={adzanSettings.enabled}
             onTestAdzan={() => setAdzanTestSignal((n) => n + 1)}
+            claimableQuestsCount={claimableQuestsCount}
           />
         )}
 
