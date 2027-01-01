@@ -249,6 +249,10 @@ export function MushafView({
   isMobileRef.current = isMobile;
   const surahRef = useRef(surah);
   surahRef.current = surah;
+  const lastAutoScrollKeyRef = useRef<string>('');
+  const lastAutoScrollAtRef = useRef<number>(0);
+  const userScrollPauseUntilRef = useRef<number>(0);
+  const autoScrollTimerRef = useRef<number | null>(null);
 
   // Anti-cheat refs for honest full-surah & murottal tracking
   const [acNotice, setAcNotice] = useState<'muted' | 'speed' | 'seek' | null>(null);
@@ -630,12 +634,46 @@ export function MushafView({
     setSinglePlayAyat({ active: false, ayatNo: null, stopAtMs: 0 });
     setActiveAyatNo(null);
     setInlineMatchIdx(0);
+    lastAutoScrollKeyRef.current = '';
+    if (targetAyatJump === null) {
+      setPageIndex(0);
+      window.requestAnimationFrame(() => {
+        spreadContainerRef.current
+          ?.querySelectorAll<HTMLElement>('[data-mushaf-page-scroll="true"]')
+          .forEach((sc) => sc.scrollTo({ top: 0, behavior: 'smooth' }));
+      });
+    }
     // Clean up old blob URLs
     setRecordings((prev) => {
       Object.values(prev).forEach((u) => URL.revokeObjectURL(u));
       return {};
     });
   }, [surah?.nomor]);
+
+  // Smoothly scroll page container to top whenever page turns (unless a specific ayat jump handles it)
+  useEffect(() => {
+    if (targetAyatJump !== null) return;
+    lastAutoScrollKeyRef.current = '';
+    const raf = window.requestAnimationFrame(() => {
+      spreadContainerRef.current
+        ?.querySelectorAll<HTMLElement>('[data-mushaf-page-scroll="true"]')
+        .forEach((sc) => {
+          if (sc.scrollTop > 4) {
+            sc.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [clampedPageIndex, targetAyatJump]);
+
+  useEffect(() => {
+    return () => {
+      if (autoScrollTimerRef.current !== null) {
+        window.clearTimeout(autoScrollTimerRef.current);
+        autoScrollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Handle target ayat jump
   const goToAyat = useCallback(
@@ -725,6 +763,69 @@ export function MushafView({
   }, []);
 
   // rAF loop for buttery Tartil word/char/latin/arti highlight sync
+  const scrollRecitedTargetIntoView = useCallback(
+    (targetEl: HTMLElement | null, key: string, force = false) => {
+      if (!targetEl) return;
+      const nowWall = performance.now();
+      if (!force) {
+        if (nowWall < userScrollPauseUntilRef.current) return;
+        if (lastAutoScrollKeyRef.current === key) return;
+        if (nowWall - lastAutoScrollAtRef.current < 180) return;
+      }
+      const scroller = targetEl.closest('[data-mushaf-page-scroll="true"]') as HTMLElement | null;
+      if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 4) {
+        lastAutoScrollKeyRef.current = key;
+        return;
+      }
+
+      const scrollerRect = scroller.getBoundingClientRect();
+      const targetRect = targetEl.getBoundingClientRect();
+      const relTop = targetRect.top - scrollerRect.top;
+      const relBottom = targetRect.bottom - scrollerRect.top;
+      const viewH = scroller.clientHeight;
+
+      // Comfortable reading band: keep the active word/letter in upper-middle area
+      // so upcoming Arabic lines below stay clearly visible.
+      const padTop = Math.min(84, viewH * 0.2);
+      const padBottom = Math.min(130, viewH * 0.34);
+      const isOutOfComfortZone = relTop < padTop || relBottom > viewH - padBottom;
+
+      if (force || isOutOfComfortZone) {
+        const anchorY = Math.min(120, viewH * 0.32);
+        const maxScroll = Math.max(0, scroller.scrollHeight - viewH);
+        const desiredTop = Math.max(0, Math.min(maxScroll, scroller.scrollTop + relTop - anchorY));
+        if (Math.abs(desiredTop - scroller.scrollTop) > 10) {
+          scroller.scrollTo({ top: desiredTop, behavior: 'smooth' });
+        }
+      }
+      lastAutoScrollKeyRef.current = key;
+      lastAutoScrollAtRef.current = nowWall;
+    },
+    []
+  );
+
+  const scheduleScrollToAyat = useCallback(
+    (ayatNo: number, delayMs = 95) => {
+      if (autoScrollTimerRef.current !== null) {
+        window.clearTimeout(autoScrollTimerRef.current);
+      }
+      autoScrollTimerRef.current = window.setTimeout(() => {
+        autoScrollTimerRef.current = null;
+        if (performance.now() < userScrollPauseUntilRef.current) return;
+        const root = spreadContainerRef.current;
+        if (!root) return;
+        const card = root.querySelector<HTMLElement>(`[data-ayat-card="${ayatNo}"]`);
+        if (!card) return;
+        const activeTarget =
+          card.querySelector<HTMLElement>('.q-char.char-active') ||
+          card.querySelector<HTMLElement>('.q-word.word-active') ||
+          card;
+        scrollRecitedTargetIntoView(activeTarget, `ayat-${ayatNo}`, true);
+      }, delayMs);
+    },
+    [scrollRecitedTargetIntoView]
+  );
+
   const updateTartilFrame = useCallback(() => {
     const audio = audioRef.current;
     const timingData = chapterAudioRef.current;
@@ -762,7 +863,10 @@ export function MushafView({
         if (lp.maxRepeats === 0 || lp.currentCount + 1 < lp.maxRepeats) {
           setLoopConfig((prev) => ({ ...prev, currentCount: prev.currentCount + 1 }));
           acExpectedJumpRef.current = true;
+          lastAutoScrollKeyRef.current = '';
+          userScrollPauseUntilRef.current = 0;
           audio.currentTime = Math.max(0, startTiming.timestampFrom / 1000);
+          scheduleScrollToAyat(lp.from, 110);
           rafRef.current = requestAnimationFrame(updateTartilFrame);
           return;
         } else {
@@ -799,6 +903,10 @@ export function MushafView({
                   ? targetP
                   : Math.max(0, targetP - 1);
               setPageIndex(aligned);
+              lastAutoScrollKeyRef.current = '';
+              scheduleScrollToAyat(found.ayatNo, 140);
+            } else {
+              scheduleScrollToAyat(found.ayatNo, 40);
             }
           }
         }
@@ -913,13 +1021,26 @@ export function MushafView({
                 }
               });
             }
+            // Smoothly auto-scroll to keep the currently recited letter/word visible
+            const activeFollowEl =
+              card.querySelector<HTMLElement>('.q-char.char-active') ||
+              card.querySelector<HTMLElement>('.q-word.word-active');
+            if (activeFollowEl && activePos !== null) {
+              const rect = activeFollowEl.getBoundingClientRect();
+              const lineBucket = Math.round(rect.top / 16);
+              scrollRecitedTargetIntoView(
+                activeFollowEl,
+                `w-${found.ayatNo}-${activePos}-${lineBucket}`,
+                false
+              );
+            }
           }
         }
       }
     }
 
     rafRef.current = requestAnimationFrame(updateTartilFrame);
-  }, [clearTartilDomHighlights, onToast, sampleAudioAntiCheat]);
+  }, [clearTartilDomHighlights, onToast, sampleAudioAntiCheat, scheduleScrollToAyat, scrollRecitedTargetIntoView]);
 
   const stopRaf = useCallback(() => {
     if (rafRef.current !== null) {
@@ -1320,7 +1441,16 @@ export function MushafView({
         </div>
 
         {/* Page Body */}
-        <div className="flex-1 overflow-y-auto pr-1 space-y-2 min-h-0">
+        <div
+          data-mushaf-page-scroll="true"
+          onWheel={() => {
+            userScrollPauseUntilRef.current = performance.now() + 2600;
+          }}
+          onTouchMove={() => {
+            userScrollPauseUntilRef.current = performance.now() + 2600;
+          }}
+          className="flex-1 overflow-y-auto pr-1 space-y-2 min-h-0"
+        >
           {pageNum === 1 && (
             <>
               <div
@@ -1697,6 +1827,17 @@ export function MushafView({
           }
           if (autoNextSurah && surah && surah.nomor < 114) {
             onLoadSurah(surah.nomor + 1, 1, true);
+          } else {
+            // Finished at the bottom of the surah — smoothly return to page 1 & top
+            lastAutoScrollKeyRef.current = '';
+            userScrollPauseUntilRef.current = 0;
+            setActiveAyatNo(null);
+            setPageIndex(0);
+            window.setTimeout(() => {
+              spreadContainerRef.current
+                ?.querySelectorAll<HTMLElement>('[data-mushaf-page-scroll="true"]')
+                .forEach((sc) => sc.scrollTo({ top: 0, behavior: 'smooth' }));
+            }, 90);
           }
         }}
       />
