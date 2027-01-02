@@ -227,18 +227,21 @@ interface LiveAudioSnapshot {
 }
 
 let liveSnapshot: LiveAudioSnapshot | null = null;
+let mushafLiveSnapshot: LiveAudioSnapshot | null = null;
 
 export function registerRuqyahLiveAudio(snapshot: LiveAudioSnapshot | null): void {
   liveSnapshot = snapshot;
 }
 
-/**
- * Sample the current 5-band equalizer levels (0..1) aligned directly with the active Ruqyah audio.
- * Returns `true` when audio is actively playing (non-paused, non-buffering).
- */
-export function sampleRuqyahAudioBands(out: Float32Array): boolean {
+export function registerMushafLiveAudio(snapshot: LiveAudioSnapshot | null): void {
+  mushafLiveSnapshot = snapshot;
+}
+
+function sampleSnapshotAudioBands(
+  snap: LiveAudioSnapshot | null,
+  out: Float32Array
+): boolean {
   for (let i = 0; i < out.length; i++) out[i] = 0;
-  const snap = liveSnapshot;
   if (!snap || !snap.isPlaying || snap.isBuffering) return false;
 
   const vol = Math.max(0, Math.min(1, snap.volume));
@@ -305,4 +308,20 @@ export function sampleRuqyahAudioBands(out: Float32Array): boolean {
     out[b] = Math.min(1, speechGain * wave * bandWeight) * volScale;
   }
   return true;
+}
+
+/**
+ * Sample the current 5-band equalizer levels (0..1) aligned directly with the active Ruqyah audio.
+ * Returns `true` when audio is actively playing (non-paused, non-buffering).
+ */
+export function sampleRuqyahAudioBands(out: Float32Array): boolean {
+  return sampleSnapshotAudioBands(liveSnapshot, out);
+}
+
+/**
+ * Sample the current 5-band equalizer levels (0..1) aligned directly with the active Murottal audio.
+ * Returns `true` when audio is actively playing (non-paused, non-buffering).
+ */
+export function sampleMushafAudioBands(out: Float32Array): boolean {
+  return sampleSnapshotAudioBands(mushafLiveSnapshot, out);
 }

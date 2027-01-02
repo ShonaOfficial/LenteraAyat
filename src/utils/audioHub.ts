@@ -24,6 +24,18 @@ export const INITIAL_RUQYAH_MINI_PLAYER_STATE: RuqyahMiniPlayerState = {
   duration: 0,
 };
 
+export const INITIAL_MUROTTAL_MINI_PLAYER_STATE: RuqyahMiniPlayerState = {
+  active: false,
+  isPlaying: false,
+  isBuffering: false,
+  title: 'Murottal Al-Qur\'an',
+  subtitle: '',
+  surahNumber: 1,
+  ayatNumber: 1,
+  currentTime: 0,
+  duration: 0,
+};
+
 const AUDIO_PLAY_EVENT = 'la:audio-play';
 
 interface AudioPlayDetail {

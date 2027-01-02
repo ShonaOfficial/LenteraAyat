@@ -7,6 +7,17 @@ import { fmtTime } from '../utils/helpers';
 interface RuqyahMiniPlayerProps {
   state: RuqyahMiniPlayerState;
   withSidebar?: boolean;
+  sampler?: (out: Float32Array) => boolean;
+  ariaLabel?: string;
+  openTitle?: string;
+  bufferingText?: string;
+  fallbackSubtitle?: string;
+  prevAriaLabel?: string;
+  nextAriaLabel?: string;
+  playAriaLabel?: string;
+  pauseAriaLabel?: string;
+  seekAriaLabel?: string;
+  closeAriaLabel?: string;
   onOpenRuqyah: () => void;
   onTogglePlay: () => void;
   onPrev: () => void;
@@ -28,6 +39,17 @@ const BAR_COLORS = [
 export function RuqyahMiniPlayer({
   state,
   withSidebar = true,
+  sampler = sampleRuqyahAudioBands,
+  ariaLabel = 'Pemutar mini Audio Ruqyah',
+  openTitle = 'Buka halaman Audio Ruqyah',
+  bufferingText = 'Memuat audio Ruqyah...',
+  fallbackSubtitle = 'Audio Ruqyah',
+  prevAriaLabel = 'Ayat Ruqyah sebelumnya',
+  nextAriaLabel = 'Ayat Ruqyah berikutnya',
+  playAriaLabel = 'Putar Audio Ruqyah',
+  pauseAriaLabel = 'Jeda Audio Ruqyah',
+  seekAriaLabel = 'Geser posisi audio Ruqyah',
+  closeAriaLabel = 'Hentikan & tutup pemutar Ruqyah',
   onOpenRuqyah,
   onTogglePlay,
   onPrev,
@@ -45,6 +67,8 @@ export function RuqyahMiniPlayer({
   const barRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const smoothedRef = useRef<Float32Array>(new Float32Array(EQ_BAR_COUNT));
   const rawRef = useRef<Float32Array>(new Float32Array(EQ_BAR_COUNT));
+  const samplerRef = useRef(sampler);
+  samplerRef.current = sampler;
 
   // Direct DOM 60fps audio-reactive equalizer loop (zero React re-renders!)
   useEffect(() => {
@@ -77,7 +101,7 @@ export function RuqyahMiniPlayer({
       if (!document.hidden) {
         const raw = rawRef.current;
         const smoothed = smoothedRef.current;
-        const active = sampleRuqyahAudioBands(raw);
+        const active = samplerRef.current(raw);
 
         for (let i = 0; i < EQ_BAR_COUNT; i++) {
           const target = active ? raw[i] : 0;
@@ -111,17 +135,17 @@ export function RuqyahMiniPlayer({
     >
       <aside
         role="region"
-        aria-label="Pemutar mini Audio Ruqyah"
+        aria-label={ariaLabel}
         className="pointer-events-auto w-full max-w-[460px] md:max-w-[580px] lg:max-w-[680px] la-mini-player-surface rounded-2xl overflow-hidden animate-mini-player-in"
       >
         {/* Main row */}
         <div className="flex items-center gap-2.5 sm:gap-3.5 px-3 pt-2.5 pb-1.5 sm:px-4 sm:py-2.5">
-          {/* Clickable track info area — opens Ruqyah page */}
+          {/* Clickable track info area */}
           <button
             type="button"
             onClick={onOpenRuqyah}
             className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] rounded-xl"
-            title="Buka halaman Audio Ruqyah"
+            title={openTitle}
           >
             {/* Live audio-reactive 5-band equalizer / Surah badge */}
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[var(--primary-soft)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
@@ -155,7 +179,7 @@ export function RuqyahMiniPlayer({
                 {state.title}
               </p>
               <p className="text-[11px] sm:text-[11.5px] leading-tight text-[var(--ink-muted)] truncate mt-1">
-                {state.isBuffering ? 'Memuat audio Ruqyah...' : state.subtitle || 'Audio Ruqyah'}
+                {state.isBuffering ? bufferingText : state.subtitle || fallbackSubtitle}
               </p>
             </div>
           </button>
@@ -178,7 +202,7 @@ export function RuqyahMiniPlayer({
                   step={0.1}
                   value={safeTime}
                   onChange={(e) => onSeek(Number(e.target.value))}
-                  aria-label="Geser posisi audio Ruqyah"
+                  aria-label={seekAriaLabel}
                   className="absolute -inset-y-2.5 inset-x-0 w-full h-6 opacity-0 cursor-pointer"
                 />
               )}
@@ -194,7 +218,7 @@ export function RuqyahMiniPlayer({
               type="button"
               onClick={onPrev}
               className="hidden min-[380px]:flex w-8 h-8 rounded-xl items-center justify-center text-[var(--ink)] hover:bg-white/10 active:scale-95 transition cursor-pointer"
-              aria-label="Ayat Ruqyah sebelumnya"
+              aria-label={prevAriaLabel}
               title="Sebelumnya"
             >
               <SkipBack className="w-3.5 h-3.5" />
@@ -203,7 +227,7 @@ export function RuqyahMiniPlayer({
               type="button"
               onClick={onTogglePlay}
               className="w-9 h-9 rounded-xl btn-gold-neu flex items-center justify-center active:scale-95 transition cursor-pointer mx-0.5"
-              aria-label={state.isPlaying ? 'Jeda Audio Ruqyah' : 'Putar Audio Ruqyah'}
+              aria-label={state.isPlaying ? pauseAriaLabel : playAriaLabel}
               title={state.isPlaying ? 'Jeda' : 'Putar'}
             >
               {state.isBuffering ? (
@@ -218,7 +242,7 @@ export function RuqyahMiniPlayer({
               type="button"
               onClick={onNext}
               className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--ink)] hover:bg-white/10 active:scale-95 transition cursor-pointer"
-              aria-label="Ayat Ruqyah berikutnya"
+              aria-label={nextAriaLabel}
               title="Berikutnya"
             >
               <SkipForward className="w-3.5 h-3.5" />
@@ -228,7 +252,7 @@ export function RuqyahMiniPlayer({
               type="button"
               onClick={onClose}
               className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-white/10 active:scale-95 transition cursor-pointer"
-              aria-label="Hentikan & tutup pemutar Ruqyah"
+              aria-label={closeAriaLabel}
               title="Tutup & hentikan"
             >
               <X className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -254,7 +278,7 @@ export function RuqyahMiniPlayer({
                 step={0.1}
                 value={safeTime}
                 onChange={(e) => onSeek(Number(e.target.value))}
-                aria-label="Geser posisi audio Ruqyah"
+                aria-label={seekAriaLabel}
                 className="absolute -inset-y-2.5 inset-x-0 w-full h-6 opacity-0 cursor-pointer"
               />
             )}

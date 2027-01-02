@@ -30,7 +30,15 @@ import {
   X,
 } from 'lucide-react';
 import { VolumeControl } from './VolumeControl';
-import { announceAudioPlay, subscribeOtherAudioPlay } from '../utils/audioHub';
+import {
+  announceAudioPlay,
+  subscribeOtherAudioPlay,
+  type RuqyahMiniPlayerState,
+} from '../utils/audioHub';
+import {
+  ensureAyatSpectrum,
+  registerMushafLiveAudio,
+} from '../utils/audioSpectrum';
 import { appendShareAttribution } from '../utils/cloudSync';
 import { QuoteShareModal, type QuoteCardData } from './modals/QuoteShareModal';
 import { ShareChoiceModal } from './modals/ShareChoiceModal';
@@ -119,6 +127,13 @@ interface MushafViewProps {
   onShareToProfile?: (payload: ShareToProfilePayload) => void;
   onToast: (msg: string) => void;
   pauseSignal: number;
+  visible?: boolean;
+  externalToggleSignal?: number;
+  externalStopSignal?: number;
+  externalPrevSignal?: number;
+  externalNextSignal?: number;
+  externalSeekRequest?: { id: number; time: number } | null;
+  onPlayerStateChange?: (state: RuqyahMiniPlayerState) => void;
 }
 
 const TRANS_LABELS: Record<TransMode, string> = {
@@ -181,6 +196,13 @@ export function MushafView({
   onShareToProfile,
   onToast,
   pauseSignal,
+  visible = true,
+  externalToggleSignal = 0,
+  externalStopSignal = 0,
+  externalPrevSignal = 0,
+  externalNextSignal = 0,
+  externalSeekRequest = null,
+  onPlayerStateChange,
 }: MushafViewProps) {
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 1024 : false
@@ -203,6 +225,8 @@ export function MushafView({
   // Audio state
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [hasActivatedAudio, setHasActivatedAudio] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const clampedVolume = Math.max(0, Math.min(1, volume));
@@ -1067,6 +1091,7 @@ export function MushafView({
         fallbackAudioRef.current.removeAttribute('src');
         fallbackAudioRef.current.load();
       }
+      registerMushafLiveAudio(null);
     };
   }, [stopRaf]);
 
@@ -1081,6 +1106,7 @@ export function MushafView({
       fallbackAudioRef.current.pause();
     }
     if (audio.paused) {
+      setHasActivatedAudio(true);
       setSinglePlayAyat({ active: false, ayatNo: null, stopAtMs: 0 });
       audio
         .play()
@@ -1089,6 +1115,46 @@ export function MushafView({
     } else {
       audio.pause();
     }
+  };
+
+  const stopAndDismiss = () => {
+    wordStopMsRef.current = null;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    if (fallbackAudioRef.current) {
+      fallbackAudioRef.current.pause();
+      fallbackAudioRef.current.currentTime = 0;
+    }
+    if (myAudioRef.current) {
+      myAudioRef.current.pause();
+      myAudioRef.current.currentTime = 0;
+    }
+    stopRaf();
+    clearTartilDomHighlights();
+    setSinglePlayAyat({ active: false, ayatNo: null, stopAtMs: 0 });
+    setLoopConfig((prev) => ({ ...prev, active: false, currentCount: 0 }));
+    setIsPlaying(false);
+    setIsBuffering(false);
+    setHasActivatedAudio(false);
+    setCurrentTime(0);
+  };
+
+  const handleExternalSeek = (timeSec: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
+    const clamped = dur > 0 ? Math.max(0, Math.min(dur, timeSec)) : Math.max(0, timeSec);
+    if (!audio.paused && clamped > audio.currentTime + 0.5) {
+      registerForwardSeek(clamped - audio.currentTime);
+    } else {
+      acExpectedJumpRef.current = true;
+    }
+    audio.currentTime = clamped;
+    acLastAudioSecRef.current = clamped;
+    acTickAudioStartRef.current = clamped;
+    setCurrentTime(clamped);
   };
 
   const playSingleAyat = (ayat: Ayat) => {
@@ -1185,6 +1251,132 @@ export function MushafView({
       }
     }
   };
+
+  // External mini-player transport signal refs & handlers
+  const lastExtToggleRef = useRef(externalToggleSignal);
+  const lastExtStopRef = useRef(externalStopSignal);
+  const lastExtPrevRef = useRef(externalPrevSignal);
+  const lastExtNextRef = useRef(externalNextSignal);
+  const lastExtSeekIdRef = useRef(externalSeekRequest?.id ?? 0);
+  const onPlayerStateChangeRef = useRef(onPlayerStateChange);
+  onPlayerStateChangeRef.current = onPlayerStateChange;
+
+  const togglePlayRef = useRef(togglePlay);
+  togglePlayRef.current = togglePlay;
+  const stopAndDismissRef = useRef(stopAndDismiss);
+  stopAndDismissRef.current = stopAndDismiss;
+  const stepAyatAudioRef = useRef(stepAyatAudio);
+  stepAyatAudioRef.current = stepAyatAudio;
+  const handleExternalSeekRef = useRef(handleExternalSeek);
+  handleExternalSeekRef.current = handleExternalSeek;
+
+  useEffect(() => {
+    if (externalToggleSignal !== lastExtToggleRef.current) {
+      lastExtToggleRef.current = externalToggleSignal;
+      togglePlayRef.current();
+    }
+  }, [externalToggleSignal]);
+
+  useEffect(() => {
+    if (externalStopSignal !== lastExtStopRef.current) {
+      lastExtStopRef.current = externalStopSignal;
+      stopAndDismissRef.current();
+    }
+  }, [externalStopSignal]);
+
+  useEffect(() => {
+    if (externalPrevSignal !== lastExtPrevRef.current) {
+      lastExtPrevRef.current = externalPrevSignal;
+      stepAyatAudioRef.current(-1);
+    }
+  }, [externalPrevSignal]);
+
+  useEffect(() => {
+    if (externalNextSignal !== lastExtNextRef.current) {
+      lastExtNextRef.current = externalNextSignal;
+      stepAyatAudioRef.current(1);
+    }
+  }, [externalNextSignal]);
+
+  useEffect(() => {
+    if (externalSeekRequest && externalSeekRequest.id !== lastExtSeekIdRef.current) {
+      lastExtSeekIdRef.current = externalSeekRequest.id;
+      handleExternalSeekRef.current(externalSeekRequest.time);
+    }
+  }, [externalSeekRequest]);
+
+  const spectrumQariId = qariId === '7' ? '05' : qariId === '3' ? '03' : '';
+  const qariDisplayName = useMemo(
+    () => QARI_OPTIONS.find((opt) => opt.id === qariId)?.name || 'Qari Murottal',
+    [qariId]
+  );
+
+  // Publish live Murottal mini-player state to App shell
+  useEffect(() => {
+    if (!onPlayerStateChangeRef.current) return;
+    const surahNum = surah?.nomor || 1;
+    const ayatNum = activeAyatNo || 1;
+    onPlayerStateChangeRef.current({
+      active: hasActivatedAudio || isPlaying || isBuffering,
+      isPlaying,
+      isBuffering,
+      title: surah?.namaLatin || 'Murottal Al-Qur\'an',
+      subtitle: `${qariDisplayName} • Ayat ${ayatNum}`,
+      surahNumber: surahNum,
+      ayatNumber: ayatNum,
+      currentTime,
+      duration,
+    });
+  }, [
+    hasActivatedAudio,
+    isPlaying,
+    isBuffering,
+    surah,
+    activeAyatNo,
+    qariDisplayName,
+    currentTime,
+    duration,
+  ]);
+
+  // Prefetch decoded spectrum for Al-Afasy/As-Sudais while playing Murottal
+  useEffect(() => {
+    if (!spectrumQariId || !surah || (!hasActivatedAudio && !isPlaying)) return;
+    ensureAyatSpectrum(spectrumQariId, surah.nomor, activeAyatNo || 1);
+  }, [spectrumQariId, surah, activeAyatNo, hasActivatedAudio, isPlaying]);
+
+  // Register live audio snapshot for the Murottal mini-player equalizer
+  useEffect(() => {
+    registerMushafLiveAudio({
+      isPlaying,
+      isBuffering,
+      qari: spectrumQariId,
+      surah: surah?.nomor || 1,
+      ayat: activeAyatNo || 1,
+      volume: clampedVolume,
+      getRelativeTimeSec: () => {
+        const audio = audioRef.current;
+        if (!audio) return 0;
+        const ayatNum = activeAyatNoRef.current || 1;
+        const timing = chapterAudioRef.current?.timings?.[ayatNum];
+        if (timing) {
+          return Math.max(0, audio.currentTime - timing.timestampFrom / 1000);
+        }
+        return audio.currentTime;
+      },
+      getAyatDurationSec: () => {
+        const ayatNum = activeAyatNoRef.current || 1;
+        const timing = chapterAudioRef.current?.timings?.[ayatNum];
+        if (timing && timing.timestampTo > timing.timestampFrom) {
+          return Math.max(0.2, (timing.timestampTo - timing.timestampFrom) / 1000);
+        }
+        return Math.max(0.2, audioRef.current?.duration || 1);
+      },
+      getTiming: () => {
+        const ayatNum = activeAyatNoRef.current || 1;
+        return chapterAudioRef.current?.timings?.[ayatNum] || null;
+      },
+    });
+  }, [isPlaying, isBuffering, spectrumQariId, surah?.nomor, activeAyatNo, clampedVolume]);
 
   const toggleLoopMurajaah = () => {
     if (!surah || !chapterAudio?.timings) return;
@@ -1735,7 +1927,7 @@ export function MushafView({
               : 'Glass';
 
   return (
-    <div className="flex flex-col h-full min-h-0 overflow-hidden">
+    <div className={visible ? 'flex flex-col h-full min-h-0 overflow-hidden' : 'hidden'}>
       {/* Hidden native audio element */}
       <audio
         ref={audioRef}
@@ -1750,6 +1942,7 @@ export function MushafView({
           }
           acLastWallMsRef.current = Date.now();
           lastStatTickRef.current = Date.now();
+          setHasActivatedAudio(true);
           setIsPlaying(true);
           stopRaf();
           acLastWallMsRef.current = Date.now();
@@ -1759,7 +1952,19 @@ export function MushafView({
           }
           rafRef.current = requestAnimationFrame(updateTartilFrame);
         }}
+        onPlaying={() => {
+          setIsBuffering(false);
+          setIsPlaying(true);
+          setHasActivatedAudio(true);
+        }}
+        onWaiting={() => setIsBuffering(true)}
+        onCanPlay={() => setIsBuffering(false)}
+        onError={() => {
+          setIsBuffering(false);
+          setIsPlaying(false);
+        }}
         onPause={() => {
+          setIsBuffering(false);
           setIsPlaying(false);
           stopRaf();
         }}
@@ -1818,6 +2023,7 @@ export function MushafView({
           if (audioRef.current) {
             sampleAudioAntiCheat(audioRef.current, true);
           }
+          setIsBuffering(false);
           setIsPlaying(false);
           stopRaf();
           clearTartilDomHighlights();

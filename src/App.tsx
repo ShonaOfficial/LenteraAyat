@@ -43,9 +43,11 @@ import { QuranQuizView } from './components/QuranQuizView';
 import { RuqyahMiniPlayer } from './components/RuqyahMiniPlayer';
 import { RuqyahView } from './components/RuqyahView';
 import {
+  INITIAL_MUROTTAL_MINI_PLAYER_STATE,
   INITIAL_RUQYAH_MINI_PLAYER_STATE,
   type RuqyahMiniPlayerState,
 } from './utils/audioHub';
+import { sampleMushafAudioBands } from './utils/audioSpectrum';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { SplashCover } from './components/SplashCover';
@@ -312,18 +314,63 @@ export default function App() {
   const [ruqyahSeekReq, setRuqyahSeekReq] = useState<{ id: number; time: number } | null>(null);
   const ruqyahSeekSeqRef = useRef(0);
 
+  // Persistent background Murottal Al-Qur'an player & floating mini media player
+  const [mushafMounted, setMushafMounted] = useState(false);
+  const [murottalPlayer, setMurottalPlayer] = useState<RuqyahMiniPlayerState>(
+    INITIAL_MUROTTAL_MINI_PLAYER_STATE
+  );
+  const [murottalToggleSig, setMurottalToggleSig] = useState(0);
+  const [murottalStopSig, setMurottalStopSig] = useState(0);
+  const [murottalPrevSig, setMurottalPrevSig] = useState(0);
+  const [murottalNextSig, setMurottalNextSig] = useState(0);
+  const [murottalSeekReq, setMurottalSeekReq] = useState<{ id: number; time: number } | null>(null);
+  const murottalSeekSeqRef = useRef(0);
+  const [lastMiniPlayerSource, setLastMiniPlayerSource] = useState<'ruqyah' | 'mushaf' | null>(
+    null
+  );
+
   useEffect(() => {
     if (activeTab === 'ruqyah') {
       setRuqyahMounted(true);
     }
+    if (activeTab === 'quran') {
+      setMushafMounted(true);
+    }
   }, [activeTab]);
 
-  const showRuqyahMiniPlayer =
+  useEffect(() => {
+    if (ruqyahPlayer.isPlaying) {
+      setLastMiniPlayerSource('ruqyah');
+    }
+  }, [ruqyahPlayer.isPlaying]);
+
+  useEffect(() => {
+    if (murottalPlayer.isPlaying) {
+      setLastMiniPlayerSource('mushaf');
+    }
+  }, [murottalPlayer.isPlaying]);
+
+  const canShowRuqyahMini =
     ruqyahPlayer.active && activeTab !== 'ruqyah' && !showCover;
+  const canShowMurottalMini =
+    murottalPlayer.active && activeTab !== 'quran' && !showCover;
+
+  const showRuqyahMiniPlayer =
+    canShowRuqyahMini &&
+    (!canShowMurottalMini ||
+      ruqyahPlayer.isPlaying ||
+      (!murottalPlayer.isPlaying && lastMiniPlayerSource !== 'mushaf'));
+
+  const showMurottalMiniPlayer = canShowMurottalMini && !showRuqyahMiniPlayer;
 
   const handleRuqyahSeek = useCallback((time: number) => {
     ruqyahSeekSeqRef.current += 1;
     setRuqyahSeekReq({ id: ruqyahSeekSeqRef.current, time });
+  }, []);
+
+  const handleMurottalSeek = useCallback((time: number) => {
+    murottalSeekSeqRef.current += 1;
+    setMurottalSeekReq({ id: murottalSeekSeqRef.current, time });
   }, []);
 
   // Bookmarks, Last Read, Khatam
@@ -2781,7 +2828,7 @@ export default function App() {
       <main
         className={`flex-1 min-w-0 min-h-0 overflow-hidden relative z-10 ${
           !isFullscreen ? 'la-main-with-mobile-nav' : ''
-        } ${showRuqyahMiniPlayer ? 'la-has-mini-player' : ''}`}
+        } ${showRuqyahMiniPlayer || showMurottalMiniPlayer ? 'la-has-mini-player' : ''}`}
       >
         {activeTab === 'home' && (
           <DashboardHomeView
@@ -2966,8 +3013,9 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'quran' && (
+        {(mushafMounted || activeTab === 'quran') && (
           <MushafView
+            visible={activeTab === 'quran'}
             surah={currentSurah}
             surahList={surahList}
             chapterAudio={chapterAudio}
@@ -3049,6 +3097,12 @@ export default function App() {
             onShareToProfile={(payload) => setShareToProfilePayload(payload)}
             onToast={showToast}
             pauseSignal={pauseMurottalSignal}
+            externalToggleSignal={murottalToggleSig}
+            externalStopSignal={murottalStopSig}
+            externalPrevSignal={murottalPrevSig}
+            externalNextSignal={murottalNextSig}
+            externalSeekRequest={murottalSeekReq}
+            onPlayerStateChange={setMurottalPlayer}
           />
         )}
 
@@ -3473,6 +3527,30 @@ export default function App() {
           onNext={() => setRuqyahNextSig((n) => n + 1)}
           onSeek={handleRuqyahSeek}
           onClose={() => setRuqyahStopSig((n) => n + 1)}
+        />
+      )}
+
+      {showMurottalMiniPlayer && (
+        <RuqyahMiniPlayer
+          state={murottalPlayer}
+          withSidebar={!isFullscreen}
+          sampler={sampleMushafAudioBands}
+          ariaLabel="Pemutar mini Murottal Al-Qur'an"
+          openTitle="Buka halaman Al-Qur'an"
+          bufferingText="Memuat murottal..."
+          fallbackSubtitle="Murottal Al-Qur'an"
+          prevAriaLabel="Ayat sebelumnya"
+          nextAriaLabel="Ayat berikutnya"
+          playAriaLabel="Putar Murottal Al-Qur'an"
+          pauseAriaLabel="Jeda Murottal Al-Qur'an"
+          seekAriaLabel="Geser posisi audio murottal"
+          closeAriaLabel="Hentikan & tutup pemutar murottal"
+          onOpenRuqyah={() => setActiveTab('quran')}
+          onTogglePlay={() => setMurottalToggleSig((n) => n + 1)}
+          onPrev={() => setMurottalPrevSig((n) => n + 1)}
+          onNext={() => setMurottalNextSig((n) => n + 1)}
+          onSeek={handleMurottalSeek}
+          onClose={() => setMurottalStopSig((n) => n + 1)}
         />
       )}
 
