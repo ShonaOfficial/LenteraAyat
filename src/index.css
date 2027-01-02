@@ -462,7 +462,7 @@ html.theme-night .iqro-card {
 
 /* Floating mobile navigation bar */
 :root {
-  --la-mobile-nav-h: calc(env(safe-area-inset-top, 0px) + 4.45rem);
+  --la-mobile-nav-h: calc(env(safe-area-inset-top, 0px) + 5.75rem);
 }
 .la-floating-nav-bar {
   background: rgba(255, 253, 248, 0.94);

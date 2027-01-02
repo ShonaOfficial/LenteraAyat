@@ -371,6 +371,7 @@ export interface AppSupportConfig {
 
 export interface AppMemorialConfig {
   badge: string;
+  headerSubtitle?: string;
   arabicFull: string;
   heading: string;
   name: string;

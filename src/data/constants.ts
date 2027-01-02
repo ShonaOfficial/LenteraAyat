@@ -38,6 +38,7 @@ export const TOTAL_QURAN_AYAT = 6236;
 
 export const MEMORIAL_INFO = {
   badge: 'Dedikasi & Amal Jariyah untuk Ayah Tercinta',
+  headerSubtitle: 'Dedikasi untuk ayah tercinta alm. Kamri bin Jawani',
   arabicShort: 'اَللّٰهُمَّ اغْفِرْ لَهُ وَارْحَمْهُ',
   arabicFull: 'اَللّٰهُمَّ اغْفِرْ لَهُ وَارْحَمْهُ وَعَافِهِ وَاعْفُ عَنْهُ',
   heading: 'Mengenang Ayahanda Tercinta',

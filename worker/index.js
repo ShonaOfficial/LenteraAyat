@@ -171,6 +171,7 @@ const DEFAULT_SUPPORT = {
 
 const DEFAULT_MEMORIAL = {
   badge: 'Dedikasi & Amal Jariyah untuk Ayah Tercinta',
+  headerSubtitle: 'Dedikasi untuk ayah tercinta alm. Kamri bin Jawani',
   arabicFull: 'اَللّٰهُمَّ اغْفِرْ لَهُ وَارْحَمْهُ وَعَافِهِ وَاعْفُ عَنْهُ',
   heading: 'Mengenang Ayahanda Tercinta',
   name: 'Alm. Kamri bin Jawani',
@@ -363,6 +364,9 @@ function sanitizeMemorialConfig(raw) {
     : DEFAULT_MEMORIAL.loaderSeconds;
   return {
     badge: String(obj.badge || DEFAULT_MEMORIAL.badge).trim().slice(0, 120),
+    headerSubtitle: String(obj.headerSubtitle || DEFAULT_MEMORIAL.headerSubtitle)
+      .trim()
+      .slice(0, 140),
     arabicFull: String(obj.arabicFull || DEFAULT_MEMORIAL.arabicFull).trim().slice(0, 240),
     heading: String(obj.heading || DEFAULT_MEMORIAL.heading).trim().slice(0, 120),
     name: String(obj.name || DEFAULT_MEMORIAL.name).trim().slice(0, 120),

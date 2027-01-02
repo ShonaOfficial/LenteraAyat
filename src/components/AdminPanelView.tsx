@@ -201,6 +201,7 @@ function normalizeMenuOrder(raw?: AppMenuItemConfig[]): AppMenuItemConfig[] {
 
 const DEFAULT_MEMORIAL_STATE: AppMemorialConfig = {
   badge: MEMORIAL_INFO.badge,
+  headerSubtitle: MEMORIAL_INFO.headerSubtitle,
   arabicFull: MEMORIAL_INFO.arabicFull,
   heading: MEMORIAL_INFO.heading,
   name: MEMORIAL_INFO.name,
@@ -5196,9 +5197,26 @@ export function AdminPanelView({
                 Dedikasi &amp; Amal Jariyah untuk Ayah
               </h2>
               <p className="text-xs text-[var(--ink-muted)]">
-                Teks ini tampil di Sampul Mushaf, halaman Pengaturan, dan dialog Dukung LenteraAyat.
+                Teks ini tampil di Header Navigasi, Sampul Mushaf, halaman Pengaturan, dan dialog Dukung LenteraAyat.
               </p>
             </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-[var(--ink)]">
+                Teks Dedikasi Header Navigasi
+              </span>
+              <input
+                type="text"
+                maxLength={140}
+                value={memorial.headerSubtitle ?? MEMORIAL_INFO.headerSubtitle}
+                onChange={(e) => setMemorial((p) => ({ ...p, headerSubtitle: e.target.value }))}
+                placeholder="Dedikasi untuk ayah tercinta alm. Kamri bin Jawani"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
+              />
+              <span className="block text-[10.5px] text-[var(--ink-muted)]">
+                Tampil di bawah logo LenteraAyat pada bilah navigasi HP dan sidebar desktop.
+              </span>
+            </label>
 
             <div className="grid sm:grid-cols-2 gap-3">
               <label className="block space-y-1">

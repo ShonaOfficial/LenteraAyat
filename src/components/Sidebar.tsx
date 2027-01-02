@@ -28,7 +28,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { DEFAULT_MENU_BADGES } from '../data/constants';
+import { DEFAULT_MENU_BADGES, MEMORIAL_INFO } from '../data/constants';
 import type { AppMenuItemConfig, CloudAuth, MenuBadge, QuizMode, TabId } from '../types';
 import { isSafeAvatarUrl } from '../utils/avatar';
 import { getMenuPalette } from '../utils/menuIconTheme';
@@ -50,6 +50,7 @@ interface SidebarProps {
   cloudAuth: CloudAuth;
   isAdmin?: boolean;
   appVersion?: string;
+  headerSubtitle?: string;
   menuOrder?: AppMenuItemConfig[];
   onOpenAccount: () => void;
   onOpenProfile?: () => void;
@@ -164,6 +165,7 @@ export function Sidebar({
   cloudAuth,
   isAdmin,
   appVersion = '0.0.1',
+  headerSubtitle,
   menuOrder,
   onOpenAccount,
   onOpenProfile,
@@ -175,6 +177,7 @@ export function Sidebar({
   onOpenNotifications,
   onOpenSearch,
 }: SidebarProps) {
+  const navSubtitle = (headerSubtitle || MEMORIAL_INFO.headerSubtitle).trim();
   const badgeMap = new Map<string, MenuBadge>();
   if (Array.isArray(menuOrder)) {
     for (const cfg of menuOrder) {
@@ -201,78 +204,88 @@ export function Sidebar({
     <>
       {/* Floating Mobile Top Bar — only the nav panel itself floats over scrolling content */}
       <header className="lg:hidden fixed top-0 inset-x-0 z-40 px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pointer-events-none">
-        <div className="pointer-events-auto la-floating-nav-bar rounded-2xl px-2.5 py-2 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => onSelectTab('home')}
-            className="flex items-center gap-2.5 min-w-0 text-left pl-0.5 cursor-pointer"
-          >
-            <BrandLogo className="w-9 h-9 rounded-[26%] shadow-sm shrink-0" />
-            <div className="min-w-0">
-              <div className="font-extrabold text-[14.5px] text-[var(--ink)] leading-none tracking-tight truncate">
-                Lentera<span className="text-[var(--primary-ink)]">Ayat</span>
-              </div>
-              <div className="text-[9px] font-semibold text-[var(--ink-muted)] tracking-[0.13em] uppercase mt-1 truncate">
-                Dashboard Belajar
-              </div>
-            </div>
-          </button>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onOpenSearch && (
-              <button
-                type="button"
-                onClick={onOpenSearch}
-                aria-label="Cari ayat, doa, dzikir"
-                title="Cari ayat, doa, dzikir"
-                className="la-soft-btn la-btn-search w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer active:scale-95"
-              >
-                <Search className="w-[18px] h-[18px]" />
-              </button>
-            )}
-            {onOpenInbox && (
-              <button
-                type="button"
-                onClick={onOpenInbox}
-                aria-label="Pesan Langsung"
-                className="la-soft-btn la-btn-msg relative w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer active:scale-95"
-              >
-                <MessageSquare
-                  className={`w-[18px] h-[18px] ${unreadDm > 0 ? 'animate-msg-wiggle' : ''}`}
-                />
-                {unreadDm > 0 && (
-                  <span className="animate-badge-pulse-amber absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9px] font-extrabold flex items-center justify-center shadow">
-                    {unreadDm > 99 ? '99+' : unreadDm}
-                  </span>
-                )}
-              </button>
-            )}
-            {onOpenNotifications && (
-              <button
-                type="button"
-                onClick={onOpenNotifications}
-                aria-label="Notifikasi"
-                className="la-soft-btn la-btn-bell relative w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer active:scale-95"
-              >
-                <Bell
-                  className={`w-[18px] h-[18px] ${unreadNotif > 0 ? 'animate-bell-ring' : ''}`}
-                />
-                {unreadNotif > 0 && (
-                  <span className="animate-badge-pulse-rose absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center shadow">
-                    {unreadNotif > 99 ? '99+' : unreadNotif}
-                  </span>
-                )}
-              </button>
-            )}
+        <div className="pointer-events-auto la-floating-nav-bar rounded-2xl px-2.5 py-2 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={onToggleMobile}
-              aria-label="Buka Menu Sidebar"
-              className="la-soft-btn w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer"
+              onClick={() => onSelectTab('home')}
+              className="flex items-center gap-2.5 min-w-0 text-left pl-0.5 cursor-pointer"
             >
-              {mobileOpen ? <X className="w-[18px] h-[18px]" /> : <Menu className="w-[18px] h-[18px]" />}
+              <BrandLogo className="w-9 h-9 rounded-[26%] shadow-sm shrink-0" />
+              <div className="min-w-0">
+                <div className="font-extrabold text-[15px] text-[var(--ink)] leading-none tracking-tight truncate">
+                  Lentera<span className="text-[var(--primary-ink)]">Ayat</span>
+                </div>
+                <div className="text-[9px] font-semibold text-[var(--ink-muted)] tracking-[0.11em] uppercase mt-1 truncate">
+                  Al-Qur&apos;an &amp; Ibadah
+                </div>
+              </div>
             </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onOpenSearch && (
+                <button
+                  type="button"
+                  onClick={onOpenSearch}
+                  aria-label="Cari ayat, doa, dzikir"
+                  title="Cari ayat, doa, dzikir"
+                  className="la-soft-btn la-btn-search w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer active:scale-95"
+                >
+                  <Search className="w-[18px] h-[18px]" />
+                </button>
+              )}
+              {onOpenInbox && (
+                <button
+                  type="button"
+                  onClick={onOpenInbox}
+                  aria-label="Pesan Langsung"
+                  className="la-soft-btn la-btn-msg relative w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer active:scale-95"
+                >
+                  <MessageSquare
+                    className={`w-[18px] h-[18px] ${unreadDm > 0 ? 'animate-msg-wiggle' : ''}`}
+                  />
+                  {unreadDm > 0 && (
+                    <span className="animate-badge-pulse-amber absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-amber-950 text-[9px] font-extrabold flex items-center justify-center shadow">
+                      {unreadDm > 99 ? '99+' : unreadDm}
+                    </span>
+                  )}
+                </button>
+              )}
+              {onOpenNotifications && (
+                <button
+                  type="button"
+                  onClick={onOpenNotifications}
+                  aria-label="Notifikasi"
+                  className="la-soft-btn la-btn-bell relative w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer active:scale-95"
+                >
+                  <Bell
+                    className={`w-[18px] h-[18px] ${unreadNotif > 0 ? 'animate-bell-ring' : ''}`}
+                  />
+                  {unreadNotif > 0 && (
+                    <span className="animate-badge-pulse-rose absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center shadow">
+                      {unreadNotif > 99 ? '99+' : unreadNotif}
+                    </span>
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onToggleMobile}
+                aria-label="Buka Menu Sidebar"
+                className="la-soft-btn w-9 h-9 rounded-xl flex items-center justify-center text-[var(--primary-ink)] cursor-pointer"
+              >
+                {mobileOpen ? <X className="w-[18px] h-[18px]" /> : <Menu className="w-[18px] h-[18px]" />}
+              </button>
+            </div>
           </div>
+          {navSubtitle && (
+            <div
+              className="border-t border-[var(--border-subtle)]/70 pt-1 px-0.5 text-[9.5px] font-medium text-[var(--ink-muted)] leading-tight text-center truncate"
+              title={navSubtitle}
+            >
+              {navSubtitle}
+            </div>
+          )}
         </div>
       </header>
 
@@ -306,8 +319,11 @@ export function Sidebar({
                   <div className="font-extrabold text-[15.5px] text-[var(--ink)] tracking-tight leading-none truncate">
                     Lentera<span className="text-[var(--primary-ink)]">Ayat</span>
                   </div>
-                  <p className="text-[9.5px] font-semibold text-[var(--ink-muted)] tracking-[0.13em] uppercase mt-1 truncate">
-                    Dashboard Belajar
+                  <p
+                    className="text-[10px] font-medium text-[var(--ink-muted)] leading-snug mt-1 line-clamp-2"
+                    title={navSubtitle}
+                  >
+                    {navSubtitle}
                   </p>
                 </div>
               </button>

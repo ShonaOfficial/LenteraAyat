@@ -392,6 +392,7 @@ export default function App() {
     support: { ...DEFAULT_SUPPORT_CONFIG },
     memorial: {
       badge: MEMORIAL_INFO.badge,
+      headerSubtitle: MEMORIAL_INFO.headerSubtitle,
       arabicFull: MEMORIAL_INFO.arabicFull,
       heading: MEMORIAL_INFO.heading,
       name: MEMORIAL_INFO.name,
@@ -2680,6 +2681,7 @@ export default function App() {
           cloudAuth={cloudAuth}
           isAdmin={isAdmin}
           appVersion={appConfig.changelog.version}
+          headerSubtitle={appConfig.memorial.headerSubtitle}
           menuOrder={appConfig.menuOrder}
           onOpenAccount={() => setActiveTab('settings')}
           onOpenProfile={openOwnProfile}
