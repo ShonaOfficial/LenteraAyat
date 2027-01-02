@@ -501,7 +501,7 @@ export function Sidebar({
   const ibadahMenus = secondaryMenus.filter((m) => m.section === 'ibadah');
   const adminMenus = secondaryMenus.filter((m) => m.section === 'admin');
 
-  const renderCompactTile = (item: NavCatalogEntry) => {
+  const renderCompactTile = (item: NavCatalogEntry, fullWidth = false) => {
     const badge = getBadgeMeta(item.id);
     return (
       <button
@@ -516,6 +516,8 @@ export function Sidebar({
             : item.subtitle
         }
         className={`la-aurora-tile rounded-2xl px-2.5 py-2.5 text-left flex items-center gap-2 min-w-0 cursor-pointer ${
+          fullWidth ? 'col-span-2' : ''
+        } ${
           item.active ? 'la-aurora-tile-active' : ''
         } ${badge.locked ? 'opacity-75' : ''}`}
       >
@@ -1185,7 +1187,11 @@ export function Sidebar({
                 >
                   Al-Qur&apos;an &amp; Hafalan
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">{quranMenus.map(renderCompactTile)}</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {quranMenus.map((item, idx) =>
+                    renderCompactTile(item, quranMenus.length % 2 === 1 && idx === quranMenus.length - 1)
+                  )}
+                </div>
               </div>
 
               <div className="pt-1 space-y-2">
@@ -1195,7 +1201,11 @@ export function Sidebar({
                 >
                   Ibadah &amp; Wawasan
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">{ibadahMenus.map(renderCompactTile)}</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ibadahMenus.map((item, idx) =>
+                    renderCompactTile(item, ibadahMenus.length % 2 === 1 && idx === ibadahMenus.length - 1)
+                  )}
+                </div>
               </div>
 
               {adminMenus.length > 0 && (
@@ -1206,7 +1216,9 @@ export function Sidebar({
                   >
                     Kelola Aplikasi
                   </div>
-                  <div className="grid grid-cols-1 gap-1.5">{adminMenus.map(renderCompactTile)}</div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {adminMenus.map((item) => renderCompactTile(item))}
+                  </div>
                 </div>
               )}
             </div>

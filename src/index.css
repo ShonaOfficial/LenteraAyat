@@ -510,12 +510,12 @@ html:is(.theme-liquid, .theme-blush, .theme-sage) .la-floating-nav-bar {
    Obsidian Aurora Navigation System (Dual-theme adaptive tokens)
    ===================================================================== */
 .la-aurora-scope {
-  --ao-drawer-bg: rgba(255, 255, 255, 0.88);
-  --ao-bar-bg: rgba(255, 255, 255, 0.84);
-  --ao-drawer-border: rgba(15, 23, 24, 0.09);
-  --ao-tile-bg: rgba(15, 23, 24, 0.035);
-  --ao-tile-hover: rgba(15, 23, 24, 0.07);
-  --ao-tile-border: rgba(15, 23, 24, 0.07);
+  --ao-drawer-bg: #f9fcfa;
+  --ao-bar-bg: #ffffff;
+  --ao-drawer-border: rgba(15, 23, 24, 0.11);
+  --ao-tile-bg: #f0f5f3;
+  --ao-tile-hover: #e5eeea;
+  --ao-tile-border: rgba(15, 23, 24, 0.08);
   --ao-text-main: #091716;
   --ao-text-sub: #425c59;
   --ao-text-muted: #58726f;
@@ -528,17 +528,17 @@ html:is(.theme-liquid, .theme-blush, .theme-sage) .la-floating-nav-bar {
   --ao-amber-soft: rgba(217, 119, 6, 0.14);
   --ao-cta-bg: #091716;
   --ao-cta-text: #f8faf9;
-  --ao-divider: rgba(15, 23, 24, 0.08);
-  --ao-scrim: rgba(7, 22, 21, 0.36);
-  --ao-shadow-drawer: 0 24px 64px rgba(8, 32, 30, 0.16);
+  --ao-divider: rgba(15, 23, 24, 0.09);
+  --ao-scrim: rgba(7, 22, 21, 0.42);
+  --ao-shadow-drawer: 0 24px 64px rgba(8, 32, 30, 0.22);
 }
 html.theme-sepia .la-aurora-scope {
-  --ao-drawer-bg: rgba(252, 247, 236, 0.92);
-  --ao-bar-bg: rgba(250, 243, 229, 0.9);
-  --ao-drawer-border: rgba(146, 105, 40, 0.2);
-  --ao-tile-bg: rgba(146, 105, 40, 0.055);
-  --ao-tile-hover: rgba(146, 105, 40, 0.11);
-  --ao-tile-border: rgba(146, 105, 40, 0.12);
+  --ao-drawer-bg: #fcf7ec;
+  --ao-bar-bg: #fbf5e7;
+  --ao-drawer-border: rgba(146, 105, 40, 0.24);
+  --ao-tile-bg: #f3ead6;
+  --ao-tile-hover: #eae0c7;
+  --ao-tile-border: rgba(146, 105, 40, 0.15);
   --ao-text-main: #271a0c;
   --ao-text-sub: #5c462e;
   --ao-text-muted: #6e573e;
@@ -551,16 +551,16 @@ html.theme-sepia .la-aurora-scope {
   --ao-amber-soft: rgba(217, 119, 6, 0.15);
   --ao-cta-bg: #271a0c;
   --ao-cta-text: #fcf7ec;
-  --ao-divider: rgba(146, 105, 40, 0.15);
-  --ao-scrim: rgba(39, 26, 12, 0.36);
-  --ao-shadow-drawer: 0 24px 60px rgba(92, 64, 24, 0.16);
+  --ao-divider: rgba(146, 105, 40, 0.17);
+  --ao-scrim: rgba(39, 26, 12, 0.42);
+  --ao-shadow-drawer: 0 24px 60px rgba(92, 64, 24, 0.22);
 }
 html.theme-night .la-aurora-scope {
-  --ao-drawer-bg: rgba(11, 18, 22, 0.86);
-  --ao-bar-bg: rgba(11, 18, 22, 0.84);
-  --ao-drawer-border: rgba(255, 255, 255, 0.11);
-  --ao-tile-bg: rgba(255, 255, 255, 0.045);
-  --ao-tile-hover: rgba(255, 255, 255, 0.09);
+  --ao-drawer-bg: #0b1216;
+  --ao-bar-bg: #0b1216;
+  --ao-drawer-border: rgba(255, 255, 255, 0.12);
+  --ao-tile-bg: #121d22;
+  --ao-tile-hover: #19282f;
   --ao-tile-border: rgba(255, 255, 255, 0.08);
   --ao-text-main: #f3f9f8;
   --ao-text-sub: #9cb3b0;
@@ -574,27 +574,41 @@ html.theme-night .la-aurora-scope {
   --ao-amber-soft: rgba(245, 185, 66, 0.16);
   --ao-cta-bg: #f3f9f8;
   --ao-cta-text: #071312;
-  --ao-divider: rgba(255, 255, 255, 0.08);
-  --ao-scrim: rgba(0, 0, 0, 0.64);
-  --ao-shadow-drawer: 0 32px 90px rgba(0, 0, 0, 0.65);
+  --ao-divider: rgba(255, 255, 255, 0.09);
+  --ao-scrim: rgba(0, 0, 0, 0.68);
+  --ao-shadow-drawer: 0 32px 90px rgba(0, 0, 0, 0.72);
 }
-html:is(.theme-liquid, .theme-blush, .theme-sage) .la-aurora-scope {
-  --ao-drawer-bg: rgba(255, 255, 255, 0.82);
-  --ao-bar-bg: rgba(255, 255, 255, 0.8);
-  --ao-drawer-border: rgba(255, 255, 255, 0.94);
-  --ao-shadow-drawer: 0 24px 60px rgba(15, 23, 42, 0.12);
+html.theme-liquid .la-aurora-scope {
+  --ao-drawer-bg: #f6faff;
+  --ao-bar-bg: #ffffff;
+  --ao-tile-bg: #ebf2fb;
+  --ao-tile-hover: #dfe9f7;
+  --ao-drawer-border: rgba(148, 163, 184, 0.28);
+  --ao-shadow-drawer: 0 24px 60px rgba(15, 23, 42, 0.18);
+}
+html.theme-blush .la-aurora-scope {
+  --ao-drawer-bg: #fff8fa;
+  --ao-bar-bg: #ffffff;
+  --ao-tile-bg: #f9edf1;
+  --ao-tile-hover: #f2e1e7;
+  --ao-drawer-border: rgba(219, 112, 147, 0.22);
+  --ao-shadow-drawer: 0 24px 60px rgba(131, 24, 67, 0.14);
+}
+html.theme-sage .la-aurora-scope {
+  --ao-drawer-bg: #f5faf6;
+  --ao-bar-bg: #ffffff;
+  --ao-tile-bg: #e9f2ec;
+  --ao-tile-hover: #dce9e1;
+  --ao-drawer-border: rgba(71, 113, 89, 0.22);
+  --ao-shadow-drawer: 0 24px 60px rgba(20, 68, 55, 0.15);
 }
 
 .la-aurora-bar {
   background: var(--ao-bar-bg);
-  backdrop-filter: blur(22px) saturate(155%);
-  -webkit-backdrop-filter: blur(22px) saturate(155%);
   color: var(--ao-text-main);
 }
 .la-aurora-drawer {
   background: var(--ao-drawer-bg);
-  backdrop-filter: blur(30px) saturate(165%);
-  -webkit-backdrop-filter: blur(30px) saturate(165%);
   border: 1px solid var(--ao-drawer-border);
   box-shadow: var(--ao-shadow-drawer);
   color: var(--ao-text-main);
