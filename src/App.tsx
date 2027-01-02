@@ -114,6 +114,7 @@ import {
   DEFAULT_LEVELING_CONFIG,
   formatQuestStartTimeLabel,
   getActiveQuests,
+  getCurrentWeekDateKeys,
   getQuestCurrentValue,
   isQuestClaimed,
   isQuestTimeLocked,
@@ -150,6 +151,7 @@ import {
   getYesterdayDateKey,
   parseJwtPayload,
   readJsonStorage,
+  resolveJuzBySurahAyat,
   writeJsonStorage,
 } from './utils/helpers';
 
@@ -2411,6 +2413,62 @@ export default function App() {
     [levelingConfig, questState, tasbih, murottalStats, questDayKey]
   );
 
+  const navStats = useMemo(() => {
+    const now = new Date();
+    const weekKeys = getCurrentWeekDateKeys(now);
+    const shortDays = ['Sn', 'Sl', 'Rb', 'Km', 'Jm', 'Sb', 'Mg'];
+    const fullDays = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+    const jsDay = now.getDay();
+    const todayIndex = jsDay === 0 ? 6 : jsDay - 1;
+
+    const dzikirVals = weekKeys.map((k) =>
+      Math.max(0, Math.floor(Number(tasbih.dailyCounts?.[k] || 0)))
+    );
+    const murottalVals = weekKeys.map((k) =>
+      Math.max(0, Math.round(Number(murottalStats.dailySec?.[k] || 0) / 60))
+    );
+    const useMurottal =
+      dzikirVals.every((v) => v === 0) && murottalVals.some((v) => v > 0);
+    const vals = useMurottal ? murottalVals : dzikirVals;
+
+    const todayVal = vals[todayIndex] || 0;
+    const prevVal = todayIndex > 0 ? vals[todayIndex - 1] || 0 : 0;
+    const deltaPct =
+      prevVal > 0 ? Math.round(((todayVal - prevVal) / prevVal) * 100) : null;
+
+    const activeDefs = levelingConfig.enabled ? getActiveQuests(levelingConfig, now) : [];
+    const dailyDefs = activeDefs.filter((q) => q.period === 'daily');
+    const metrics = computeQuestMetrics(questState, tasbih, murottalStats, now);
+    let missionDone = 0;
+    for (const def of dailyDefs) {
+      if (isQuestClaimed(def, questState, metrics) || getQuestCurrentValue(def, metrics) >= def.target) {
+        missionDone += 1;
+      }
+    }
+
+    const currentJuz = lastRead?.surahNo
+      ? resolveJuzBySurahAyat(lastRead.surahNo, lastRead.ayatNo || 1)
+      : 1;
+    const userLevel = computeLevelProgress(questState.totalXp, levelingConfig).level;
+
+    return {
+      weeklySeries: weekKeys.map((_, idx) => ({
+        short: shortDays[idx],
+        full: fullDays[idx],
+        val: vals[idx],
+      })),
+      metricLabel: useMurottal ? 'Murottal' : 'Dzikir',
+      metricUnit: useMurottal ? 'mnt' : 'kali',
+      todayIndex,
+      deltaPct,
+      missionDone,
+      missionTotal: dailyDefs.length,
+      streak: Math.max(0, Math.floor(Number(khatam.streak || 0))),
+      currentJuz,
+      userLevel,
+    };
+  }, [khatam.streak, lastRead, levelingConfig, murottalStats, questDayKey, questState, tasbih]);
+
   const handleClaimQuest = useCallback(
     async (questId: string) => {
       if (!levelingConfig.enabled) {
@@ -2678,11 +2736,22 @@ export default function App() {
           onOpenChangelog={handleOpenChangelog}
           onInstallApp={handleInstallApp}
           isInstalled={pwaInstall.isStandalone}
+          isDarkTheme={effectiveThemeMode === 'theme-night'}
+          onToggleTheme={() => {
+            const isDark = effectiveThemeMode === 'theme-night';
+            setPrefs((p) => ({
+              ...p,
+              themeMode: isDark ? 'default' : 'theme-night',
+              themeAutoMode: 'manual',
+            }));
+            showToast(isDark ? 'Mode terang aktif' : 'Mode Obsidian aktif');
+          }}
           cloudAuth={cloudAuth}
           isAdmin={isAdmin}
           appVersion={appConfig.changelog.version}
           headerSubtitle={appConfig.memorial.headerSubtitle}
           menuOrder={appConfig.menuOrder}
+          navStats={navStats}
           onOpenAccount={() => setActiveTab('settings')}
           onOpenProfile={openOwnProfile}
           onOpenLogin={() => setLoginModalOpen(true)}

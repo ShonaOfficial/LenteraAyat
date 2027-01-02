@@ -103,8 +103,10 @@ export function RuqyahMiniPlayer({
 
   return (
     <div
-      className={`fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 pointer-events-none flex justify-center px-3 sm:px-5 ${
-        withSidebar ? 'lg:pl-[calc(268px+3rem)] lg:pr-8' : 'lg:px-6'
+      className={`fixed inset-x-0 z-40 pointer-events-none flex justify-center px-3 sm:px-5 ${
+        withSidebar
+          ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-[max(0.75rem,env(safe-area-inset-bottom))] lg:pl-[calc(320px+3rem)] xl:pl-[calc(336px+3rem)] lg:pr-8'
+          : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))] lg:px-6'
       }`}
     >
       <aside

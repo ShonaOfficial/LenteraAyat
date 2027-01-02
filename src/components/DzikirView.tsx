@@ -14,7 +14,7 @@ import {
   Search,
   Send,
   Share2,
-  Sparkles,
+  SunMoon,
   Trash2,
   Undo2,
   User,
@@ -505,7 +505,7 @@ export function DzikirView({
               {isDoa ? (
                 <Heart className="w-5 h-5" strokeWidth={1.9} />
               ) : (
-                <Sparkles className="w-5 h-5" strokeWidth={1.9} />
+                <SunMoon className="w-5 h-5" strokeWidth={1.9} />
               )}
             </div>
             <div>
@@ -528,7 +528,7 @@ export function DzikirView({
             >
               {isDoa ? (
                 <>
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
+                  <SunMoon className="w-3.5 h-3.5 text-[var(--primary-ink)]" />
                   Buka Dzikir
                 </>
               ) : (

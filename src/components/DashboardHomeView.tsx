@@ -26,7 +26,7 @@ import {
   SearchX,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
+  Trophy,
   UserCircle,
   X,
 } from 'lucide-react';
@@ -799,7 +799,7 @@ export function DashboardHomeView({
                 label: "Al-Qur'an",
                 sub: 'Mushaf & Tajwid',
                 icon: <BookOpen className="w-5 h-5" strokeWidth={2.2} />,
-                tileClass: 'la-tile-emerald',
+                tileClass: 'la-tile-quran',
                 onClick: () => onSelectTab('quran'),
               },
               {
@@ -838,7 +838,7 @@ export function DashboardHomeView({
                 id: 'quest',
                 label: 'Quest Harian',
                 sub: claimableQuestsCount > 0 ? `${claimableQuestsCount} siap klaim` : 'Target & XP',
-                icon: <Sparkles className="w-5 h-5" strokeWidth={2.2} />,
+                icon: <Trophy className="w-5 h-5" strokeWidth={2.2} />,
                 tileClass: 'la-tile-violet',
                 badge: claimableQuestsCount > 0 ? String(claimableQuestsCount) : undefined,
                 onClick: () => onSelectTab('quest'),

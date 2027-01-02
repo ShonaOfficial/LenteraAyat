@@ -16,7 +16,6 @@ import {
   MessageCircle,
   Share2,
   ShieldCheck,
-  Sparkles,
   Trophy,
   User,
 } from 'lucide-react';
@@ -490,7 +489,7 @@ export function QuestView({
                 onClick={() => onClaimQuest(def.id)}
                 className="btn-gold-neu inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer active:scale-[0.97] transition"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Award className="w-3.5 h-3.5" />
                 Klaim +{def.rewardXp} XP
               </button>
             ) : (
@@ -682,7 +681,7 @@ export function QuestView({
                 className="w-full flex items-center justify-between gap-2 py-1.5 text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer transition"
               >
                 <span className="inline-flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  <Award className="w-3.5 h-3.5 text-amber-500" />
                   Koleksi Bingkai Foto Level (unik di setiap level)
                 </span>
                 {showFrameGallery ? (

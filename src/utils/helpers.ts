@@ -201,6 +201,100 @@ export async function fetchWithTimeout(
 }
 
 let sharedAudioCtx: AudioContext | null = null;
+let sharedBeadNoiseBuffer: AudioBuffer | null = null;
+
+function getBeadNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (sharedBeadNoiseBuffer && sharedBeadNoiseBuffer.sampleRate === ctx.sampleRate) {
+    return sharedBeadNoiseBuffer;
+  }
+  const durationSec = 0.06;
+  const length = Math.floor(ctx.sampleRate * durationSec);
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i += 1) {
+    // Rapid exponentially shaped noise grain for crisp wooden bead impact
+    const env = Math.exp(-i / (ctx.sampleRate * 0.0085));
+    data[i] = (Math.random() * 2 - 1) * env;
+  }
+  sharedBeadNoiseBuffer = buffer;
+  return buffer;
+}
+
+/** Plays one realistic wooden/kokka tasbih bead clack at a scheduled start time */
+function triggerWoodBeadClick(
+  ctx: AudioContext,
+  startTime: number,
+  options: { pitch: number; gain: number; resonanceHz: number; filterHz: number }
+): void {
+  const { pitch, gain, resonanceHz, filterHz } = options;
+
+  // 1) Short filtered noise burst — crisp organic bead-on-bead contact "tk"
+  const noiseSrc = ctx.createBufferSource();
+  noiseSrc.buffer = getBeadNoiseBuffer(ctx);
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.setValueAtTime(filterHz * pitch, startTime);
+  bp.Q.setValueAtTime(2.8, startTime);
+  const noiseGain = ctx.createGain();
+  noiseGain.gain.setValueAtTime(0.0001, startTime);
+  noiseGain.gain.linearRampToValueAtTime(gain * 0.9, startTime + 0.0018);
+  noiseGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.028);
+  noiseSrc.connect(bp);
+  bp.connect(noiseGain);
+  noiseGain.connect(ctx.destination);
+  noiseSrc.start(startTime);
+  noiseSrc.stop(startTime + 0.036);
+
+  // 2) Hollow wood body fundamental — warm rounded "tok"
+  const bodyOsc = ctx.createOscillator();
+  bodyOsc.type = 'triangle';
+  bodyOsc.frequency.setValueAtTime(resonanceHz * pitch * 1.18, startTime);
+  bodyOsc.frequency.exponentialRampToValueAtTime(resonanceHz * pitch, startTime + 0.018);
+  const bodyLp = ctx.createBiquadFilter();
+  bodyLp.type = 'lowpass';
+  bodyLp.frequency.setValueAtTime(1600, startTime);
+  const bodyGain = ctx.createGain();
+  bodyGain.gain.setValueAtTime(0.0001, startTime);
+  bodyGain.gain.linearRampToValueAtTime(gain * 0.55, startTime + 0.002);
+  bodyGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.046);
+  bodyOsc.connect(bodyLp);
+  bodyLp.connect(bodyGain);
+  bodyGain.connect(ctx.destination);
+  bodyOsc.start(startTime);
+  bodyOsc.stop(startTime + 0.055);
+
+  // 3) Subtle wood overtone snap
+  const overOsc = ctx.createOscillator();
+  overOsc.type = 'sine';
+  overOsc.frequency.setValueAtTime(resonanceHz * 2.42 * pitch, startTime);
+  overOsc.frequency.exponentialRampToValueAtTime(resonanceHz * 2.05 * pitch, startTime + 0.02);
+  const overGain = ctx.createGain();
+  overGain.gain.setValueAtTime(0.0001, startTime);
+  overGain.gain.linearRampToValueAtTime(gain * 0.22, startTime + 0.0012);
+  overGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.026);
+  overOsc.connect(overGain);
+  overGain.connect(ctx.destination);
+  overOsc.start(startTime);
+  overOsc.stop(startTime + 0.032);
+}
+
+/** Gentle resonant warm chord chime when target dzikir count is reached */
+function triggerSoftChime(ctx: AudioContext, startTime: number, freqs: number[], gainScale = 0.05): void {
+  freqs.forEach((freq, idx) => {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    const t0 = startTime + idx * 0.045;
+    osc.frequency.setValueAtTime(freq, t0);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(gainScale / (idx + 1), t0 + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.85 - idx * 0.08);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 0.9);
+  });
+}
 
 export function playTapTone(
   type: 'normal' | 'fasilah' | 'target' | 'minus' = 'normal'
@@ -218,42 +312,56 @@ export function playTapTone(
     }
 
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain);
-    gain.connect(ctx.destination);
+    // Slight human variation so consecutive beads never sound robotic
+    const jitter = 0.94 + Math.random() * 0.12;
+    const gainJitter = 0.92 + Math.random() * 0.16;
 
     if (type === 'target') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(660, now);
-      osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
-      gain.gain.setValueAtTime(0.11, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-      osc.start(now);
-      osc.stop(now + 0.38);
+      // Celebratory bead click + soft warm Cmaj harmonic chime
+      triggerWoodBeadClick(ctx, now, {
+        pitch: 1.04 * jitter,
+        gain: 0.24,
+        resonanceHz: 610,
+        filterHz: 2150,
+      });
+      triggerSoftChime(ctx, now + 0.025, [523.25, 659.25, 783.99], 0.068);
     } else if (type === 'fasilah') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(587.33, now);
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-      osc.start(now);
-      osc.stop(now + 0.18);
+      // Distinct double wooden divider-bead knock (imamah/fasilah every 33)
+      triggerWoodBeadClick(ctx, now, {
+        pitch: 1.02 * jitter,
+        gain: 0.23,
+        resonanceHz: 630,
+        filterHz: 2250,
+      });
+      triggerWoodBeadClick(ctx, now + 0.065, {
+        pitch: 1.14 * jitter,
+        gain: 0.16,
+        resonanceHz: 710,
+        filterHz: 2500,
+      });
+      triggerSoftChime(ctx, now + 0.02, [587.33, 880], 0.032);
     } else if (type === 'minus') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(340, now);
-      osc.frequency.exponentialRampToValueAtTime(260, now + 0.08);
-      gain.gain.setValueAtTime(0.055, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-      osc.start(now);
-      osc.stop(now + 0.11);
+      // Soft lower muted wood tap for undo/decrement
+      triggerWoodBeadClick(ctx, now, {
+        pitch: 0.88 * jitter,
+        gain: 0.12 * gainJitter,
+        resonanceHz: 360,
+        filterHz: 1150,
+      });
     } else {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(520, now);
-      osc.frequency.exponentialRampToValueAtTime(420, now + 0.055);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-      osc.start(now);
-      osc.stop(now + 0.085);
+      // Realistic single wooden tasbih bead click + ultra-soft cord settle echo
+      triggerWoodBeadClick(ctx, now, {
+        pitch: jitter,
+        gain: 0.21 * gainJitter,
+        resonanceHz: 545,
+        filterHz: 1920,
+      });
+      triggerWoodBeadClick(ctx, now + 0.021 + Math.random() * 0.008, {
+        pitch: jitter * 1.08,
+        gain: 0.048 * gainJitter,
+        resonanceHz: 640,
+        filterHz: 2350,
+      });
     }
   } catch {
     // Ignore audio context errors silently

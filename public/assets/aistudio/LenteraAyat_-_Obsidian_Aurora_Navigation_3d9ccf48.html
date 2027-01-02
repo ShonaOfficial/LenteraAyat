@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LenteraAyat - Obsidian Aurora Navigation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --stage: #030607;
+      --app-bg: #070d10;
+      --aurora-1: rgba(16, 185, 129, 0.24);
+      --aurora-2: rgba(20, 184, 166, 0.18);
+      --aurora-3: rgba(245, 185, 66, 0.10);
+      --drawer-bg: rgba(11, 18, 22, 0.84);
+      --drawer-border: rgba(255, 255, 255, 0.11);
+      --tile-bg: rgba(255, 255, 255, 0.045);
+      --tile-hover: rgba(255, 255, 255, 0.085);
+      --tile-border: rgba(255, 255, 255, 0.075);
+      --text-main: #f3f9f8;
+      --text-sub: #8ea5a2;
+      --text-muted: #617875;
+      --accent: #2dd4bf;
+      --accent-solid: #10b981;
+      --accent-soft: rgba(45, 212, 191, 0.13);
+      --accent-glow: rgba(16, 185, 129, 0.32);
+      --amber: #f5b942;
+      --amber-soft: rgba(245, 185, 66, 0.15);
+      --cta-bg: #f3f9f8;
+      --cta-text: #071312;
+      --divider: rgba(255, 255, 255, 0.07);
+      --scrim: rgba(0, 0, 0, 0.62);
+      --shadow-drawer: 0 32px 90px rgba(0, 0, 0, 0.65);
+    }
+
+    [data-theme="light"] {
+      --stage: #e5eceb;
+      --app-bg: #eff5f4;
+      --aurora-1: rgba(16, 185, 129, 0.18);
+      --aurora-2: rgba(14, 165, 233, 0.12);
+      --aurora-3: rgba(245, 158, 11, 0.10);
+      --drawer-bg: rgba(255, 255, 255, 0.86);
+      --drawer-border: rgba(255, 255, 255, 0.95);
+      --tile-bg: rgba(15, 23, 24, 0.035);
+      --tile-hover: rgba(15, 23, 24, 0.07);
+      --tile-border: rgba(15, 23, 24, 0.065);
+      --text-main: #091716;
+      --text-sub: #4b6360;
+      --text-muted: #708885;
+      --accent: #0d9488;
+      --accent-solid: #059669;
+      --accent-soft: rgba(13, 148, 136, 0.11);
+      --accent-glow: rgba(13, 148, 136, 0.20);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.14);
+      --cta-bg: #091716;
+      --cta-text: #f8faf9;
+      --divider: rgba(15, 23, 24, 0.08);
+      --scrim: rgba(7, 22, 21, 0.34);
+      --shadow-drawer: 0 28px 70px rgba(8, 32, 30, 0.18);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(circle at 20% 10%, var(--aurora-1), transparent 44%),
+        radial-gradient(circle at 80% 85%, var(--aurora-2), transparent 46%),
+        var(--stage);
+      color: var(--text-main);
+      transition: background-color 220ms ease, color 220ms ease;
+    }
+
+    .font-arabic { font-family: 'Amiri', Georgia, serif; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    .app-frame {
+      background:
+        radial-gradient(circle at 85% 6%, var(--aurora-1), transparent 48%),
+        radial-gradient(circle at 12% 72%, var(--aurora-2), transparent 46%),
+        radial-gradient(circle at 50% 42%, var(--aurora-3), transparent 55%),
+        var(--app-bg);
+      border: 1px solid var(--drawer-border);
+      box-shadow: 0 36px 100px rgba(0, 0, 0, 0.45);
+    }
+
+    @media (max-width: 639px) {
+      .app-frame {
+        border: none;
+        border-radius: 0 !important;
+        box-shadow: none;
+        height: 100dvh;
+      }
+    }
+
+    .glass-panel {
+      background: var(--drawer-bg);
+      backdrop-filter: blur(30px) saturate(165%);
+      -webkit-backdrop-filter: blur(30px) saturate(165%);
+      border: 1px solid var(--drawer-border);
+      box-shadow: var(--shadow-drawer);
+      transform: translateX(0);
+      opacity: 1;
+      transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, background-color 220ms ease;
+    }
+
+    .glass-panel.closed {
+      transform: translateX(-106%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .scrim {
+      background: var(--scrim);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      opacity: 1;
+      transition: opacity 220ms ease;
+    }
+
+    .scrim.closed { opacity: 0; pointer-events: none; }
+
+    .tile {
+      background: var(--tile-bg);
+      border: 1px solid var(--tile-border);
+      transition: background-color 160ms ease, border-color 160ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
+    }
+
+    .tile:hover { background: var(--tile-hover); }
+    .tile:active { transform: scale(0.97); }
+
+    .tile.tile-active {
+      background: linear-gradient(145deg, var(--accent-soft), rgba(255,255,255,0.02));
+      border-color: var(--accent);
+      box-shadow: 0 0 22px -6px var(--accent-glow);
+    }
+
+    .cmd-bar {
+      background: var(--tile-bg);
+      border: 1px solid var(--tile-border);
+      transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+    }
+
+    .cmd-bar:focus-within {
+      background: var(--tile-hover);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .icon-pill {
+      background: var(--tile-bg);
+      border: 1px solid var(--tile-border);
+      color: var(--text-sub);
+      transition: background-color 150ms ease, color 150ms ease, transform 140ms ease;
+    }
+
+    .icon-pill:hover { background: var(--tile-hover); color: var(--text-main); }
+    .icon-pill:active { transform: scale(0.94); }
+
+    .btn-primary {
+      background: var(--cta-bg);
+      color: var(--cta-text);
+      transition: opacity 150ms ease, transform 140ms ease;
+    }
+
+    .btn-primary:hover { opacity: 0.92; }
+    .btn-primary:active { transform: scale(0.97); }
+
+    .btn-accent {
+      background: linear-gradient(135deg, #059669 0%, #0d9488 100%);
+      color: #ffffff;
+      box-shadow: 0 8px 20px -6px var(--accent-glow);
+      transition: filter 150ms ease, transform 140ms ease;
+    }
+
+    .btn-accent:hover { filter: brightness(1.08); }
+    .btn-accent:active { transform: scale(0.96); }
+
+    .day-chip {
+      color: var(--text-muted);
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+
+    .day-chip.active-day {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .modal-wrap.hidden { display: none; }
+
+    .toast-bar {
+      background: var(--cta-bg);
+      color: var(--cta-text);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+    }
+
+    .scroll-thin::-webkit-scrollbar { width: 3px; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: var(--divider); border-radius: 99px; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body class="flex items-center justify-center sm:p-6 min-h-screen" data-theme="dark">
+
+  <main class="app-frame relative w-full sm:w-[412px] sm:h-[780px] sm:rounded-[38px] overflow-hidden flex flex-col">
+
+    <!-- Topbar Behind Drawer -->
+    <header class="h-[58px] px-4 flex items-center justify-between shrink-0" style="border-bottom: 1px solid var(--divider); background: var(--drawer-bg); backdrop-filter: blur(20px);">
+      <button id="openBtn" type="button" aria-label="Buka menu" class="icon-pill w-9 h-9 rounded-xl flex items-center justify-center">
+        <i data-lucide="panel-left" class="w-4 h-4"></i>
+      </button>
+      <span class="text-[16px] font-extrabold tracking-tight">Lentera<span style="color: var(--accent);">Ayat</span></span>
+      <button id="topThemeBtn" type="button" aria-label="Ganti tema" class="icon-pill w-9 h-9 rounded-xl flex items-center justify-center">
+        <i id="topThemeIcon" data-lucide="sun" class="w-4 h-4"></i>
+      </button>
+    </header>
+
+    <!-- Background Live Screen -->
+    <section id="mainScreen" class="flex-1 overflow-y-auto px-5 py-5 space-y-4"></section>
+
+    <!-- Bottom App Bar -->
+    <nav class="h-[64px] px-4 flex items-center justify-around shrink-0" style="border-top: 1px solid var(--divider); background: var(--drawer-bg); backdrop-filter: blur(20px);">
+      <button type="button" data-quick="beranda" class="qtab flex flex-col items-center gap-0.5 px-3 py-1">
+        <i data-lucide="home" class="w-5 h-5"></i>
+        <span class="text-[12px] font-medium">Beranda</span>
+      </button>
+      <button type="button" data-quick="statistik" class="qtab flex flex-col items-center gap-0.5 px-3 py-1">
+        <i data-lucide="activity" class="w-5 h-5"></i>
+        <span class="text-[12px] font-medium">Statistik</span>
+      </button>
+      <button type="button" data-quick="quest" class="qtab flex flex-col items-center gap-0.5 px-3 py-1">
+        <i data-lucide="zap" class="w-5 h-5"></i>
+        <span class="text-[12px] font-medium">Quest</span>
+      </button>
+      <button id="bottomMenuBtn" type="button" class="flex flex-col items-center gap-0.5 px-3 py-1" style="color: var(--text-muted);">
+        <i data-lucide="layout-grid" class="w-5 h-5"></i>
+        <span class="text-[12px] font-medium">Menu</span>
+      </button>
+    </nav>
+
+    <!-- Scrim -->
+    <div id="scrim" class="scrim absolute inset-0 z-20" aria-hidden="true"></div>
+
+    <!-- CONCEPT 4: OBSIDIAN AURORA GLASS DRAWER -->
+    <aside id="drawer" class="glass-panel absolute inset-y-2.5 left-2.5 z-30 w-[calc(100%-44px)] max-w-[348px] rounded-[30px] flex flex-col overflow-hidden" role="dialog" aria-modal="true" aria-label="Menu LenteraAyat">
+
+      <!-- 1. Brand Masthead -->
+      <div class="px-4 pt-4 pb-2.5 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <!-- Glowing Minimal Lantern Emblem -->
+          <div class="w-10 h-10 rounded-2xl shrink-0 flex items-center justify-center relative" style="background: linear-gradient(145deg, #064e3b 0%, #0d9488 100%); box-shadow: 0 0 24px -4px rgba(45, 212, 191, 0.45); border: 1px solid rgba(255,255,255,0.22);">
+            <svg viewBox="0 0 36 36" class="w-6 h-6" fill="none" aria-hidden="true">
+              <circle cx="18" cy="14" r="7.5" fill="#f5b942" fill-opacity="0.28"/>
+              <path d="M18 6v2M14.5 10.5h7l1 2H13.5l1-2Z" stroke="#fde68a" stroke-width="1.4" stroke-linecap="round"/>
+              <path d="M14 12.5h8l-.8 6.5h-6.4l-.8-6.5Z" fill="#fef3c7"/>
+              <path d="M8.5 23.5c3.4-1 7-.7 9.5 1.4 2.5-2.1 6.1-2.4 9.5-1.4v3.4c-3.4-.9-7-.6-9.5 1.4-2.5-2-6.1-2.3-9.5-1.4v-3.4Z" fill="#ffffff"/>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-baseline gap-1.5">
+              <h1 class="text-[16px] font-extrabold tracking-tight leading-none">Lentera<span style="color: var(--accent);">Ayat</span></h1>
+              <span class="font-arabic text-[14px] leading-none" style="color: var(--amber);" dir="rtl">لنتيرا آيات</span>
+            </div>
+            <p class="text-[12px] mt-1 leading-none truncate" style="color: var(--text-muted);">Alm. Kamri bin Jawani</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="drawerThemeBtn" type="button" aria-label="Ganti tema" class="icon-pill w-8 h-8 rounded-xl flex items-center justify-center">
+            <i id="drawerThemeIcon" data-lucide="sun" class="w-4 h-4"></i>
+          </button>
+          <button id="closeBtn" type="button" aria-label="Tutup menu" class="icon-pill w-8 h-8 rounded-xl flex items-center justify-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Core Scrollable Stack -->
+      <div class="scroll-thin flex-1 overflow-y-auto px-4 pb-2.5 space-y-2.5">
+
+        <!-- 2. Command Search Pill -->
+        <div class="cmd-bar rounded-2xl h-10 px-3 flex items-center gap-2">
+          <i data-lucide="search" class="w-4 h-4 shrink-0" style="color: var(--accent);"></i>
+          <input id="searchInput" type="search" placeholder="Cari ayat, doa, dzikir..." class="w-full bg-transparent text-[13px] outline-none placeholder:text-[color:var(--text-muted)]" style="color: var(--text-main);" autocomplete="off" />
+          <button id="clearBtn" type="button" aria-label="Hapus" class="hidden w-5 h-5 rounded-full items-center justify-center" style="background: var(--accent-soft); color: var(--accent);">
+            <i data-lucide="x" class="w-3 h-3"></i>
+          </button>
+        </div>
+
+        <!-- Search Results (Shown when typing) -->
+        <div id="searchResults" class="hidden space-y-1.5"></div>
+
+        <div id="mainModules" class="space-y-2.5">
+
+          <!-- 3. COOL LIVE STATISTICS BENTO HUB -->
+          <div class="grid grid-cols-12 gap-2">
+            <!-- Left: Interactive Sparkline Area Chart -->
+            <div class="tile col-span-8 rounded-[22px] p-3 flex flex-col justify-between">
+              <div class="flex items-start justify-between">
+                <div>
+                  <div class="text-[11px] font-medium" style="color: var(--text-muted);" id="statLabel">Sabtu ini</div>
+                  <div class="flex items-baseline gap-1.5 mt-0.5">
+                    <span class="text-[22px] font-extrabold tracking-tight tabular leading-none" id="statVal">18 ayat</span>
+                    <span class="text-[11px] font-bold tabular" style="color: var(--accent);">+18%</span>
+                  </div>
+                </div>
+                <i data-lucide="trending-up" class="w-4 h-4 shrink-0" style="color: var(--accent);"></i>
+              </div>
+
+              <!-- Smooth Glowing SVG Area Sparkline -->
+              <svg id="areaSpark" viewBox="0 0 180 42" class="w-full h-[40px] mt-1.5" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.42"/>
+                    <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0.0"/>
+                  </linearGradient>
+                </defs>
+                <path id="sparkArea" d="" fill="url(#sparkGrad)"/>
+                <path id="sparkLine" d="" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle id="sparkDot" cx="150" cy="14" r="3.5" fill="var(--amber)" stroke="var(--drawer-bg)" stroke-width="1.5"/>
+              </svg>
+
+              <!-- Day Chips -->
+              <div id="dayTabs" class="grid grid-cols-7 gap-0.5 mt-1"></div>
+            </div>
+
+            <!-- Right: Streak & Level Ring -->
+            <button type="button" data-view="quest" class="tile col-span-4 rounded-[22px] p-2.5 flex flex-col items-center justify-between text-center">
+              <div class="text-[11px] font-medium" style="color: var(--text-muted);">Misi</div>
+              <div class="relative w-14 h-14 flex items-center justify-center my-0.5">
+                <svg viewBox="0 0 44 44" class="w-14 h-14" aria-hidden="true">
+                  <circle cx="22" cy="22" r="17.5" fill="none" stroke="currentColor" stroke-width="3.5" style="color: var(--divider);"/>
+                  <circle cx="22" cy="22" r="17.5" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="77 110" transform="rotate(-90 22 22)" style="color: var(--amber);"/>
+                </svg>
+                <span class="absolute text-[13px] font-extrabold tabular">7/10</span>
+              </div>
+              <div class="flex items-center gap-1 text-[11px] font-bold tabular" style="color: var(--amber);">
+                <i data-lucide="flame" class="w-3 h-3"></i>
+                <span>5 hari</span>
+              </div>
+            </button>
+          </div>
+
+          <!-- 4. SLEEK 2x2 NAVIGATION GRID -->
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" data-view="beranda" class="tile tile-active rounded-[20px] p-3 text-left flex flex-col justify-between min-h-[82px]">
+              <div class="flex items-center justify-between w-full">
+                <div class="w-8 h-8 rounded-xl flex items-center justify-center" style="background: var(--accent-soft); color: var(--accent);">
+                  <i data-lucide="home" class="w-4 h-4"></i>
+                </div>
+                <span id="drawerClock" class="text-[11px] font-semibold tabular" style="color: var(--accent);">09:53</span>
+              </div>
+              <div class="mt-2">
+                <div class="text-[13.5px] font-bold leading-tight">Beranda</div>
+                <div class="text-[11.5px] truncate" style="color: var(--text-sub);">Jadwal sholat</div>
+              </div>
+            </button>
+
+            <button type="button" data-view="statistik" class="tile rounded-[20px] p-3 text-left flex flex-col justify-between min-h-[82px]">
+              <div class="flex items-center justify-between w-full">
+                <div class="w-8 h-8 rounded-xl flex items-center justify-center" style="background: var(--tile-hover); color: var(--text-main);">
+                  <i data-lucide="activity" class="w-4 h-4"></i>
+                </div>
+                <span class="text-[11px] font-semibold tabular" style="color: var(--text-muted);">Juz 2</span>
+              </div>
+              <div class="mt-2">
+                <div class="text-[13.5px] font-bold leading-tight">Statistik</div>
+                <div class="text-[11.5px] truncate" style="color: var(--text-sub);">Progres khatam</div>
+              </div>
+            </button>
+
+            <button type="button" data-view="quest" class="tile rounded-[20px] p-3 text-left flex flex-col justify-between min-h-[82px]">
+              <div class="flex items-center justify-between w-full">
+                <div class="w-8 h-8 rounded-xl flex items-center justify-center" style="background: var(--amber-soft); color: var(--amber);">
+                  <i data-lucide="trophy" class="w-4 h-4"></i>
+                </div>
+                <span class="min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-extrabold tabular flex items-center justify-center" style="background: var(--amber); color: #0b1312;">1</span>
+              </div>
+              <div class="mt-2">
+                <div class="text-[13.5px] font-bold leading-tight">Quest & Level</div>
+                <div class="text-[11.5px] truncate" style="color: var(--text-sub);">Misi harian</div>
+              </div>
+            </button>
+
+            <button type="button" data-view="favorit" class="tile rounded-[20px] p-3 text-left flex flex-col justify-between min-h-[82px]">
+              <div class="flex items-center justify-between w-full">
+                <div class="w-8 h-8 rounded-xl flex items-center justify-center" style="background: var(--tile-hover); color: var(--text-main);">
+                  <i data-lucide="heart" class="w-4 h-4"></i>
+                </div>
+                <i data-lucide="arrow-up-right" class="w-3.5 h-3.5" style="color: var(--text-muted);"></i>
+              </div>
+              <div class="mt-2">
+                <div class="text-[13.5px] font-bold leading-tight">Favorit</div>
+                <div class="text-[11.5px] truncate" style="color: var(--text-sub);">Ayat & doa</div>
+              </div>
+            </button>
+          </div>
+
+          <!-- 5. FLOATING UTILITY DOCK -->
+          <div class="tile rounded-2xl p-1 grid grid-cols-4 gap-1">
+            <button type="button" data-view="pesan" class="dock-btn rounded-xl py-2 flex flex-col items-center gap-0.5 text-[11px] font-medium" style="color: var(--text-sub);">
+              <i data-lucide="message-square" class="w-4 h-4"></i>
+              <span>Pesan</span>
+            </button>
+            <button type="button" data-view="notif" class="dock-btn rounded-xl py-2 flex flex-col items-center gap-0.5 text-[11px] font-medium relative" style="color: var(--text-sub);">
+              <i data-lucide="bell" class="w-4 h-4"></i>
+              <span class="w-1.5 h-1.5 rounded-full absolute top-1.5 right-4" style="background: var(--amber);"></span>
+              <span>Notif</span>
+            </button>
+            <button type="button" data-view="profil" class="dock-btn rounded-xl py-2 flex flex-col items-center gap-0.5 text-[11px] font-medium" style="color: var(--text-sub);">
+              <i data-lucide="user" class="w-4 h-4"></i>
+              <span>Profil</span>
+            </button>
+            <button type="button" data-view="pengaturan" class="dock-btn rounded-xl py-2 flex flex-col items-center gap-0.5 text-[11px] font-medium" style="color: var(--text-sub);">
+              <i data-lucide="settings" class="w-4 h-4"></i>
+              <span>Setelan</span>
+            </button>
+          </div>
+
+          <!-- 6. SLIM PWA INSTALL STRIP -->
+          <div class="tile rounded-2xl px-3 py-2 flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style="background: var(--accent-soft); color: var(--accent);">
+              <i data-lucide="smartphone" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-[12.5px] font-bold leading-tight truncate">Install Aplikasi</div>
+              <div class="text-[11px] leading-tight truncate" style="color: var(--text-sub);">Tanpa Play Store</div>
+            </div>
+            <button id="installBtn" type="button" class="btn-accent h-8 px-3 rounded-xl text-[12px] font-semibold shrink-0 flex items-center gap-1">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Pasang</span>
+            </button>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- 7. MODERN FOOTER BAR -->
+      <div class="px-4 py-2.5 flex items-center justify-between gap-2 shrink-0" style="border-top: 1px solid var(--divider);">
+        <button id="loginBtn" type="button" class="btn-primary h-9 px-4 rounded-xl text-[13px] font-bold flex items-center gap-1.5">
+          <i data-lucide="log-in" class="w-3.5 h-3.5"></i>
+          <span>Login</span>
+        </button>
+
+        <button id="logBtn" type="button" class="icon-pill h-9 px-3 rounded-xl flex items-center gap-1.5 text-[12px] font-semibold">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5" style="color: var(--amber);"></i>
+          <span class="tabular">v0.0.5</span>
+          <span style="color: var(--accent);">Log</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Modal -->
+    <div id="modalWrap" class="modal-wrap hidden absolute inset-0 z-40 flex items-end sm:items-center justify-center p-4" style="background: var(--scrim); backdrop-filter: blur(6px);">
+      <div id="modalBox" class="w-full rounded-[26px] p-5 space-y-4" style="background: var(--drawer-bg); border: 1px solid var(--drawer-border); box-shadow: var(--shadow-drawer);"></div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast-bar pointer-events-none opacity-0 translate-y-3 absolute bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-[13px] font-semibold whitespace-nowrap flex items-center gap-2">
+      <i data-lucide="check-circle-2" class="w-4 h-4 shrink-0"></i>
+      <span id="toastMsg">Selesai</span>
+    </div>
+
+  </main>
+
+  <script>
+    (function () {
+      const week = [
+        { s: 'Sn', full: 'Senin', val: 12 },
+        { s: 'Sl', full: 'Selasa', val: 19 },
+        { s: 'Rb', full: 'Rabu', val: 14 },
+        { s: 'Km', full: 'Kamis', val: 24 },
+        { s: 'Jm', full: 'Jumat', val: 29 },
+        { s: 'Sb', full: 'Sabtu', val: 18 },
+        { s: 'Mg', full: 'Minggu', val: 23 }
+      ];
+
+      const state = {
+        open: true,
+        view: 'beranda',
+        theme: 'dark',
+        query: '',
+        dayIdx: 5
+      };
+
+      const catalog = [
+        { title: 'Al-Fatihah', desc: 'Surah ke-1 • 7 ayat', view: 'beranda', icon: 'book-open' },
+        { title: 'Ayat Kursi', desc: 'Al-Baqarah: 255 • Dzikir', view: 'favorit', icon: 'bookmark' },
+        { title: 'Jadwal Sholat', desc: 'Waktu sholat & adzan', view: 'beranda', icon: 'clock' },
+        { title: 'Progres Khatam', desc: 'Grafik bacaan harian', view: 'statistik', icon: 'activity' },
+        { title: 'Quest & Level', desc: '1 misi siap diklaim', view: 'quest', icon: 'trophy' },
+        { title: 'Dzikir Pagi & Petang', desc: 'Wirid harian pilihan', view: 'beranda', icon: 'sun' }
+      ];
+
+      const views = {
+        beranda: () => `
+          <div class="tile rounded-[24px] p-5 space-y-3" style="background: linear-gradient(145deg, rgba(6,78,59,0.85), rgba(13,148,136,0.55)); border-color: rgba(45,212,191,0.3); color: #fff;">
+            <div class="flex justify-between items-center">
+              <span class="text-[13px] opacity-85">Jadwal Sholat</span>
+              <span id="viewClock" class="text-[13px] font-semibold tabular">09:53</span>
+            </div>
+            <div>
+              <div class="text-[32px] font-extrabold tracking-tight tabular leading-none">11:58</div>
+              <div class="text-[13px] mt-1.5 opacity-85">Menuju Dzuhur • Data contoh</div>
+            </div>
+          </div>
+          <div class="tile rounded-[22px] p-4 space-y-2">
+            <div class="flex justify-between items-center">
+              <h3 class="text-[14px] font-bold">Ayat pilihan</h3>
+              <span class="text-[12px]" style="color: var(--text-muted);">Al-Insyirah: 6</span>
+            </div>
+            <p class="font-arabic text-[22px] text-right leading-[1.9]" dir="rtl">إِنَّ مَعَ الْعُسْرِ يُسْرًا</p>
+            <p class="text-[13px]" style="color: var(--text-sub);">Sesungguhnya beserta kesulitan itu ada kemudahan.</p>
+          </div>
+        `,
+        statistik: () => `
+          <div class="tile rounded-[24px] p-5 space-y-2">
+            <h3 class="text-[17px] font-bold">Statistik Bacaan</h3>
+            <p class="text-[13.5px]" style="color: var(--text-sub);">Pilih hari di grafik sparkline menu untuk memantau jumlah ayat harianmu (data contoh).</p>
+          </div>
+        `,
+        quest: () => `
+          <div class="tile rounded-[24px] p-5 space-y-2">
+            <h3 class="text-[17px] font-bold">Quest & Level</h3>
+            <p class="text-[13.5px]" style="color: var(--text-sub);">1 misi harian aktif: baca 7 dari 10 ayat untuk klaim +50 XP.</p>
+          </div>
+        `,
+        favorit: () => `<div class="tile rounded-[24px] p-5"><h3 class="text-[17px] font-bold mb-1">Favorit</h3><p class="text-[13.5px]" style="color: var(--text-sub);">Ayat dan doa yang disimpan tampil di sini.</p></div>`,
+        pesan: () => `<div class="tile rounded-[24px] p-5"><h3 class="text-[17px] font-bold mb-1">Pesan</h3><p class="text-[13.5px]" style="color: var(--text-sub);">Belum ada pesan baru.</p></div>`,
+        notif: () => `<div class="tile rounded-[24px] p-5"><h3 class="text-[17px] font-bold mb-1">Notifikasi</h3><p class="text-[13.5px]" style="color: var(--text-sub);">Tampilan Obsidian Aurora v0.0.5 aktif.</p></div>`,
+        profil: () => `<div class="tile rounded-[24px] p-5"><h3 class="text-[17px] font-bold mb-1">Profil</h3><p class="text-[13.5px]" style="color: var(--text-sub);">Masuk untuk menyinkronkan progres bacaanmu.</p></div>`,
+        pengaturan: () => `<div class="tile rounded-[24px] p-5"><h3 class="text-[17px] font-bold mb-1">Setelan</h3><p class="text-[13.5px]" style="color: var(--text-sub);">Ganti mode gelap atau terang dari ikon di header.</p></div>`
+      };
+
+      const el = {
+        drawer: document.getElementById('drawer'),
+        scrim: document.getElementById('scrim'),
+        openBtn: document.getElementById('openBtn'),
+        bottomMenuBtn: document.getElementById('bottomMenuBtn'),
+        closeBtn: document.getElementById('closeBtn'),
+        topThemeBtn: document.getElementById('topThemeBtn'),
+        topThemeIcon: document.getElementById('topThemeIcon'),
+        drawerThemeBtn: document.getElementById('drawerThemeBtn'),
+        drawerThemeIcon: document.getElementById('drawerThemeIcon'),
+        searchInput: document.getElementById('searchInput'),
+        clearBtn: document.getElementById('clearBtn'),
+        searchResults: document.getElementById('searchResults'),
+        mainModules: document.getElementById('mainModules'),
+        statLabel: document.getElementById('statLabel'),
+        statVal: document.getElementById('statVal'),
+        sparkLine: document.getElementById('sparkLine'),
+        sparkArea: document.getElementById('sparkArea'),
+        sparkDot: document.getElementById('sparkDot'),
+        dayTabs: document.getElementById('dayTabs'),
+        mainScreen: document.getElementById('mainScreen'),
+        installBtn: document.getElementById('installBtn'),
+        loginBtn: document.getElementById('loginBtn'),
+        logBtn: document.getElementById('logBtn'),
+        modalWrap: document.getElementById('modalWrap'),
+        modalBox: document.getElementById('modalBox'),
+        toast: document.getElementById('toast'),
+        toastMsg: document.getElementById('toastMsg')
+      };
+
+      let toastTimer = null;
+
+      function refreshIcons() {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
+      }
+
+      function toast(msg) {
+        if (toastTimer) clearTimeout(toastTimer);
+        el.toastMsg.textContent = msg;
+        el.toast.classList.remove('opacity-0', 'translate-y-3');
+        el.toast.classList.add('opacity-100', 'translate-y-0');
+        toastTimer = setTimeout(() => {
+          el.toast.classList.remove('opacity-100', 'translate-y-0');
+          el.toast.classList.add('opacity-0', 'translate-y-3');
+        }, 2200);
+      }
+
+      function renderSparkline() {
+        const w = 180, h = 42, padX = 6, padTop = 6, padBot = 5;
+        const max = Math.max(...week.map(d => d.val));
+        const min = Math.min(...week.map(d => d.val)) - 4;
+        const pts = week.map((d, i) => {
+          const x = padX + (i / (week.length - 1)) * (w - padX * 2);
+          const y = padTop + (1 - (d.val - min) / (max - min)) * (h - padTop - padBot);
+          return { x, y };
+        });
+
+        const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+        const areaPath = `${linePath} L${pts[pts.length - 1].x.toFixed(1)},${h} L${pts[0].x.toFixed(1)},${h} Z`;
+
+        el.sparkLine.setAttribute('d', linePath);
+        el.sparkArea.setAttribute('d', areaPath);
+        const sel = pts[state.dayIdx];
+        el.sparkDot.setAttribute('cx', sel.x.toFixed(1));
+        el.sparkDot.setAttribute('cy', sel.y.toFixed(1));
+
+        el.statLabel.textContent = state.dayIdx === 5 ? 'Sabtu ini' : week[state.dayIdx].full;
+        el.statVal.textContent = `${week[state.dayIdx].val} ayat`;
+
+        el.dayTabs.innerHTML = week.map((d, i) => `
+          <button type="button" data-didx="${i}" class="day-chip text-[11px] py-0.5 rounded-md tabular ${i === state.dayIdx ? 'active-day' : ''}">${d.s}</button>
+        `).join('');
+
+        el.dayTabs.querySelectorAll('[data-didx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.dayIdx = Number(btn.getAttribute('data-didx'));
+            renderSparkline();
+          });
+        });
+      }
+
+      function syncDrawer() {
+        el.drawer.classList.toggle('closed', !state.open);
+        el.scrim.classList.toggle('closed', !state.open);
+      }
+
+      function updateClock() {
+        const n = new Date();
+        const t = `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`;
+        const c1 = document.getElementById('drawerClock');
+        const c2 = document.getElementById('viewClock');
+        if (c1) c1.textContent = t;
+        if (c2) c2.textContent = t;
+      }
+
+      function renderView() {
+        const fn = views[state.view] || views.beranda;
+        el.mainScreen.innerHTML = fn();
+
+        document.querySelectorAll('.tile[data-view]').forEach(btn => {
+          btn.classList.toggle('tile-active', btn.getAttribute('data-view') === state.view);
+        });
+        document.querySelectorAll('.qtab').forEach(btn => {
+          btn.style.color = btn.getAttribute('data-quick') === state.view ? 'var(--accent)' : 'var(--text-muted)';
+        });
+
+        updateClock();
+        refreshIcons();
+      }
+
+      function renderSearch() {
+        const q = state.query.trim().toLowerCase();
+        if (!q) {
+          el.searchResults.classList.add('hidden');
+          el.mainModules.classList.remove('hidden');
+          el.clearBtn.classList.add('hidden');
+          el.clearBtn.classList.remove('flex');
+          return;
+        }
+        el.clearBtn.classList.remove('hidden');
+        el.clearBtn.classList.add('flex');
+        el.mainModules.classList.add('hidden');
+        el.searchResults.classList.remove('hidden');
+
+        const hits = catalog.filter(i => i.title.toLowerCase().includes(q) || i.desc.toLowerCase().includes(q));
+        if (!hits.length) {
+          el.searchResults.innerHTML = `<div class="tile rounded-2xl p-3 text-[13px]" style="color: var(--text-sub);">Tidak ditemukan hasil untuk "${q.replace(/[<>]/g, '')}".</div>`;
+          return;
+        }
+        el.searchResults.innerHTML = hits.map(i => `
+          <button type="button" data-hit="${i.view}" class="tile w-full rounded-2xl p-2.5 flex items-center gap-3 text-left">
+            <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style="background: var(--accent-soft); color: var(--accent);">
+              <i data-lucide="${i.icon}" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-[13.5px] font-bold leading-tight">${i.title}</div>
+              <div class="text-[11.5px] truncate" style="color: var(--text-sub);">${i.desc}</div>
+            </div>
+          </button>
+        `).join('');
+        el.searchResults.querySelectorAll('[data-hit]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.view = btn.getAttribute('data-hit');
+            state.open = false;
+            syncDrawer();
+            renderView();
+          });
+        });
+        refreshIcons();
+      }
+
+      function applyTheme(t) {
+        state.theme = t;
+        document.body.setAttribute('data-theme', t);
+        const icon = t === 'dark' ? 'sun' : 'moon';
+        el.topThemeIcon.setAttribute('data-lucide', icon);
+        el.drawerThemeIcon.setAttribute('data-lucide', icon);
+        refreshIcons();
+      }
+
+      function openModal(html) {
+        el.modalBox.innerHTML = html;
+        el.modalWrap.classList.remove('hidden');
+        el.modalBox.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => el.modalWrap.classList.add('hidden')));
+        refreshIcons();
+      }
+
+      el.openBtn.addEventListener('click', () => { state.open = true; syncDrawer(); });
+      el.bottomMenuBtn.addEventListener('click', () => { state.open = true; syncDrawer(); });
+      el.closeBtn.addEventListener('click', () => { state.open = false; syncDrawer(); });
+      el.scrim.addEventListener('click', () => { state.open = false; syncDrawer(); });
+
+      const toggleTheme = () => {
+        applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+        toast(state.theme === 'dark' ? 'Mode Obsidian aktif' : 'Mode Frost aktif');
+      };
+      el.topThemeBtn.addEventListener('click', toggleTheme);
+      el.drawerThemeBtn.addEventListener('click', toggleTheme);
+
+      el.searchInput.addEventListener('input', e => { state.query = e.target.value; renderSearch(); });
+      el.clearBtn.addEventListener('click', () => { state.query = ''; el.searchInput.value = ''; renderSearch(); el.searchInput.focus(); });
+
+      document.querySelectorAll('[data-view]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.view = btn.getAttribute('data-view');
+          state.open = false;
+          syncDrawer();
+          renderView();
+        });
+      });
+
+      document.querySelectorAll('[data-quick]').forEach(btn => {
+        btn.addEventListener('click', () => { state.view = btn.getAttribute('data-quick'); renderView(); });
+      });
+
+      el.installBtn.addEventListener('click', () => toast('Siap dipasang ke layar utama HP'));
+
+      el.logBtn.addEventListener('click', () => {
+        openModal(`
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-[16px] font-bold">Apa yang Baru</h3>
+              <p class="text-[12px] tabular" style="color: var(--text-sub);">LenteraAyat v0.0.5</p>
+            </div>
+            <button type="button" data-close class="icon-pill w-8 h-8 rounded-xl flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <ul class="space-y-2 text-[13.5px]" style="color: var(--text-sub);">
+            <li>• Tema default baru Obsidian Aurora dengan efek kaca gelap dan aksen teal bercahaya.</li>
+            <li>• Grafik sparkline interaktif 7 hari langsung berdampingan dengan ring misi & runtutan.</li>
+            <li>• Menu utama disusun dalam grid 2x2 modern di atas dock utilitas melayang.</li>
+          </ul>
+          <button type="button" data-close class="btn-accent w-full h-10 rounded-xl text-[13.5px] font-semibold">Tutup</button>
+        `);
+      });
+
+      el.loginBtn.addEventListener('click', () => {
+        openModal(`
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-[16px] font-bold">Masuk ke LenteraAyat</h3>
+              <p class="text-[12px]" style="color: var(--text-sub);">Simpan progres bacaan & pencapaianmu</p>
+            </div>
+            <button type="button" data-close class="icon-pill w-8 h-8 rounded-xl flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <form id="loginForm" class="space-y-2.5">
+            <input type="email" required placeholder="Email" class="w-full h-11 px-3.5 rounded-xl text-[13.5px] outline-none cmd-bar" style="color: var(--text-main);" />
+            <input type="password" required placeholder="Kata sandi" class="w-full h-11 px-3.5 rounded-xl text-[13.5px] outline-none cmd-bar" style="color: var(--text-main);" />
+            <button type="submit" class="btn-primary w-full h-11 rounded-xl text-[14px] font-bold">Masuk</button>
+          </form>
+        `);
+        const f = document.getElementById('loginForm');
+        if (f) f.addEventListener('submit', e => { e.preventDefault(); el.modalWrap.classList.add('hidden'); toast('Login simulasi berhasil'); });
+      });
+
+      el.modalWrap.addEventListener('click', e => { if (e.target === el.modalWrap) el.modalWrap.classList.add('hidden'); });
+
+      applyTheme('dark');
+      renderSparkline();
+      syncDrawer();
+      renderView();
+      setInterval(updateClock, 30000);
+    })();
+  </script>
+</body>
+</html>
