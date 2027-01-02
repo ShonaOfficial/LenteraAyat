@@ -258,30 +258,30 @@ export function SupportModal({
               )}
 
               {/* Memorial Dedication Card */}
-              <div className="rounded-2xl p-4 text-center space-y-2 hero-pattern text-white border border-[#1d5e4c]">
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-goldLight">
+              <div className="rounded-2xl p-4 text-center space-y-2 border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)]">
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[var(--gold)]">
                   {mem.badge}
                 </p>
-                <p className="text-xs font-semibold text-[#e2c275]">{mem.heading}</p>
-                <p className="font-bold text-base">{mem.name}</p>
-                <p className="text-xs text-emerald-100/90 tabular-nums">
+                <p className="text-xs font-semibold text-[var(--primary-ink)]">{mem.heading}</p>
+                <p className="font-bold text-base text-[var(--ink)]">{mem.name}</p>
+                <p className="text-xs text-[var(--ink-muted)] tabular-nums">
                   {!memorialStats.isUpcoming
                     ? memorialStats.milestone
                       ? `${memorialStats.milestone} · Hari ke-${memorialStats.dayCount}`
                       : `Mengenang Hari ke-${memorialStats.dayCount}`
                     : `${mem.birth} — ${mem.death}`}
                 </p>
-                <p className="text-[11.5px] italic text-emerald-50/90 leading-relaxed pt-1">
+                <p className="text-[11.5px] italic text-[var(--arti-ink)] leading-relaxed pt-1">
                   &ldquo;{mem.prayer}&rdquo;
                 </p>
-                <p className="text-[11px] font-bold text-goldLight">{mem.fatihah}</p>
+                <p className="text-[11px] font-bold text-[var(--primary-ink)]">{mem.fatihah}</p>
                 <button
                   type="button"
                   onClick={() => {
                     onClose();
                     onReopenCover();
                   }}
-                  className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-goldAccent/60 bg-white/10 hover:bg-white/20 px-4 py-1.5 text-[11.5px] font-bold text-goldLight cursor-pointer"
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--primary-soft)] hover:bg-[var(--primary)] hover:text-white px-4 py-1.5 text-[11.5px] font-bold text-[var(--primary-ink)] cursor-pointer transition-colors"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
                   Lihat Sampul Mushaf

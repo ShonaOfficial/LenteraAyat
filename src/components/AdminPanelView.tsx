@@ -997,7 +997,7 @@ export function AdminPanelView({
       setMemorial({ ...DEFAULT_MEMORIAL_STATE, ...updated.memorial });
       setChangelog(updated.changelog);
       onConfigUpdated(updated);
-      onToast('Dedikasi Ayah & durasi loader berhasil disimpan');
+      onToast('Dedikasi Ayah berhasil disimpan');
     } catch {
       onToast('Gagal menyimpan dedikasi & amal jariyah');
     } finally {
@@ -5309,60 +5309,6 @@ export function AdminPanelView({
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] outline-none focus:border-emeraldDeep"
               />
             </label>
-
-            {/* Durasi Loader Mengenang */}
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-bold text-[var(--primary-ink)]">
-                    Durasi Loader Mengenang (Detik)
-                  </p>
-                  <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
-                    Atur berapa detik bilah pemuatan berjalan di sampul mengenang sebelum tombol Buka aktif (0–20 detik). Isi 0 untuk langsung aktif.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <input
-                    type="number"
-                    min={0}
-                    max={20}
-                    step={0.5}
-                    aria-label="Durasi loader mengenang dalam detik"
-                    value={memorial.loaderSeconds ?? 4.5}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setMemorial((p) => ({
-                        ...p,
-                        loaderSeconds: Number.isFinite(val)
-                          ? Math.max(0, Math.min(20, val))
-                          : 4.5,
-                      }));
-                    }}
-                    className="w-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] px-3 py-2 text-sm font-extrabold text-center text-[var(--ink)] tabular-nums outline-none focus:border-teal-300/60"
-                  />
-                  <span className="text-xs font-semibold text-[var(--ink-muted)]">detik</span>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[0, 2, 3, 4.5, 6, 8, 10].map((sec) => {
-                  const selected = Number(memorial.loaderSeconds ?? 4.5) === sec;
-                  return (
-                    <button
-                      key={sec}
-                      type="button"
-                      onClick={() => setMemorial((p) => ({ ...p, loaderSeconds: sec }))}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold border cursor-pointer tabular-nums transition ${
-                        selected
-                          ? 'bg-teal-600 text-white border-teal-500'
-                          : 'bg-[var(--surface-strong)] text-[var(--ink-muted)] border-[var(--border-subtle)] hover:text-[var(--ink)] hover:border-teal-300/50'
-                      }`}
-                    >
-                      {sec === 0 ? 'Instan (0s)' : `${sec} dtk`}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button

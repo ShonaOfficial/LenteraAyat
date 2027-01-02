@@ -393,6 +393,102 @@ export function SettingsView({
           Pengaturan
         </h1>
 
+        {/* Memorial Dedication Card (Theme-aware, placed at top) */}
+        <section
+          className="relative rounded-3xl border border-[var(--border-strong)] bg-[var(--surface-strong)] px-5 py-7 sm:p-8 text-center overflow-hidden"
+          style={{
+            boxShadow: 'var(--shadow-card)',
+          }}
+        >
+          {/* Subtle inner accent frame */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-2.5 rounded-[18px] border border-[var(--border-subtle)]"
+          />
+
+          <div className="relative z-10 max-w-[440px] mx-auto">
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[var(--gold)] mb-3">
+              {mem.badge}
+            </p>
+
+            <p
+              dir="rtl"
+              className="font-arabic text-[22px] sm:text-[25px] leading-[1.8] text-[var(--primary-ink)] mb-3"
+            >
+              {mem.arabicFull}
+            </p>
+
+            <p className="font-amiri text-[16px] sm:text-[18px] text-[var(--primary-ink)] leading-tight">
+              {mem.heading}
+            </p>
+            <h3
+              className="text-[22px] sm:text-[25px] font-bold text-[var(--ink)] tracking-tight mt-0.5 mb-5"
+              style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+            >
+              {mem.name}
+            </h3>
+
+            {/* Symmetrical Birth & Passing Box */}
+            <div className="grid grid-cols-2 rounded-2xl overflow-hidden mb-3.5 border border-[var(--border-subtle)] bg-[var(--surface)]">
+              <div className="px-3 py-3 text-center">
+                <span className="block text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-[var(--primary-ink)] mb-1">
+                  Lahir
+                </span>
+                {birthInfo.place && (
+                  <span className="block text-[11.5px] font-semibold text-[var(--ink-muted)] leading-tight">
+                    {birthInfo.place}
+                  </span>
+                )}
+                <span className="block text-[13px] font-bold text-[var(--ink)] mt-0.5 tabular-nums">
+                  {birthInfo.date}
+                </span>
+              </div>
+              <div className="px-3 py-3 text-center border-l border-[var(--border-subtle)]">
+                <span className="block text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-[var(--gold)] mb-1">
+                  Wafat
+                </span>
+                {deathInfo.place && (
+                  <span className="block text-[11.5px] font-semibold text-[var(--ink-muted)] leading-tight">
+                    {deathInfo.place}
+                  </span>
+                )}
+                <span className="block text-[13px] font-bold text-[var(--ink)] mt-0.5 tabular-nums">
+                  {deathInfo.date}
+                </span>
+              </div>
+            </div>
+
+            {/* Automatic Hari Mengenang Counter */}
+            {!memorial.isUpcoming && (
+              <div className="py-2.5 px-4 mb-5 border-y border-[var(--border-subtle)] bg-[var(--primary-soft)] rounded-xl">
+                <p className="text-[14px] font-extrabold text-[var(--primary-ink)] tracking-wide tabular-nums">
+                  {memorial.milestone
+                    ? `${memorial.milestone} · Hari ke-${memorial.dayCount}`
+                    : `Mengenang Hari ke-${memorial.dayCount}`}
+                </p>
+                <p className="text-[11.5px] font-medium text-[var(--ink-muted)] mt-0.5 tabular-nums">
+                  {memorial.durationLabel} telah berlalu · Usia {memorial.ageYears} tahun
+                </p>
+              </div>
+            )}
+
+            <p className="text-[12.5px] leading-[1.7] text-[var(--arti-ink)] italic max-w-[360px] mx-auto">
+              &ldquo;{mem.prayer}&rdquo;
+            </p>
+            <p className="mt-3.5 text-[11.5px] font-bold text-[var(--primary-ink)]">
+              {mem.fatihah}
+            </p>
+            <button
+              type="button"
+              onClick={onReopenCover}
+              className="mt-5 inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--primary-soft)] hover:bg-[var(--primary)] hover:text-white px-5 py-2 text-[12px] font-bold text-[var(--primary-ink)] cursor-pointer transition-colors"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Lihat Sampul Mushaf
+            </button>
+          </div>
+        </section>
+
         {/* Theme & Playback Preferences */}
         <section
           className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-strong)] p-5 space-y-4"
@@ -1039,125 +1135,6 @@ export function SettingsView({
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             )}
-          </div>
-        </section>
-
-        {/* Memorial Dedication Card */}
-        <section
-          className="relative rounded-3xl px-5 py-7 sm:p-8 text-center overflow-hidden"
-          style={{
-            background:
-              'linear-gradient(155deg, #165242 0%, #124638 52%, #0b3228 100%)',
-            border: '1.5px solid rgba(217, 158, 50, 0.45)',
-            boxShadow:
-              '0 16px 36px rgba(11, 50, 40, 0.24), inset 0 1px 0 rgba(243, 208, 130, 0.16)',
-          }}
-        >
-          {/* Subtle inner gilded frame */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-2.5 rounded-[18px]"
-            style={{ border: '1px solid rgba(212, 175, 55, 0.22)' }}
-          />
-
-          <div className="relative z-10 max-w-[440px] mx-auto">
-            <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#fde68a] mb-3">
-              {mem.badge}
-            </p>
-
-            <p
-              dir="rtl"
-              className="font-arabic text-[22px] sm:text-[25px] leading-[1.8] text-[#f3e5ab] mb-3"
-            >
-              {mem.arabicFull}
-            </p>
-
-            <p className="font-amiri text-[16px] sm:text-[18px] text-[#e2c275] leading-tight">
-              {mem.heading}
-            </p>
-            <h3
-              className="text-[22px] sm:text-[25px] font-bold text-[#fdfbf6] tracking-tight whitespace-nowrap mt-0.5 mb-5"
-              style={{
-                fontFamily: "Georgia, 'Times New Roman', serif",
-                textShadow: '0 2px 12px rgba(217, 158, 50, 0.28)',
-              }}
-            >
-              {mem.name}
-            </h3>
-
-            {/* Symmetrical Birth & Passing Box */}
-            <div
-              className="grid grid-cols-2 rounded-2xl overflow-hidden mb-3.5"
-              style={{
-                background: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid rgba(212, 175, 55, 0.3)',
-              }}
-            >
-              <div className="px-3 py-3 text-center">
-                <span className="block text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-[#e2c275] mb-1">
-                  Lahir
-                </span>
-                {birthInfo.place && (
-                  <span className="block text-[11.5px] font-semibold text-slate-300 leading-tight">
-                    {birthInfo.place}
-                  </span>
-                )}
-                <span className="block text-[13px] font-bold text-white mt-0.5 tabular-nums">
-                  {birthInfo.date}
-                </span>
-              </div>
-              <div
-                className="px-3 py-3 text-center"
-                style={{ borderLeft: '1px solid rgba(212, 175, 55, 0.25)' }}
-              >
-                <span className="block text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-[#e2c275] mb-1">
-                  Wafat
-                </span>
-                {deathInfo.place && (
-                  <span className="block text-[11.5px] font-semibold text-slate-300 leading-tight">
-                    {deathInfo.place}
-                  </span>
-                )}
-                <span className="block text-[13px] font-bold text-white mt-0.5 tabular-nums">
-                  {deathInfo.date}
-                </span>
-              </div>
-            </div>
-
-            {/* Automatic Hari Mengenang Counter */}
-            {!memorial.isUpcoming && (
-              <div
-                className="py-2.5 px-4 mb-5"
-                style={{
-                  borderTop: '1px solid rgba(212, 175, 55, 0.28)',
-                  borderBottom: '1px solid rgba(212, 175, 55, 0.28)',
-                }}
-              >
-                <p className="text-[14px] font-extrabold text-[#fde68a] tracking-wide tabular-nums">
-                  {memorial.milestone
-                    ? `${memorial.milestone} · Hari ke-${memorial.dayCount}`
-                    : `Mengenang Hari ke-${memorial.dayCount}`}
-                </p>
-                <p className="text-[11.5px] font-medium text-slate-300/90 mt-0.5 tabular-nums">
-                  {memorial.durationLabel} telah berlalu · Usia {memorial.ageYears} tahun
-                </p>
-              </div>
-            )}
-
-            <p className="text-[12.5px] leading-[1.7] text-slate-300 italic max-w-[360px] mx-auto">
-              &ldquo;{mem.prayer}&rdquo;
-            </p>
-            <p className="mt-3.5 text-[11.5px] font-bold text-[#fde68a]">
-              {mem.fatihah}
-            </p>
-            <button
-              type="button"
-              onClick={onReopenCover}
-              className="mt-5 inline-flex items-center gap-1.5 rounded-full border border-[#d4af37]/50 bg-white/5 hover:bg-white/12 px-5 py-2 text-[12px] font-bold text-[#fde68a] cursor-pointer transition-colors"
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              Lihat Sampul Mushaf
-            </button>
           </div>
         </section>
 
